@@ -449,3 +449,28 @@ return float3(.055,.032,.019)*(.35+1.2*D.x)*(.4+.8*UV.y);
         connect(expression(ue.MaterialExpressionConstant, -400, 330, r=.52), prop.MP_ROUGHNESS)
     connect(expression(ue.MaterialExpressionConstant, -400, 560, r=.28), prop.MP_SPECULAR)
     save()
+
+
+def snow_cue(name, landing):
+    rng = random.Random(523)
+    samples = array('h')
+    noise = 0.
+    for i in range(24000 if landing else 6000):
+        t = i/24000
+        noise += .36*(rng.uniform(-1, 1)-noise)
+        v = (.62*noise+.22*sin(tau*85*t))*exp(-19*t)
+        if landing:
+            for delay, hz in ((0, 659), (.13, 988)):
+                if t > delay:
+                    v += .19*sin(tau*hz*(t-delay))*exp(-5*(t-delay))
+        samples.append(int(22000*v*min(1, t*180)))
+    path = folder / (name + ".wav")
+    with wave.open(str(path), "wb") as stream:
+        stream.setparams((1, 2, 24000, 0, "NONE", "PCM"))
+        stream.writeframes(samples.tobytes())
+    if not ue.EditorAssetLibrary.save_loaded_asset(import_source(path)):
+        raise RuntimeError("Cannot save snow cue")
+
+
+snow_cue("SnowStep", False)
+snow_cue("SnowLand", True)

@@ -16,6 +16,9 @@ file=$project/Undercast.uproject
 cp scripts/apartment-materials.py "$project/"
 cp -R Art/Apartment "$project/"
 mkdir -p "$project/Content/Cast"
+cp -R Art/Rescue "$project/Content/Cast/"
+"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 \
+  -P "$PWD/scripts/rescue-poses.py" -- "$project/Content/Cast/Rescue"
 "${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 \
   -P "$PWD/scripts/duchess.py" -- "$PWD/Art/Characters/MaineCoon.glb" "$project"
 "${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 \
@@ -41,7 +44,10 @@ test -x "$app/Contents/MacOS/Undercast"
 echo "$app"
 if [[ ${1:-} == --play ]]; then open "$app"; fi
 if [[ ${1:-} == --test ]]; then
-  "$app/Contents/MacOS/Undercast" -RescueTest -unattended -windowed -ResX=1440 -ResY=900 \
+  "$app/Contents/MacOS/Undercast" -SnowTest -unattended -windowed -ResX=1440 -ResY=900 \
+    -NoSplash -NoSound -stdout > "$session/snow.log" 2>&1
+  grep -F 'Snow test passed' "$session/snow.log"
+  "$app/Contents/MacOS/Undercast" -RescueTest -RenderOffscreen -unattended -windowed -ResX=1440 -ResY=900 \
     -NoSplash -NoSound -stdout > "$session/test.log" 2>&1
   "$app/Contents/MacOS/Undercast" -ApartmentTest -unattended -windowed -ResX=1440 -ResY=900 \
     -NoSplash -NoSound -stdout > "$session/apartment.log" 2>&1

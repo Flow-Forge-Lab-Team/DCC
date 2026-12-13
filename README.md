@@ -21,4 +21,6 @@ These documents describe the approved design. The [DCC project](https://linear.a
 
 ## Current build
 
-The [M1.4 sleep study](docs/m1/sleep.md) opens at 2:17 a.m. in the [M1.2 apartment](docs/m1/environment.md). Jack sleeps on the sofa while Duchess hears a car outside. Building now requires Blender 5.2.1 as well as Unreal. Press **F** to fly, **WASD** to move, mouse to look and **Q/E** to descend or rise. Press **Space** to cycle the cameras, including the [listening sequence](docs/m1/listening.md), Jack’s face, his hands and a two-shot. Press **R** for the wide or **Escape** to quit. Launch with `-Courtyard` for [M0](M0.md). See the [M1.1 insert and concept studies](docs/m1/README.md) for the original benchmark.
+Run `scripts/try main` after merge. The [illustrated rescue](docs/rescue.md) opens in the snowy courtyard. Walk toward the light beneath Duchess with WASD or the left stick. Coax her with E or the bottom face button, then press again under her to catch her. Alternatively, get close and reach with F or the left face button. Walk with her on your shoulder, replay with R or the top face button, or exit with Escape.
+
+Use `-Apartment` for the [sleep study](docs/m1/sleep.md) and its development cameras. Press F for free flight, Space for the inspection views and R for the wide. The [original courtyard](M0.md) is available with `-Courtyard`. See the [original concepts](docs/m1/README.md) and the [apartment](docs/m1/environment.md) for earlier visual studies.
