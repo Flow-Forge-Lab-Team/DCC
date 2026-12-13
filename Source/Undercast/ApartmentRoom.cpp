@@ -148,26 +148,8 @@ struct FRoom
         Cushion(Plaid,{-73,2,-34},{9,25,22},{-21,-19,12});
         Cushion(Blue,{-81,16,-40},{9,19,15},{-33,-31,-9});
 
-        // A folded throw spills over the front rail. Return along the underside.
-        auto Throw = [](double U,double S,double Side) {
-            const double Heap = exp(-FMath::Square((U-.64)/.19)-FMath::Square((S-35)/24));
-            const double Fold = (2.7+1.8*sin(.13*S+U*5))*sin(23*U+.066*S+Heap*3)
-                +1.8*sin(51*U-.103*S+2*Heap)+.83*sin(97*U+.23*S)+11*Heap;
-            const double Y = -166+117*U+.19*S+2.7*sin(.13*S+9*U);
-            const double A = FMath::Clamp((S-56)/9,0.,HALF_PI*1.);
-            const double R = 9+Fold+Side*.54+7*FMath::Square(sin(7*U+.045*S)) + 4*sin(3*U+.06*S);
-            return FVector(-120-FMath::Min(S-56,0.)-R*sin(A),Y,-56+R*cos(A)-FMath::Max(0.,S-70.14));
-        };
-        Set.Surface(Plaid,258,100,[&](int I,int J) {
-            double U = (I<=128 ? I : 257-I)/128.;
-            return Throw(U,J*(1.+.022*sin(17*U)),I<=128 ? 1 : -1);
-        });
-        for (int I=0; I<140; ++I)
-        {
-            double U = I/140.;
-            FVector P = Throw(U,100+2.2*sin(17*U),0);
-            Rod(I%4 ? Paint : Red,P,P+FVector(-.6,sin(I),Rand.FRandRange(-6,-3)),.18);
-        }
+        // A second, angled cushion supports the tilted head and shoulders.
+        Cushion(Moss,{-53,-149,-4},{15,30,34},{-4,0,-7},1.5);
         // Exposed threads along the favourite scratching corner.
         for (int I=0; I<46; ++I)
         {

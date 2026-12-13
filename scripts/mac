@@ -18,6 +18,8 @@ cp -R Art/Apartment "$project/"
 mkdir -p "$project/Content/Cast"
 "${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 \
   -P "$PWD/scripts/duchess.py" -- "$PWD/Art/Characters/MaineCoon.glb" "$project"
+"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 \
+  -P "$PWD/scripts/jack-fit.py" -- "$project"
 # UBA compiles in parallel. UE 5.8.2 on macOS 27 can crash in libUbaHost
 # during linking and fail an Xcode scheme action even with -NoUBA.
 for target in UndercastEditor Undercast; do
@@ -45,6 +47,10 @@ if [[ ${1:-} == --test ]]; then
     -NoSplash -NoSound -stdout > "$session/apartment.log" 2>&1
   "$app/Contents/MacOS/Undercast" -ApartmentTest -PortraitTest -unattended -windowed \
     -ResX=1440 -ResY=900 -NoSplash -NoSound -stdout > "$session/portrait.log" 2>&1
+  if grep -E 'Failed to compile Material|Invalid shader map ID' "$session/portrait.log"; then
+    echo "Packaged material fell back to a default shader." >&2
+    exit 1
+  fi
   grep -F 'Portrait test passed' "$session/portrait.log"
   grep -F 'Apartment test passed' "$session/apartment.log"
   grep -F 'Rescue test passed' "$session/test.log"

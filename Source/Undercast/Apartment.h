@@ -18,7 +18,8 @@ private:
     UPROPERTY() TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Snow;
     UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> Coat;
     UPROPERTY() TObjectPtr<class URectLightComponent> Bounce;
-    bool SeatDuchess();
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Thermal;
+    bool SeatCast();
     void Perform(double T);
     double StreetStart = 0;
     void Frame(int Index);
