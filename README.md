@@ -18,3 +18,7 @@ Undercast is a personal, noncommercial, single-player action RPG for macOS first
 | Which earlier ideas changed? | [Decision index](docs/decisions.md) |
 
 These documents describe the approved design. The [DCC project](https://linear.app/flowforgelab/project/dcc-cecd0a2264ff) tracks delivery. See [AGENTS.md](AGENTS.md) for the current check and launch instructions.
+
+## Current build
+
+The [M1 Apartment study](docs/m1/README.md) opens on the window ledge at 2:17 a.m. Press Space or the bottom face button to compare the two framings. Launch with `-Courtyard` for the [M0 rescue](M0.md).
