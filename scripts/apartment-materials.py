@@ -119,8 +119,9 @@ float2 v = frac(q)-.25-.5*offset;
 float drop = 1-smoothstep(.02,.045+.21*pow(g.hash(cell-4),3),length(v));
 float track = g.sampleAt(P.yz*float2(4,.14));
 float fog = saturate((12-P.z)*.11 + g.sampleAt(P.yz*.25)*.53);
-float mist = .017 + .18*fog*fog + drop*(.17 + .68*offset.x) + .15*smoothstep(.7,.92,track);
-return mist + .12*smoothstep(.53,.89,g.sampleAt(P.yz*float2(1.4,.075)))*exp(-abs(P.z-9)*.062);
+float patch = smoothstep(.18,.85,g.sampleAt(P.yz*.07));
+float mist = .016 + .18*fog*fog + patch*(drop*(.24 + .72*offset.x) + .066*smoothstep(.7,.92,track));
+return mist + .04*patch*smoothstep(.53,.89,g.sampleAt(P.yz*float2(1.4,.075)))*exp(-abs(P.z-9)*.062);
 """, dict(P=pos), types.CMOT_FLOAT1), prop.MP_OPACITY)
 save()
 
@@ -170,6 +171,14 @@ float3 v = a.z > max(a.x,a.y) ? float3(1,0,0) : float3(0,0,-1);
 float2 uv = float2(dot(P,u), dot(P,v)) / %s.;
 """ % span
     pattern = ""
+    if name == "Walnut":
+        pattern = """
+if(abs(P.z+54.5)<.1 && abs(P.x+179)<31) {
+    float ring = abs(length(P.xy-float2(-188,-64))-4.1);
+    C *= 1-.58*(1-smoothstep(.04,.24,ring))*g.sampleAt(P.xy*2);
+    C += .085*smoothstep(.78,.98,g.sampleAt(P.xy*float2(.49,26)));
+}
+"""
     if name == "Lime":
         pattern = "C = lerp(C,float3(.32,.31,.29),.64);"
     if name in ("Tweed", "Linen"):
@@ -189,8 +198,8 @@ q += float2(g.sampleAt(q*.06),g.sampleAt(q*.11))*1.2;
 float2 grid = abs(frac(q/19.)-.5);
 float warp = min(grid.x,grid.y);
 C *= float3(.37,.32,.31);
-C *= lerp(float3(.68,.79,.85),float3(2.6,1.2,.85),smoothstep(.29,.33,grid.x));
-C *= lerp(float3(1.8,.95,.86),float3(.58,.58,.61),smoothstep(.21,.25,grid.y));
+C *= lerp(float3(.68,.79,.85),float3(1.92,1.2,.85),smoothstep(.29,.33,grid.x));
+C *= lerp(float3(1.39,.95,.86),float3(.58,.58,.61),smoothstep(.21,.25,grid.y));
 C *= .82+.37*g.sampleAt(q*7);
 C += float3(.09,.064,.045)*(1-smoothstep(.009,.023,abs(warp-.13)));
 """
@@ -270,3 +279,110 @@ def room_tone(name, seconds, motor):
 
 room_tone("Motor", 6, True)
 room_tone("Street", 19, False)
+
+# A shared deformation field keeps the coat, whisker roots and corneas together.
+# Coordinates follow scripts/duchess.py. The two rotated axes match Sill().
+tabby = import_source(folder / "Tabby.jpg")
+for part in ("Silver", "Locks", "Guard", "Iris"):
+    surface = material("M_" + part)
+    surface.set_editor_property("two_sided", True)
+    st, card, xy, height = [
+        expression(ue.MaterialExpressionTextureCoordinate, -1100, 170*i, coordinate_index=i)
+        for i in range(4)]
+    pose = expression(ue.MaterialExpressionVectorParameter, -1100, 720, parameter_name="Pose")
+    connect(shader("""
+float3 p = float3(XY,H.x);
+float w = smoothstep(11,21,H.y);
+float3 offset = p-float3(0,4,19);
+float ear = smoothstep(27,33,H.y)*Pose.x*(p.x>0 ? 1 : -.13);
+offset.x += ear*(p.z-26)*.37;
+offset.y -= ear*(p.z-26)*.4;
+offset.z -= ear*1.35;
+float yaw = -.13+Pose.y*.46;
+float pitch = -.085+Pose.y*.245;
+offset.yz = float2(dot(offset.yz,float2(cos(pitch),-sin(pitch))),
+                   dot(offset.yz,float2(sin(pitch),cos(pitch))));
+offset.xy = float2(dot(offset.xy,float2(cos(yaw),sin(yaw))),
+                   dot(offset.xy,float2(-sin(yaw),cos(yaw))));
+float3 delta = (offset+float3(0,4,19+.68*Pose.y)-p)*w;
+delta += smoothstep(3,10,H.y)*(1-w)*Pose.z*float3(p.x*.023,.11,.2);
+float plume = (1-smoothstep(-24,-11,p.x))*(1-smoothstep(-10,-4,p.y));
+delta.z += plume*(.54*Pose.y+.12*Pose.z);
+return float3(dot(delta.xy,float2(.766044,-.642788)),dot(delta.xy,float2(.642788,.766044)),delta.z);
+""", dict(Pose=pose, XY=xy, H=height), types.CMOT_FLOAT3, -440), prop.MP_WORLD_POSITION_OFFSET)
+    if part in ("Silver", "Locks"):
+        coat_map = expression(ue.MaterialExpressionTextureObject, -860, 980, texture=tabby)
+        connect(shader(noise + """
+float3 C = Texture2DSample(Tabby,TabbySampler,UV).rgb;
+float v = dot(C,float3(.32,.57,.11));
+float m = smoothstep(14,20,H.y)*smoothstep(5,9,XY.y);
+float bands = sin(H.y*1.82+XY.y*.51+g.sampleAt(XY*.5)*3.1);
+float stripe = smoothstep(.38,.97,bands)*(1-m)*.43;
+float frost = smoothstep(3,11,H.y)*(1-smoothstep(17,22,H.y))*smoothstep(-4,5,XY.y);
+float variation = g.hash(floor(UV*8192));
+v = pow(max(v,.002),1.17)*1.65*(1-stripe) + .035*frost;
+float insideEar = smoothstep(27,30,H.y)*(1-smoothstep(31,34,H.y))*smoothstep(3.1,5,XY.y);
+v *= 1-.65*insideEar;
+v *= 1-.42*smoothstep(11,12.5,XY.y);
+v *= .66 + variation*.33 + Card.y*.59;
+float3 silver = float3(.96,.98,1)*v;
+float socks = smoothstep(3.5,6,XY.y)*(1-smoothstep(3.3,5,H.y));
+float toe = (abs(XY.x-.92)-4.50)/1.57;
+float split = exp(-pow(6*abs(frac(toe+.5)-.5),2))*(1-smoothstep(1.1,1.55,abs(toe)));
+silver = lerp(silver,(silver*.61+.24)*(1-.65*split),socks);
+float chin = smoothstep(9,11,XY.y)*(1-smoothstep(19,21,H.y))*smoothstep(14,17,H.y);
+silver += chin*.08;
+float cup = insideEar*(1-smoothstep(.4,1.42,abs(abs(XY.x)-(4.25+.36*(H.y-27)))));
+silver = lerp(silver,float3(.185,.084,.067)*(.67+.74*variation),cup*.79);
+float nose = (1-smoothstep(.51,.92,abs(XY.x)))*smoothstep(12.68,13,XY.y)*smoothstep(21,21.6,H.y)*(1-smoothstep(22.3,23,H.y));
+return lerp(silver,C*float3(1,.68,.62),nose*.83);
+""", dict(Tabby=coat_map, UV=st, XY=xy, H=height, Card=card),
+                       types.CMOT_FLOAT3), prop.MP_BASE_COLOR)
+        if part == "Locks":
+            surface.set_editor_property("blend_mode", ue.BlendMode.BLEND_MASKED)
+            connect(shader(noise + """
+float x = Card.x + .035*sin(6*Card.y+UV.y*800);
+float fibre = g.hash(float2(floor(20*x),floor(UV.x*8192)));
+return fibre - .19*Card.y + .22 - .31*abs(2*x-1);
+""", dict(Card=card, UV=st), types.CMOT_FLOAT1, 330), prop.MP_OPACITY_MASK)
+    elif part == "Guard":
+        connect(shader("return lerp(.23,.79,C.y)*float3(1,.96,.89);", dict(C=card),
+                       types.CMOT_FLOAT3), prop.MP_BASE_COLOR)
+    else:
+        coat_map = expression(ue.MaterialExpressionTextureObject, -860, 1080, texture=tabby)
+        look = expression(ue.MaterialExpressionVectorParameter, -1100, 900, parameter_name="Expression")
+        eye = """
+float2 p = float2(UV.x,UV.y+.22*UV.x*sign(XY.x));
+float lid = pow(saturate(1-UV.x*UV.x*1.17),.69)*.74;
+float edge = abs(UV.y+.09*(1-Look.x)+.055*cos(UV.x*3))-lid*Look.x;
+edge = max(edge,abs(UV.x)-.91);
+p -= float2(.12*Look.y,.14*Look.y);
+float r = length(p);
+"""
+        connect(shader(noise + eye + """
+float striae = g.sampleAt(float2(atan2(p.y,p.x)*77,r*3));
+float3 iris = lerp(float3(.044,.111,.069),float3(.26,.32,.113),striae);
+iris *= (.45+.72*smoothstep(.14,.6,-edge))*(1-smoothstep(.69,.93,r));
+float pupil = length(p*float2(1.36-.21*Look.z,.85));
+float3 c = lerp(float3(.001,.002,.003),iris,smoothstep(.49,.52,pupil));
+float lidHair = g.sampleAt(UV*float2(41,13));
+float value = dot(Texture2DSampleLevel(Tabby,TabbySampler,Card,1).rgb,float3(.32,.57,.11));
+float3 fur = float3(.96,.98,1)*pow(max(.003,value),1.17)*(.72+.73*lidHair);
+fur *= .6+.67*smoothstep(.08,.42,edge);
+c *= .76+.24*smoothstep(.0,.34,-edge);
+c += float3(.37,.48,.69)*(1-smoothstep(.021,.081,length(p-float2(-.24,.19))));
+c += float3(.069,.059,.041)*(1-smoothstep(.026,.071,length(p-float2(.32,.16))));
+return lerp(c,fur*smoothstep(.03,.16,edge),smoothstep(-.06,.005,edge));
+""", dict(UV=st, XY=xy, Card=card, Look=look, Tabby=coat_map), types.CMOT_FLOAT3), prop.MP_BASE_COLOR)
+        connect(shader(eye + "return lerp(.13,.78,smoothstep(-.06,.01,edge));",
+                       dict(UV=st, XY=xy, Look=look), types.CMOT_FLOAT1, 320), prop.MP_ROUGHNESS)
+        surface.set_editor_property("blend_mode", ue.BlendMode.BLEND_MASKED)
+        connect(shader("return 1-smoothstep(.81,1.02,length(UV)) + .21*sin(UV.x*128+UV.y*11);", dict(UV=st),
+                       types.CMOT_FLOAT1, 580), prop.MP_OPACITY_MASK)
+    if part == "Guard":
+        connect(shader("return float3(.075,.082,.092)*(1-.5*C.y);", dict(C=card),
+                       types.CMOT_FLOAT3, 200), prop.MP_EMISSIVE_COLOR)
+    if part != "Iris":
+        connect(expression(ue.MaterialExpressionConstant, -400, 580, r=.74), prop.MP_ROUGHNESS)
+        connect(expression(ue.MaterialExpressionConstant, -400, 750, r=.21), prop.MP_SPECULAR)
+    save()

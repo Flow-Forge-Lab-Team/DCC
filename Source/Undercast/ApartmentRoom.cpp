@@ -90,7 +90,7 @@ struct FRoom
     }
 
     // Rounded upholstery with compression in the middle and short gathers at the seams.
-    void Cushion(Mat M, FVector P, FVector H, FRotator R, double Sag=0)
+    void Cushion(Mat M, FVector P, FVector H, FRotator R, double Sag=0, bool Loaded=false)
     {
         auto Power = [](double V) { return copysign(pow(fabs(V),.32),V); };
         auto Point = [&](double A, double B) {
@@ -98,9 +98,31 @@ struct FRoom
             double Gather = sin(27*Y+4*X+P.Y)*pow(X,8)+sin(29*X+4*Y)*pow(Y,8);
             FVector V(H.X*X+.46*sin(18*Y+7*Z)*pow(Z,6),H.Y*Y,
                 H.Z*Z-Sag*(1-X*X)*(1-Y*Y)+.48*Gather);
-            return P+R.RotateVector(V);
+            FVector Q = P+R.RotateVector(V);
+            if (Loaded && Z>.6)
+            {
+                auto Dent = [&](double A0,double B0,double Width) {
+                    return exp(-(FMath::Square(Q.X-A0)+FMath::Square(Q.Y-B0))/(Width*Width));
+                };
+                const double Load = Dent(-51.7,-40,3.9) + Dent(-45.5,-35,3.9);
+                Q.Z -= (1.6*Load+1.25*Dent(-38,-52,10))*FMath::SmoothStep(.6,1.,Z);
+            }
+            return Q;
         };
-        Set.Surface(M,96,56,[&](int I,int J) {
+        if (Loaded)
+        {
+            // Redistribute samples across the flat crown before indenting the cloth.
+            Set.Surface(M,192,112,[&](int I,int J) {
+                const double B = J/56.-1;
+                return Point(I*PI/96.,copysign(HALF_PI*(1-pow(1-fabs(B),3)),B));
+            });
+            for (int I=0; I<35; ++I)
+            {
+                FVector Q=Point(3.6+.53*sin(I*6.1),1.46+.08*cos(I*3.2));
+                Rod(I%4 ? Moss : Paper,Q,Q+FVector(.5,1.5*sin(I*4.1),.13),.035);
+            }
+        }
+        else Set.Surface(M,96,56,[&](int I,int J) {
             if (J==0 || J==56) return P+R.RotateVector({0,0,(J ? H.Z : -H.Z)-Sag});
             return Point(I*PI/48.,(J/56.-.5)*3.14159);
         });
@@ -119,7 +141,7 @@ struct FRoom
             for (int X : {-111,-36}) Box(Dark,{X,-74+S*101,-92},{8,8,12});
             Cushion(Moss,{-78,-74+S*107,-56},{47,10,30},{0,0,0});
             Cushion(Moss,{-89,-74+S*48.5,-61},{35,48.5,10},{0,0,0},2.6);
-            Cushion(Moss,{-46,-74+S*48.5,-32},{14,49,29},{-8,0,S*2.1},1.4);
+            Cushion(Moss,{-46,-74+S*48.5,-32},{14,49,29},{-8,0,S*2.1},1.4,S>0);
         }
         Cushion(Moss,{-77,-74,-78},{46,105,10},{0,0,0});
         Cushion(Moss,{-29,-74,-44},{9,116,39},{-5,0,0});
@@ -128,7 +150,9 @@ struct FRoom
 
         // A folded throw spills over the front rail. Return along the underside.
         auto Throw = [](double U,double S,double Side) {
-            const double Fold = 3.3*sin(26*U+.066*S)+1.8*sin(51*U-.103*S)+.83*sin(97*U+.23*S);
+            const double Heap = exp(-FMath::Square((U-.64)/.19)-FMath::Square((S-35)/24));
+            const double Fold = (2.7+1.8*sin(.13*S+U*5))*sin(23*U+.066*S+Heap*3)
+                +1.8*sin(51*U-.103*S+2*Heap)+.83*sin(97*U+.23*S)+11*Heap;
             const double Y = -166+117*U+.19*S+2.7*sin(.13*S+9*U);
             const double A = FMath::Clamp((S-56)/9,0.,HALF_PI*1.);
             const double R = 9+Fold+Side*.54+7*FMath::Square(sin(7*U+.045*S)) + 4*sin(3*U+.06*S);
@@ -152,11 +176,6 @@ struct FRoom
             const double X = -78-47*pow(1-pow((Y+181)/10,6)-pow((Z+56)/30,6),1./6);
             FVector P(X,Y,Z);
             Rod(I%4 ? Paint : Moss,P,P+FVector(-1.2,sin(I),-2-3*fabs(sin(I*8.))),.10);
-        }
-        for (int I=0; I<35; ++I)
-        {
-            FVector P(-46+Rand.FRandRange(-6,6),Rand.FRandRange(-51,-24),-2.1);
-            Rod(Paper,P,P+FVector(.5,Rand.FRandRange(.5,2),.16),.035);
         }
     }
 
@@ -224,6 +243,14 @@ struct FRoom
         {
             FVector P = I<8 ? FVector(-193+(I%2)*7,-40+(I/2)*7,-53.5) : FVector(-196,-78+I*4-32,-54.5);
             double D = 2.2+(I%4)*.52;
+            if (I==5)
+            {
+                FVector Q=P+FVector(-1,-1.5,D*.5);
+                Rod(Steel,Q,Q+FVector(2,3.4,0),D);
+                Rod(Black,Q,Q-FVector(.06,.1,0),D*.72);
+                continue;
+            }
+            P += FVector(.38*sin(I*2),.48*cos(I*7),0);
             Disc(Steel,P+FVector(0,0,2),D,4);
             Disc(Black,P+FVector(0,0,4),D*.73,.05);
             Disc(Steel,P+FVector(0,0,.8),D+.17,.4);

@@ -4,6 +4,7 @@
 #include "RenderTimer.h"
 #include "DynamicRHI.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWave.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -169,6 +170,7 @@ struct FFraming
     float Fov, Aperture;
     const TCHAR* Name;
 };
+constexpr int32 RoomViews = 7;
 const FFraming Views[] = {
     {{-339,117,6},{-88,-114,-9},64,1.45,TEXT("ApartmentWide")},
     {{-68,24,13},{0,0,6.8},39,2.8,TEXT("Sill")},
@@ -177,11 +179,17 @@ const FFraming Views[] = {
     {{-131,100,22},{-222,-103,-32},72,4,TEXT("Reverse")},
     {{-284,184,53},{-309,365,-15},86,4,TEXT("Bedroom")},
     {{-128,172,53},{-46,282,-9},85,4,TEXT("Bath")},
+    {{-135,19,15},{-51,-36,12},43,3.5,TEXT("Duchess")},
+    {{-101,3,21},{-51,-36,19},33,5.6,TEXT("Eyes")},
+    {{-84,-2,8},{-49,-37,-3.1},34,6.3,TEXT("Paws")},
+    {{-206,57,10},{-57,-41,4},48,2.2,TEXT("Sofa")},
 };
 }
 
 void AApartment::Frame(int Index)
 {
+    if (auto* PC = Cast<APlayerController>(Controller); PC && PC->PlayerCameraManager)
+        PC->PlayerCameraManager->SetGameCameraCutThisFrame();
     View = Index;
     const auto& V = Views[View];
     Lens->SetRelativeLocationAndRotation(V.Eye,(V.Aim-V.Eye).Rotation());
@@ -205,11 +213,18 @@ void AApartment::BeginPlay()
 {
     Super::BeginPlay();
     Frame(0);
+#if !UE_BUILD_SHIPPING
+    int32 Shot = 0;
+    if (FParse::Param(FCommandLine::Get(),TEXT("PortraitTest"))) Frame(RoomViews);
+    else if (FParse::Value(FCommandLine::Get(),TEXT("Portrait="),Shot) &&
+             Shot >= 1 && Shot <= UE_ARRAY_COUNT(Views)-RoomViews)
+        Frame(RoomViews-1+Shot);
+#endif
     FSet Set{*this};
     FRandomStream Random(217);
-    if (!Set.Master || !Set.Glass || !Furnish(Set))
+    if (!Set.Master || !Set.Glass || !Furnish(Set) || !SeatDuchess())
     {
-        UE_LOG(LogTemp,Error,TEXT("Missing apartment materials. Build the staged project with scripts/mac."));
+        UE_LOG(LogTemp,Error,TEXT("Missing apartment materials or cast. Build the staged project with scripts/mac."));
         if (FParse::Param(FCommandLine::Get(),TEXT("ApartmentTest")))
             FPlatformMisc::RequestExitWithStatus(false,1);
         return;
@@ -230,6 +245,7 @@ void AApartment::BeginPlay()
         Audio->Play();
         return true;
     };
+    StreetStart = GetWorld()->GetTimeSeconds();
     if (!Sound(TEXT("Motor"),{-222,-465,-60},.085) || !Sound(TEXT("Street"),{49,-10,10},.17))
     {
         UE_LOG(LogTemp,Error,TEXT("Missing apartment room tone"));
@@ -246,7 +262,7 @@ void AApartment::BeginPlay()
         for (int J=0; J<1800; ++J)
         {
             const double X = Random.FRandRange(24,250);
-            const double D = Random.FRandRange(.10,.46);
+            const double D = Random.FRandRange(.07,I ? .36 : .21);
             Place(Layer,{X,Random.FRandRange(-178-X*1.3,90+X*.6),Random.FRandRange(0,170)},{D,D,D*1.17},FRotator(0,0,J*37));
         }
         Snow.Add(Layer);
@@ -284,7 +300,11 @@ void AApartment::BeginPlay()
     Light({-130,-239,56},{-35,-242,49},0xffc383,2,66,83,205,false);
     Light({12,21,36},{0,0,4},0xa0c3ff,.55,24,11,98,true);
     Light({-335,-188,56},{-419,-86,-44},0x92a5c1,2,73,105,210,false);
-    Light({-137,-44,32},{-74,-62,-33},0xa2c8ff,1.3,66,57,155,false);
+    Bounce = Light({-137,-44,32},{-51,-36,17},0xb4d1ff,1.65,66,57,155,false);
+    Bounce->SetSpecularScale(.72);
+    Light({-85,6,38},{-51,-36,17},0xffe2c3,1.15,46,33,116,false)->SetSpecularScale(.55);
+    Light({-64,-10,9},{-46,-35,-3},0xffe3ce,.105,21,14,56,false);
+    Light({-38,-101,38},{-47,-38,16},0xffc38d,.75,14,44,105,false);
     Light({-36,236,81},{-18,245,-34},0xffddac,3,51,19,196,false);
     TV = Light({-258,-108,-6},{-70,-64,-24},0x84b7ff,8,85,48,460,true);
     TV->SetSpecularScale(.055);
@@ -301,7 +321,9 @@ void AApartment::Tick(float Delta)
     if (!TV) return;
     const double T = GetWorld()->GetTimeSeconds();
     for (int I=0; I<Snow.Num(); ++I)
-        Snow[I]->SetRelativeLocation({0,8*FMath::Sin(T*.64+I),150-FMath::Fmod(T*23+170*I,340.)});
+        Snow[I]->SetRelativeLocation({0,8*FMath::Sin(T*.64+I),150-FMath::Fmod(T*(19+12*I)+170*I,340.)});
+    Perform(T-StreetStart);
+    Bounce->SetIntensity(1.65+.31*FMath::Sin(T*2.4)+.11*FMath::Sin(T*5.9));
     TV->SetIntensity(8+1.5*FMath::Sin(T*2.4)+.75*FMath::Sin(T*5.9)+.23*FMath::Cos(T*14));
 #if !UE_BUILD_SHIPPING
     if (!PC) return;
@@ -384,6 +406,43 @@ void AApartment::Exercise(APlayerController& PC)
         return;
     }
     if (!PendingShot.IsEmpty()) return;
+    if (FParse::Param(FCommandLine::Get(),TEXT("PortraitTest")))
+    {
+        const double Cue = GetWorld()->GetTimeSeconds()-StreetStart;
+        if (Step == 0 && Cue > 3 && View == RoomViews && PC.GetViewTarget() == this)
+        {
+            Shot(TEXT("Drowsy"));
+            ++Step;
+        }
+        else if (Step == 1 && Cue > 4.42 && Coat[0]->K2_GetVectorParameterValue(TEXT("Pose")).R > .85)
+        {
+            Shot(TEXT("Listening"));
+            ++Step;
+        }
+        else if (Step == 2 && Cue > 6 && Coat[2]->K2_GetVectorParameterValue(TEXT("Pose")).G > .95)
+        {
+            Shot(Views[View].Name);
+            ++Step;
+        }
+        // From the listening frame, exercise each portrait cut and wrap to the wide.
+        else if (Step >= 3 && Step%2 && View == RoomViews+(Step-3)/2)
+        {
+            Key(EKeys::SpaceBar,IE_Pressed);
+            ++Step;
+        }
+        else if (Step >= 4 && !(Step%2) && View == RoomViews+(Step-2)/2 && Cue > 5+Step*.5)
+        {
+            Key(EKeys::SpaceBar,IE_Released);
+            Shot(Views[View].Name);
+            ++Step;
+        }
+        else if (Step == 2+2*(UE_ARRAY_COUNT(Views)-RoomViews) && !View)
+        {
+            UE_LOG(LogTemp,Display,TEXT("Portrait test passed"));
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
     if (Step == 0 && T > 2 && PC.GetViewTarget() == this)
     {
         InitialSnow = Snow[0]->GetRelativeLocation();
@@ -428,7 +487,7 @@ void AApartment::Exercise(APlayerController& PC)
         ++Step;
     }
     // Step 7 waits for the first cut. Each release captures that framing,
-    // then a fresh Space press advances until the cycle returns to the wide.
+    // then a fresh Space press advances. Reset after the original benchmark route.
     else if (Step >= 7 && View == Step-6 && T > 5.5+View && Lens->FieldOfView == Views[View].Fov
              && Lens->GetRelativeLocation().Equals(Views[View].Eye))
     {
@@ -436,11 +495,15 @@ void AApartment::Exercise(APlayerController& PC)
         Shot(Views[View].Name);
         ++Step;
     }
+    else if (Step == 6+RoomViews && View == RoomViews-1)
+    {
+        Key(EKeys::R,IE_Pressed);
+    }
     else if (Step >= 8 && View == Step-7)
     {
         Key(EKeys::SpaceBar,IE_Pressed);
     }
-    else if (View == 0 && Step == 6+UE_ARRAY_COUNT(Views) && T > 13)
+    else if (View == 0 && Step == 6+RoomViews && T > 13)
     {
         Key(EKeys::SpaceBar,IE_Released);
         Samples.Sort();
