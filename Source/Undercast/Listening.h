@@ -4,6 +4,14 @@
 
 namespace Apartment
 {
+// Follow the Blender keys at frames 1, 47 and 113, with a longer exhale.
+inline double Inhale(double Seconds)
+{
+    const double Frame = std::fmod(Seconds*24,112.);
+    const double U = Frame < 46 ? Frame/46 : (112-Frame)/66;
+    return U*U*(3-2*U);
+}
+
 struct FPose
 {
     double Ear, Head, Breath, Lid, Gaze;

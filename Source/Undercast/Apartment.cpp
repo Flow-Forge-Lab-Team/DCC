@@ -183,6 +183,9 @@ const FFraming Views[] = {
     {{-101,3,21},{-51,-36,19},33,5.6,TEXT("Eyes")},
     {{-84,-2,8},{-49,-37,-3.1},34,6.3,TEXT("Paws")},
     {{-206,57,10},{-57,-41,4},48,2.2,TEXT("Sofa")},
+    {{-153,-116,22},{-85,-150,21},39,3.8,TEXT("Jack")},
+    {{-177,-140,15},{-124,-136,-22},30,5.2,TEXT("Hand")},
+    {{-249,-41,22},{-74,-98,6},52,3.1,TEXT("Pair")},
 };
 }
 
@@ -222,7 +225,7 @@ void AApartment::BeginPlay()
 #endif
     FSet Set{*this};
     FRandomStream Random(217);
-    if (!Set.Master || !Set.Glass || !Furnish(Set) || !SeatDuchess())
+    if (!Set.Master || !Set.Glass || !Furnish(Set) || !SeatCast())
     {
         UE_LOG(LogTemp,Error,TEXT("Missing apartment materials or cast. Build the staged project with scripts/mac."));
         if (FParse::Param(FCommandLine::Get(),TEXT("ApartmentTest")))
@@ -300,6 +303,9 @@ void AApartment::BeginPlay()
     Light({-130,-239,56},{-35,-242,49},0xffc383,2,66,83,205,false);
     Light({12,21,36},{0,0,4},0xa0c3ff,.55,24,11,98,true);
     Light({-335,-188,56},{-419,-86,-44},0x92a5c1,2,73,105,210,false);
+    Light({-129,-97,42},{-79,-149,17},0xffdaa8,.64,38,45,139,true);
+    Light({-111,-205,32},{-78,-147,22},0x517fff,1.22,26,34,115,false);
+    Light({-165,-154,9},{-115,-126,-23},0xffdaac,.5,41,34,97,false);
     Bounce = Light({-137,-44,32},{-51,-36,17},0xb4d1ff,1.65,66,57,155,false);
     Bounce->SetSpecularScale(.72);
     Light({-85,6,38},{-51,-36,17},0xffe2c3,1.15,46,33,116,false)->SetSpecularScale(.55);
@@ -414,12 +420,14 @@ void AApartment::Exercise(APlayerController& PC)
             Shot(TEXT("Drowsy"));
             ++Step;
         }
-        else if (Step == 1 && Cue > 4.42 && Coat[0]->K2_GetVectorParameterValue(TEXT("Pose")).R > .85)
+        else if (Step == 1 && Cue > 4.42 && Thermal->K2_GetScalarParameterValue(TEXT("Inhale")) < .15 &&
+                 Coat[0]->K2_GetVectorParameterValue(TEXT("Pose")).R > .85)
         {
             Shot(TEXT("Listening"));
             ++Step;
         }
-        else if (Step == 2 && Cue > 6 && Coat[2]->K2_GetVectorParameterValue(TEXT("Pose")).G > .95)
+        else if (Step == 2 && Cue > 6 && Thermal->K2_GetScalarParameterValue(TEXT("Inhale")) > .6 &&
+                 Coat[2]->K2_GetVectorParameterValue(TEXT("Pose")).G > .95)
         {
             Shot(Views[View].Name);
             ++Step;

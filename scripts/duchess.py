@@ -87,8 +87,9 @@ def ribbons(path, normal, width, tex, side):
 
 # Groom in layers. Draw roots uniformly on the posed surface and comb around
 # the whisker pads, down the bib, up through the ear and back along the spine.
-density = np.linalg.norm(area, axis=1)*(1+2.8*smooth(14, 21, a[:, 2])*smooth(2, 7, a[:, 1]))
-index = rng.choice(len(faces), 64000, p=density/density.sum())
+toepatch = smooth(6, 3.4, a[:, 2])*smooth(2, 5, a[:, 1])
+density = np.linalg.norm(area, axis=1)*(1+4.8*toepatch+2.8*smooth(14, 21, a[:, 2])*smooth(2, 7, a[:, 1]))
+index = rng.choice(len(faces), 74000, p=density/density.sum())
 weights = rng.dirichlet([1, 1, 1], len(index))[:, :, None]
 root = (points[faces[index]]*weights).sum(axis=1)
 normal = unit((normals[faces[index]]*weights).sum(axis=1))
@@ -104,7 +105,7 @@ length = (.65 + rng.random(len(x))**2) * (2.2 + 2.8*bib + 2*tail) * (1-.92*short
 eye = (np.abs(x)-2.3)**2 + (z-24.48)**2 < 1.62
 inner = smooth(3.3, 5, y)*smooth(27, 30, z)*(1-smooth(31, 34, z))
 length *= (1-.6*ear) * (1-.96*eye*face) * (1-.7*inner)
-length = np.where(toes > .8, np.clip(length, .10, .29), length)
+length = np.where(toes > .8, np.clip(length, .15, .44), length)
 length += 1.65*smooth(32, 35, z)
 length *= smooth(-.1, .9, z+4*tail)
 wave = np.sin(2*x + .7*y + .5*z)
@@ -119,7 +120,7 @@ t = np.linspace(0, 1, 4)[None, :, None]
 path = root[:, None, :] + length[:, None, None]*(
     normal[:, None, :]*(t*(.82-.53*t)-.025) + comb[:, None, :]*t +
     side[:, None, :]*wave[:, None, None]*.085*np.sin(4*t))
-width = (.095+.234*rng.random(len(x))) * (1-.68*short)
+width = (.095+.234*rng.random(len(x))) * (1-.57*short)
 ribbons(path, normal, width, tex, side)
 
 # Convex almond patches conform to the actual facial surface under the lids.

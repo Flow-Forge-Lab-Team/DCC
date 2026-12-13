@@ -5,6 +5,12 @@
 int main()
 {
     using namespace Apartment;
+    assert(Inhale(0) == 0 && Inhale(46./24) == 1 && Inhale(112./24) == 0);
+    for (int I=1; I<=112; ++I)
+    {
+        const double Rise = Inhale(I/24.)-Inhale((I-1)/24.);
+        assert((I<=46 ? Rise>0 : Rise<0) && std::abs(Rise) < .034);
+    }
     const auto Drowsy = Listen(3.5), Ear = Listen(4.2), Eyes = Listen(4.6), Alert = Listen(6);
     assert(Ear.Ear > .9 && Ear.Lid == Drowsy.Lid && Ear.Head == 0);
     assert(Eyes.Lid > .9 && Eyes.Head == 0 && Eyes.Gaze > .9);

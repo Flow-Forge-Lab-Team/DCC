@@ -327,9 +327,9 @@ v *= 1-.42*smoothstep(11,12.5,XY.y);
 v *= .66 + variation*.33 + Card.y*.59;
 float3 silver = float3(.96,.98,1)*v;
 float socks = smoothstep(3.5,6,XY.y)*(1-smoothstep(3.3,5,H.y));
-float toe = (abs(XY.x-.92)-4.50)/1.57;
+float toe = (abs(XY.x-.92)-4.50+.18*sin(H.y*1.8+XY.x)+.23*variation)/1.57;
 float split = exp(-pow(6*abs(frac(toe+.5)-.5),2))*(1-smoothstep(1.1,1.55,abs(toe)));
-silver = lerp(silver,(silver*.61+.24)*(1-.65*split),socks);
+silver = lerp(silver,(silver*.72+.21)*(.76+.46*variation)*(1-.39*split),socks);
 float chin = smoothstep(9,11,XY.y)*(1-smoothstep(19,21,H.y))*smoothstep(14,17,H.y);
 silver += chin*.08;
 float cup = insideEar*(1-smoothstep(.4,1.42,abs(abs(XY.x)-(4.25+.36*(H.y-27)))));
@@ -365,7 +365,7 @@ float3 iris = lerp(float3(.044,.111,.069),float3(.26,.32,.113),striae);
 iris *= (.45+.72*smoothstep(.14,.6,-edge))*(1-smoothstep(.69,.93,r));
 float pupil = length(p*float2(1.36-.21*Look.z,.85));
 float3 c = lerp(float3(.001,.002,.003),iris,smoothstep(.49,.52,pupil));
-float lidHair = g.sampleAt(UV*float2(41,13));
+float lidHair = g.sampleAt(float2(UV.x*74+10*UV.y,UV.y*17));
 float value = dot(Texture2DSampleLevel(Tabby,TabbySampler,Card,1).rgb,float3(.32,.57,.11));
 float3 fur = float3(.96,.98,1)*pow(max(.003,value),1.17)*(.72+.73*lidHair);
 fur *= .6+.67*smoothstep(.08,.42,edge);
@@ -385,4 +385,67 @@ return lerp(c,fur*smoothstep(.03,.16,edge),smoothstep(-.06,.005,edge));
     if part != "Iris":
         connect(expression(ue.MaterialExpressionConstant, -400, 580, r=.74), prop.MP_ROUGHNESS)
         connect(expression(ue.MaterialExpressionConstant, -400, 750, r=.21), prop.MP_SPECULAR)
+    save()
+
+# The posed mesh carries skin UVs, individual follicle variation or a signed
+# rib displacement in centimetres. The hands and blanket have no moving shader.
+for part in ("Skin", "Thermal", "Hair"):
+    surface = material("M_" + part)
+    surface.set_editor_property("two_sided", True)
+    st, detail, xy, height = [
+        expression(ue.MaterialExpressionTextureCoordinate, -1050, 175*i, coordinate_index=i)
+        for i in range(4)]
+    if part == "Skin":
+        color = texture(folder/"Complexion.jpg", False)
+        connect(shader(noise + """
+float3 c = Texture2DSample(Albedo,AlbedoSampler,UV).rgb;
+float grain = g.sampleAt(UV*1950);
+if (Q.x > 90) {
+    float nail = saturate(Q.x-100);
+    float3 palm = c*float3(.59,.433,.354)*(.78+.39*grain);
+    palm *= 1-.25*Q.y*(.73+.52*sin(UV.y*7200+grain));
+    palm *= 1-.42*smoothstep(.12,.49,nail);
+    return lerp(palm,float3(.34,.174,.11)*(.68+.41*grain),smoothstep(.45,.75,nail));
+}
+float under = length((float2(abs(Q.x),Q.y)-float2(3.55,81.8))*float2(.43,.82));
+float fatigue = 1-smoothstep(.42,1.55,under);
+float arc = abs(Q.y-85.1+.13*pow(abs(abs(Q.x)-3.5),2));
+float brow = (1-smoothstep(.18,1,arc)) * smoothstep(.6,1.65,abs(Q.x)) * (1-smoothstep(5.3,6.4,abs(Q.x)));
+float beardEdge = 77.15+.11*Q.x*Q.x;
+float shadow = smoothstep(68.5,71,Q.y)*(1-smoothstep(beardEdge-1.25,beardEdge+.85,Q.y))*(1-smoothstep(79,82,Q.y));
+shadow *= smoothstep(.8,1.5,abs(Q.y-75)+.63*max(0,abs(Q.x)-2.4));
+float whisker = g.hash(floor(UV*2960));
+float sideburn = smoothstep(6.2,8.2,abs(Q.x))*smoothstep(75,83,Q.y);
+float lid = (1-smoothstep(.0,.25,abs(Q.y-82.52-.09*(abs(Q.x)-3))))*(1-smoothstep(.75,1.85,abs(abs(Q.x)-3.41)));
+float3 skin = c*float3(.54,.395,.328)*(.84+.25*grain);
+skin *= lerp(1,float3(.59,.46,.56),fatigue);
+skin *= (1-.76*brow)*(1-.6*lid)*(1-.69*sideburn);
+return skin*(1-shadow*(.45+.42*whisker));
+""", dict(UV=st, Albedo=color, Q=detail), types.CMOT_FLOAT3), prop.MP_BASE_COLOR)
+        connect(shader(noise + "return .44+.23*g.sampleAt(UV*916);", dict(UV=st),
+                       types.CMOT_FLOAT1, 360), prop.MP_ROUGHNESS)
+    elif part == "Thermal":
+        rise = expression(ue.MaterialExpressionScalarParameter, -1050, 710, parameter_name="Inhale")
+        connect(shader("return float3(D,H.y)*Inhale;", dict(D=detail, H=height, Inhale=rise),
+                       types.CMOT_FLOAT3, -250), prop.MP_WORLD_POSITION_OFFSET)
+        connect(shader(noise + """
+float2 weave = UV*float2(2.5,2.28);
+float2 stitch = cos(weave*6.283);
+float waffle = (.72+.28*stitch.x)*(.84+.16*stitch.y);
+float knit = lerp(waffle,.61,saturate(length(fwidth(weave))));
+float dye = .77+.32*g.sampleAt(UV*.73)+.16*g.sampleAt(UV*8);
+float3 linen = float3(.40,.306,.215);
+float band = (1-smoothstep(1.35,1.48,abs(UV.x)))*smoothstep(40,40.16,UV.y);
+float button = length(float2(UV.x,frac((UV.y-40)/5)-.5)*float2(1,5));
+knit *= 1-band*(.21+.38*smoothstep(1.06,1.28,abs(UV.x)));
+knit *= 1-band*(1-smoothstep(.50,.62,button))*(.49+.48*smoothstep(.31,.52,button));
+return dye*knit*lerp(float3(.047,.051,.065),linen,smoothstep(-39,-33,H.x));
+""", dict(UV=st, H=height), types.CMOT_FLOAT3), prop.MP_BASE_COLOR)
+        connect(expression(ue.MaterialExpressionConstant, -400, 330, r=.86), prop.MP_ROUGHNESS)
+    else:
+        connect(shader("""
+return float3(.055,.032,.019)*(.35+1.2*D.x)*(.4+.8*UV.y);
+""", dict(UV=st, D=detail), types.CMOT_FLOAT3), prop.MP_BASE_COLOR)
+        connect(expression(ue.MaterialExpressionConstant, -400, 330, r=.52), prop.MP_ROUGHNESS)
+    connect(expression(ue.MaterialExpressionConstant, -400, 560, r=.28), prop.MP_SPECULAR)
     save()
