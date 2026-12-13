@@ -1,0 +1,3443 @@
+#!/usr/bin/env python3
+"""Council: independent reviewers read one change before it is pushed.
+
+  council seats [--builder MODEL]
+      List the seats this machine has. With --builder, print the builder's row of the seat table, the reviewers of it that
+      would sit here, and why each other reviewer would not, with each reviewer's plan as read.
+  council builder [--lines N] [--json]
+      Print who builds next: the first line of the seat table's builder order
+      whose CLI is installed here and whose plan the usage reader does not show
+      empty, and why each line before it was passed over. A Claude line whose
+      own week is used up is passed over; Claude below its line still builds.
+      An issue of N estimated changed lines or fewer is small; with no --lines
+      it is larger. A plan that cannot be read leaves its line to its CLI, and
+      the output says usage was not read. SWE builds only as a model `devin
+      models list` marks Free. --json prints the same as data. With no line
+      left it exits 3. It advises: a round refuses only a builder the table
+      marks as never building.
+  council round (--base REF | --since SHA --ledger FILE) [--issue FILE | --intent TEXT --proof TYPE]
+                [--seats NAMES] [--timeout SECONDS] [--restart-stuck REASON]
+                [--rebased [--ledger FILE]] [--override-skip ID] [--builder MODEL]
+      Run the seats in parallel, read-only, and wait for all of them.
+      A new round records the builder's model: --builder, COUNCIL_BUILDER,
+      or the `Model:` line of the branch's open PR body. Without one, or with
+      one the seat table cannot place in a family, it is refused before any
+      seat runs. Each round also records why each seat sat and why each
+      other reviewer of the table did not.
+      --base reviews the whole change. --since with a ledger reviews a fix,
+      and goes only to the seats whose findings it marks fixed or disputed.
+      Judge `skip` findings auto-decline with the judge's plain sentence and
+      may be omitted from the ledger; --since refuses `fixed` or `disputed`
+      on a judge-skipped finding unless `--override-skip ID` is passed.
+      After round 3, --since <round 3's head> with a ledger is the council's
+      one confirmation: when every blocker and should still open was first
+      raised in round 3 and is marked fixed, the seats that raised them
+      answer only resolved or still open on the change since that head, and
+      any new finding line is dropped. Otherwise it is refused: stuck.
+      --since alone, after a pass, has the builder's row review only what
+      changed since that commit.
+      --seats reruns, in the latest round on this head, seats that ran there
+      and gave no verdict. Naming any other seat, or a new review or a fix
+      round, is refused before any seat runs: the builder names no reviewer.
+      --restart-stuck, with --base, only after the owner has decided on a
+      needs-greg PR: closes a council stuck at three rounds as stuck, never
+      as passed, and opens a new one. The reason is recorded in state and
+      the pass line says the council came after a stuck one.
+      --rebased, with --base, after a rebase onto a new base: closes an open
+      council that could pass as it stands (every blocker and should resolved
+      by its seat or declined in --ledger) as rebased, and opens a new one at
+      round 1. A council with one still open stays under the stuck rule.
+      The issue declares one top-level `Proof: tests | refactor | none` line
+      and may declare `Size: exception (<why>)`. A council records both at its
+      first round and keeps them. A council opened with --intent needs
+      --proof TYPE, recorded as given by the builder.
+      An issue file holds one issue, or the issues of one bundle (N6): it
+      holds more than one Goal: line only when each issue carries a
+      top-level `Bundle: KEY, KEY` line, every line lists the same keys, and
+      the keys number the issues; otherwise the round and the brief exit 2.
+      A council records the bundle's keys when it first reads the issue
+      file, and a later round, or council on the branch, with another
+      bundle is refused: an issue joins no PR whose council has opened.
+      A round, and a pass, on a change above 1,000 hand-written changed
+      lines (change-size.py counts them) is refused before any seat runs,
+      unless the council's issue declared a size exception. A council whose
+      first round ran before this limit is not measured. A refusal is kept in
+      the branch's open council (a new one with no round when none is open)
+      and published with it; after one, no size exception counts on the branch.
+      The fixes are capped (F1): from round 1's head to HEAD they may add
+      the larger of 60 non-test lines and 15% of the change's lines at round
+      1 (change-size.py --added counts them). A fix round, the confirmation
+      and a pass over the cap are refused before any seat runs; no flag lifts
+      it. A fix commit is exempt when every finding the ledger marks fixed by
+      it is: the judge answered harm=serious on it, or it cites an acceptance
+      criterion and the judge did not answer criterion=no. A council whose
+      first round ran before the cap, or that reviews a change after a pass,
+      is not capped.
+  council brief  (the same target options) [--seat NAME]
+      Print the brief a seat receives.
+  council judge [--timeout SECONDS]
+      Have the judges of the builder's row in the seat table, in order, give a
+      second opinion on the latest round's blocking findings. It prints fix,
+      skip or ask for each one. A judge that cannot answer (its CLI is
+      missing, its plan reads empty, it is Claude below its line, it is
+      Gemini at its reserve, its run fails, times out or gives no readable
+      answer) passes the findings to the next one in the
+      same command. Gemini does not judge a council in which it sat as a
+      reviewer. Claude judges as a new process in an empty folder, with
+      reading tools and no hooks. When no judge can answer, each finding is
+      recorded as `no judge` with why, and the builder decides it by the
+      rules in references/council.md.
+  council pass [--ledger FILE]
+      Put the record on the PR, post the `council` commit status for HEAD
+      with a link to that record and its digest, and print the PR line. Any
+      open finding the judge marked `skip` auto-declines with the judge's
+      plain sentence, so `--ledger` is optional when only `skip`s remain;
+      ready-to-paste `Known limits:` lines are printed when `skip` or `ask`
+      findings exist. On a
+      head the latest council already passed, it only puts back the record or
+      the status when either is missing. A council is one-family when no
+      reviewer with a verdict is of a family outside the builder's (its lead,
+      and a Fusion pair's sidekick). Then a pass prints a warning line under
+      the council line, and a `Risk: high` change (the issue's Risk line, or
+      the open PR body's) does not pass: it exits 1, posts no status, names
+      the missing family and records that the council waits. Under the
+      council line it prints the Proof: and Bundle: lines for the PR body.
+
+After round, judge and pass, every council of the branch is on its
+open PR: one comment each, edited in place, holding the whole record. See
+references/council.md for its form. With no open PR, or no write access, the
+command still finishes and says the record is not published; the next
+command publishes it.
+
+Round, judge and pass first read that record, so a builder in another
+checkout continues the same council. A record on the PR that is ahead of the
+local copy replaces it; local rounds the PR lacks are published; when neither
+continues the other the command refuses and changes nothing. Only a record by
+an account with write access, or by an App, is read. With gh present, a failed
+lookup or a record that cannot be read refuses the command. Brief and seats
+never read the PR.
+
+Seats: council-table.json beside this script gives, for each builder family,
+the reviewers in order. A new review seats the reviewers of the builder's row
+that can run here; where a slot of the row lists several, a later one sits
+only when no earlier one can: its CLI is missing, its plan reads empty, or it
+gave no verdict twice in the round, when the next one runs in the same command.
+Usage is read with usage-left beside this script when a review opens and at
+each judge run, never for a fix round, a confirmation or a rerun, which keep
+the council's seats. The Claude seat reads the Claude plan, Sol the Codex plan
+through either CLI, Gemini the Gemini plan; a plan is empty when nothing is
+left in its week or its short window (Codex's credits carry it). A plan that
+cannot be read (no codexbar, say) leaves the reviewer to its CLI. SWE sits only
+as a model `devin models list` marks Free on this run. When usage-left says
+Claude is below its line, Claude neither sits in a new review nor judges, unless
+holding it back would leave the review with no reviewer. Each round records the
+readings its seats were chosen on, with no account identity. Sol sits through the Codex CLI (seat codex), as the newest
+Sol its catalog (`codex debug models`) lists, else as the newest GPT Sol medium
+Devin's login lists (seat sol); SWE is the newest Free SWE medium model Devin lists; Claude
+sits through the claude CLI as its opus alias at medium effort; Gemini through the Antigravity
+CLI (agy) at medium effort as the newest Neon medium (else high) `agy models` lists. The script names no model
+version. When a list cannot be read the seat runs the CLI's own default model,
+and the round records that the script did not choose it. Every platform seats
+the same way. A fix round reaches a seat's reviewer through whichever CLI
+provides it here; with no CLI for a seat it needs, a fix round is refused and
+names the CLIs that provide it.
+Nothing seats a reviewer by hand. Gemini does not sit in a council it
+has judged. A reviewer of the row that could not sit in the latest round
+joins that round when --base runs again on its head where it can sit; in a
+slot that already has a verdict, only a council that waits takes one: the
+first reviewer of the row from outside the builder's families that can sit
+here, which joins the latest round on this head, whatever its kind. On
+every platform a fix round, the confirmation, a rebase restart and a pass
+wait for `council judge` while the latest round has a blocking finding it has
+not run on; nothing skips the judge.
+COUNCIL_CODEX_CMD, COUNCIL_CLAUDE_CMD, COUNCIL_DEVIN_CMD, COUNCIL_AGY_CMD,
+COUNCIL_CODEXBAR_CMD and COUNCIL_GH_CMD replace a command with a JSON list (an empty value hides it).
+A round records, in `overrides`, each seat an override hid or replaced.
+COUNCIL_CODEX_MODEL, COUNCIL_CLAUDE_MODEL and COUNCIL_GEMINI_MODEL choose a
+model, and each seat's `model_by` in the round records how its model was
+chosen (newest, alias, override or cli-default); COUNCIL_REPO names the
+owner/name for the status. A Codex, Claude or Gemini seat may take 540
+seconds and a Devin seat 1500, and each judge 540; --timeout or
+COUNCIL_TIMEOUT sets the seconds.
+
+A ledger has one line per finding id:
+  <id> fixed <sha> | <id> disputed: <evidence> | <id> declined: <reason>
+The evidence or reason is required.
+
+Exit: 0 done; 1 refused, or a one-family `Risk: high` council waits; 2 the
+issue lacks a Goal, AC lines or one valid Proof: line, or holds issues
+that do not each declare the bundle; 3 no reviewer of the
+builder's row can run here (for a council that waits, none from outside the
+builder's families), so the council cannot be held on this machine, or no
+builder of the order can build here; 4 a seat
+gave no verdict; 5 not passed: the record or the status could not be put on
+the PR.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROUNDS = 3
+SEVERE = ('blocker', 'should')
+# Claude's seat gets reading tools only. --allowedTools would add to whatever
+# the user's settings already allow; --tools is the whole set, dontAsk refuses
+# anything unapproved, and no MCP server is loaded. It reads the saved diff.
+# The reviewed repo's hooks would run as commands, so hooks are off.
+# The effort set here outranks --effort, the user's settings and the session.
+CLAUDE_SEAT = ['--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--permission-mode', 'dontAsk',
+               '--settings',
+               '{"disableAllHooks": true, "env": {"CLAUDE_CODE_EFFORT_LEVEL": "medium"}}']
+# Zero-tool diff-only judge: no tools, no MCP servers, no hooks, medium effort.
+CLAUDE_JUDGE = ['--tools', '', '--strict-mcp-config', '--permission-mode', 'dontAsk',
+                '--settings', CLAUDE_SEAT[-1]]
+JUDGE_DIFF_CAP = 48000
+HEADER = re.compile(r'^[\s>*_#-]*(title|goal|acceptance criteria|out of scope|needs pc|risk|'
+                    r'size|bundle|notes)[*_]*\s*:[*_]*\s*(.*)$', re.I)
+# Proof, Size and Bundle count only at the start of a line: a Notes bullet is text.
+DECLARED = re.compile(r'^[*_]*(proof|size|bundle)[*_]*\s*:[*_]*\s*(.*?)\s*$', re.I)
+# The issues of a file are counted by their top-level Goal: lines, as Proof: is read.
+GOAL_LINE = re.compile(r'^[*_]*goal[*_]*\s*:', re.I)
+SHARE_PR = ('issues share a PR only when each declares the bundle: give every issue of the bundle a '
+            'top-level `Bundle: KEY, KEY` line that lists the keys of all of them, its own included, '
+            "by new-issue's rules (skills/new-issue/SKILL.md), and put every issue of the bundle in the "
+            'issue file')
+PROOFS = ('tests', 'refactor', 'none')
+CRITERION = re.compile(r'^[\s>*_-]*(AC\d+)[*_]*\s*:[\s*_]*(.*)$', re.I)
+FINDING_ID = r'[A-Za-z0-9][A-Za-z0-9-]*-\d+'
+OUTCOME = re.compile(r'^\W*(%s)\W+(fixed|disputed|declined)\b\W*(.*)$' % FINDING_ID, re.I)
+# Among one SWE version, medium comes first so reviews finish quickly and
+# match other seats' medium effort; high and max remain fallbacks.
+EFFORT = {'medium': 3, 'high': 2, 'max': 1, None: 0}
+# Seconds a seat may take when no timeout is given. Devin's print mode needs
+# far longer for the same review.
+TIMEOUT = {'codex': 540, 'claude': 540, 'gemini': 540, 'devin': 1500}
+# J2: Gemini judges only while more than this share of its week is left, so a
+# reserve stays for Gemini to review and build. It binds the judge only, and
+# nothing changes it or skips it.
+JUDGE_RESERVE = 0.25
+
+
+class Refuse(Exception):
+    def __init__(self, message, code=1):
+        super().__init__(message)
+        self.code = code
+
+
+def run(argv, check=True, stdin=None):
+    done = subprocess.run(argv, input=stdin, capture_output=True, text=True, encoding='utf-8',
+                          errors='replace')
+    if check and done.returncode:
+        raise Refuse('%s: %s' % (' '.join(argv[:2]), done.stderr.strip() or 'failed'))
+    return done
+
+
+def git(*args):
+    return run(['git', *args]).stdout.strip()
+
+
+def git_ok(*args):
+    return run(['git', *args], check=False).returncode == 0
+
+
+def command(name):
+    override = os.environ.get('COUNCIL_%s_CMD' % name.upper())
+    if override is not None:
+        return json.loads(override) if override.strip() else None
+    found = shutil.which(name)
+    return [found] if found else None
+
+
+# --- seats -----------------------------------------------------------------
+
+def devin_seats(devin):
+    listing = run(devin + ['models', 'list'], check=False).stdout
+    ids, free = [], set()
+    for line in re.sub(r'\x1b\[[0-9;]*m', '', listing).splitlines():
+        match = re.match(r'^\s+(\S+)\s.*\[([^\]]*)\]', line)
+        if match and not line.strip().startswith('aliases:'):
+            ids.append(match.group(1))
+            # M6: the login marks a model Free inside the bracket after its name, on this run.
+            if 'free' in [part.strip().lower() for part in match.group(2).split(',')]:
+                free.add(match.group(1))
+
+    def version(text):
+        return tuple(int(part) for part in text.split('-'))
+
+    sol, swe, priced = [], [], False
+    for model in ids:
+        match = re.fullmatch(r'gpt-(\d+(?:-\d+)*)-sol-medium', model)
+        if match:
+            sol.append((version(match.group(1)), model))
+        match = re.fullmatch(r'swe-(\d+(?:-\d+)*)(?:-(high|max|medium))?', model)
+        if match and model not in free:
+            priced = True
+        elif match:
+            swe.append((version(match.group(1)), EFFORT[match.group(2)], model))
+    # Print mode cannot answer Devin's workspace-trust prompt. The session is
+    # already working in this checkout, so the seat skips the prompt where the
+    # CLI has the option.
+    trust = 'respect-workspace-trust' in run(devin + ['--help'], check=False).stdout
+    cmd = devin + (['--respect-workspace-trust', 'false'] if trust else [])
+    seats = []
+    if sol:
+        seats.append({'name': 'sol', 'family': 'openai', 'kind': 'devin', 'cmd': cmd,
+                      'model': max(sol)[1], 'model_by': 'newest'})
+    if swe:
+        seats.append({'name': 'swe', 'family': 'cognition', 'kind': 'devin', 'cmd': cmd,
+                      'model': max(swe)[2], 'model_by': 'newest'})
+    elif priced:
+        # SWE models are listed, but none Free on this run: no seat (M6).
+        seats.append({'name': 'swe', 'not_free': True})
+    return seats
+
+
+# A model line's ids; group 1 is the version. The script names no version.
+SOL = r'gpt-(\d+(?:[.-]\d+)*)-sol'
+NEON_MEDIUM = r'gemini-(\d+(?:[.-]\d+)*)-neon-medium'
+NEON_HIGH = r'gemini-(\d+(?:[.-]\d+)*)-neon-high'
+NEON = NEON_MEDIUM
+
+
+def newest(ids, pattern):
+    """The listed id of the pattern's newest version, or None."""
+    found = [(tuple(int(part) for part in re.split(r'[.-]', match.group(1))), model)
+             for model in ids or () for match in [re.fullmatch(pattern, model)] if match]
+    return max(found)[1] if found else None
+
+
+def listed(argv):
+    """A CLI's output, or None when it fails. It runs in an empty folder: agy runs a workspace's hooks."""
+    try:
+        with tempfile.TemporaryDirectory(prefix='council-') as empty:
+            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  encoding='utf-8', errors='replace', timeout=60, cwd=empty)
+        return done.stdout if done.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def codex_models(codex):
+    """The slugs of the catalog `codex debug models` prints, less the hidden ones, or None."""
+    try:
+        return [model['slug'] for model in json.loads(listed(codex + ['debug', 'models']))['models']
+                if model.get('visibility') != 'hide']
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return None
+
+
+def agy_models(agy):
+    """The model ids `agy models` prints, one per line before its name, or None."""
+    text = listed(agy + ['models'])
+    return None if text is None else [line.split()[0] for line in text.splitlines() if line.strip()]
+
+
+def chosen(variable, pick):
+    """(model, how it was chosen): the override, else the newest listed, else None for the CLI's default."""
+    if os.environ.get(variable):
+        return os.environ[variable], 'override'
+    model = pick()
+    return (model, 'newest') if model else (None, 'cli-default')
+
+
+def table():
+    """The seat table beside this script: rows by builder family, the reviewers, the rule names."""
+    return json.loads((HERE / 'council-table.json').read_text(encoding='utf-8'))
+
+
+def place_builder(text):
+    """{'lead': family} or, for a Fusion pair, {'lead': family, 'sidekick': family}."""
+    names = table()['names']
+    parts = re.split(r'\+|\bsidekick\b', text.lower())
+    families = []
+    for part in parts:
+        found = sorted({names[word] for word in re.findall(r'[a-z]+', part) if word in names})
+        families.append(found[0] if len(found) == 1 else None)
+    if len(parts) > 2 or None in families:
+        raise Refuse('the seat table cannot place the builder model %r: state its family, one of %s, '
+                     'with --builder <family>, COUNCIL_BUILDER or the PR body\'s `Model: <family>` line, '
+                     'and a Fusion pair as `<lead> + <sidekick>`'
+                     % (text, ', '.join(sorted(table()['rows']))))
+    return dict(zip(('lead', 'sidekick'), families))
+
+
+def reviewer_of(name):
+    """The table's reviewer that sits as this seat name, or None."""
+    return next((reviewer for reviewer, about in table()['reviewers'].items() if name in about['seats']), None)
+
+
+def seat_name(reviewer):
+    """The name a reviewer sits as here. Sol sits as codex through the Codex CLI."""
+    return 'codex' if reviewer == 'sol' and command('codex') else reviewer
+
+
+# The CLIs that provide each reviewer of the table, in the order they are tried.
+PROVIDERS = {'sol': ('codex', 'devin'), 'claude': ('claude',), 'gemini': ('agy',), 'swe': ('devin',)}
+
+
+def overrides(sitting=()):
+    """{seat name: 'hidden' | 'replaced'} for each seat a COUNCIL_<CLI>_CMD override provides or hides.
+
+    A sitting seat is marked under the name it sits as, whichever CLI provides it.
+    """
+    found = {}
+    for reviewer, clis in PROVIDERS.items():
+        for cli in clis:
+            if os.environ.get('COUNCIL_%s_CMD' % cli.upper()) is not None:
+                found['codex' if cli == 'codex' else reviewer] = 'replaced' if command(cli) else 'hidden'
+    for seat in sitting:
+        if os.environ.get('COUNCIL_%s_CMD' % ('agy' if seat['kind'] == 'gemini' else seat['kind']).upper()):
+            found[seat['name']] = 'replaced'
+    return found
+
+
+def unreachable(names):
+    """Each seat name with its reviewer and the CLIs that provide that reviewer."""
+    said = []
+    for name in names:
+        reviewer = reviewer_of(name)
+        said.append('%s (reviewer %s, through %s)' % (name, reviewer, ' or '.join(PROVIDERS.get(reviewer, ())))
+                    if reviewer else '%s (no reviewer of the seat table provides it)' % name)
+    return ', '.join(said)
+
+
+def gone_why(*clis):
+    """Why none of these CLIs gives a seat: an override hid one, or none is installed."""
+    hidden = any(os.environ.get('COUNCIL_%s_CMD' % cli.upper()) is not None and not command(cli)
+                 for cli in clis)
+    return 'hidden' if hidden else 'cli-missing'
+
+
+# The plan each reviewer is tested against (M7: Sol reads the Codex plan through
+# either CLI). SWE has none: it sits only as a model its login marks Free (M6).
+PLAN_OF = {'sol': 'codex', 'claude': 'claude', 'gemini': 'gemini'}
+# What a round keeps of a plan's reading: numbers, times and why it was not read.
+READING = ('plan', 'state', 'week_left', 'now_left', 'week_resets', 'now_resets', 'reason')
+
+
+def read_plan(plan):
+    """The usage reader's entry for a plan, through the command the council's overrides name."""
+    tool = usage().tool_of(plan)
+    cmd = command(tool)
+    if not cmd:
+        return {'plan': plan, 'state': 'unknown', 'reason': tool + (' hidden' if gone_why(tool) == 'hidden'
+                                                                       else ' not found')}
+    return usage().read(plan, time.time(), cmd=cmd)
+
+
+def kept_reading(reading):
+    """What a record keeps of a reading: numbers, times and why it was not read, never credits or scoped windows."""
+    kept = {key: value for key, value in reading.items() if key in READING}
+    if reading.get('state') != 'unknown':
+        # The decision, since credits are not kept.
+        kept['can_answer'] = usage().can_answer(reading)
+    return kept
+
+
+def reading_said(reading):
+    """A plan's reading in words, for the seats list and the refusals."""
+    if not reading:
+        return ''
+    if reading.get('state') == 'unknown':
+        return '%s plan not read (%s)' % (reading['plan'], safe(reading.get('reason') or 'no reason'))
+    said = '%s plan %s: %s%% of its week left, %s%% now, week resets %s' % (
+        reading['plan'], reading['state'], reading.get('week_left'), reading.get('now_left'),
+        reading.get('week_resets') or 'unknown')
+    return said + ('; nothing left until %s' % (usage().resets(reading) or 'an unknown time')
+                   if not reading.get('can_answer', usage().can_answer(reading)) else '')
+
+
+class Machine:
+    """The CLI that provides each reviewer of the table here. Devin and agy are asked only when needed.
+
+    A plan is read once per command, and only when a review opens or a judge runs (AC5).
+    """
+
+    def __init__(self):
+        self.listed, self.found, self.readings = None, {}, {}
+
+    def reading(self, plan):
+        if plan not in self.readings:
+            self.readings[plan] = read_plan(plan)
+        return self.readings[plan]
+
+    def devin(self):
+        if self.listed is None:
+            devin = command('devin')
+            self.listed = {seat['name']: seat for seat in devin_seats(devin)} if devin else {}
+        return self.listed
+
+    def seat(self, reviewer, read_usage=False):
+        """(seat, None) when the reviewer can sit here, else (None, why it cannot).
+
+        With read_usage, a reviewer whose plan reads empty cannot sit (R1, M4); a plan
+        that cannot be read leaves it to its CLI, as before usage was read.
+        """
+        if reviewer not in self.found:
+            self.found[reviewer] = self.look(reviewer)
+        seat, why = self.found[reviewer]
+        if seat and read_usage and reviewer in PLAN_OF:
+            reading = self.reading(PLAN_OF[reviewer])
+            if not usage().can_answer(reading):
+                return None, 'no-quota'
+            if reading.get('below_line'):
+                # M5: Claude below its line, as the reader says, is kept for building.
+                return None, 'kept-for-building'
+        return seat, why
+
+    def plan_of(self, reviewer):
+        """The reading a reviewer was tested against in this command, or None."""
+        return self.readings.get(PLAN_OF.get(reviewer))
+
+    def look(self, reviewer):
+        if reviewer == 'sol':
+            codex = command('codex')
+            if codex:
+                model, by = chosen('COUNCIL_CODEX_MODEL', lambda: newest(codex_models(codex), SOL))
+                return {'name': 'codex', 'family': 'openai', 'kind': 'codex', 'cmd': codex,
+                        'model': model, 'model_by': by}, None
+            if self.devin().get('sol'):
+                return self.devin()['sol'], None
+            why = gone_why('codex', 'devin')
+            return None, 'no-models' if why != 'hidden' and command('devin') else why
+        if reviewer == 'claude':
+            claude = command('claude')
+            override = os.environ.get('COUNCIL_CLAUDE_MODEL')
+            return ({'name': 'claude', 'family': 'anthropic', 'kind': 'claude', 'cmd': claude,
+                     'model': override or 'opus', 'model_by': 'override' if override else 'alias'}, None) if claude \
+                else (None, gone_why('claude'))
+        if reviewer == 'gemini':
+            gemini = gemini_seat()
+            return (gemini, None) if gemini else (None, gone_why('agy'))
+        if reviewer == 'swe':
+            if not command('devin'):
+                return None, gone_why('devin')
+            found = self.devin().get('swe')
+            if not found:
+                return None, 'no-models'
+            return (None, 'not-free') if found.get('not_free') else (found, None)
+        return None, 'cli-missing'
+
+    def seats(self):
+        """Every reviewer that can sit here, in the table's order."""
+        return [seat for seat, _ in (self.seat(reviewer) for reviewer in table()['reviewers']) if seat]
+
+
+def machine_seats():
+    return Machine().seats()
+
+
+def choose(row, machine, gone=(), barred=(), seated=()):
+    """The seats of the builder's row that sit here, and {name: {family, why}} for the reviewers that do not.
+
+    Every slot of the row sits its first reviewer that can run here. gone holds the
+    reviewers that gave no verdict twice in this round: the next of their slot sits.
+    A barred reviewer judged this council and does not sit in it. A seated reviewer
+    already sits in the round, so its plan is not read again (AC5).
+    """
+    reviewers = table()['reviewers']
+    seats, absent, named = [], {}, set()
+    for slot in row['reviewers']:
+        sat, failed = None, False
+        for reviewer in slot:
+            named.add(reviewer)
+            family = reviewers[reviewer]['family']
+            if sat:
+                absent[seat_name(reviewer)] = {'family': family, 'why': 'earlier-sat'}
+            elif reviewer in gone:
+                # The round records it as failed twice.
+                failed = True
+            elif reviewer in barred:
+                absent[seat_name(reviewer)] = {'family': family, 'why': 'judged-council'}
+            else:
+                seat, why = machine.seat(reviewer, read_usage=reviewer not in seated)
+                if seat:
+                    sat = dict(seat, why='after-failed' if failed else 'in-row')
+                    seats.append(sat)
+                else:
+                    absent[seat_name(reviewer)] = dict({'family': family, 'why': why},
+                                                       **plan_said(machine, reviewer, why))
+    kept = [name for name, item in absent.items() if item['why'] == 'kept-for-building']
+    if kept and not seats:
+        # AC3: holding Claude back would leave the review with no reviewer, so the rule gives way.
+        seats.append(dict(machine.seat('claude')[0], why='line-gave-way'))
+        absent.pop(kept[0])
+    for reviewer, about in reviewers.items():
+        if reviewer not in named:
+            absent[seat_name(reviewer)] = {'family': about['family'], 'why': 'not-in-row'}
+    return seats, absent
+
+
+def plan_said(machine, reviewer, why):
+    """For a reviewer whose plan is empty: the plan and when it resets (AC1). For Claude
+    kept for building: its share left, the reader's line and the hours to its week's reset."""
+    reading = machine.plan_of(reviewer) if why in ('no-quota', 'kept-for-building') else None
+    if not reading:
+        return {}
+    if why == 'no-quota':
+        return {'plan': reading['plan'], 'resets': usage().resets(reading)}
+    now, resets = time.time(), usage().stamp(reading['week_resets'])
+    return {'plan': reading['plan'], 'week_left': reading['week_left'], 'line': round(usage().line(resets, now), 1),
+            'resets': reading['week_resets'], 'hours': round((resets - now) / 3600, 1)}
+
+
+def away_said(item):
+    """Why a reviewer or judge did not sit, with its plan and reset when its plan was empty."""
+    said = why_text(item.get('why') or item.get('error'))
+    if item.get('line') is not None:
+        said += ' (%s plan: %s%% of its week left, under its line of %s%%, %s hours to its week reset at %s)' % (
+            safe(item['plan']), item.get('week_left'), item['line'], item.get('hours'), safe(item.get('resets')))
+    elif item.get('plan'):
+        said += ' (%s plan, resets %s)' % (safe(item['plan']), safe(item.get('resets') or 'at an unknown time'))
+    return said
+
+
+def fallback(entry, machine, barred=()):
+    """Seats a row round adds after a reviewer gave no verdict twice, and the reviewers they replace."""
+    row = table()['rows'].get(entry.get('row') or '')
+    gone = {reviewer_of(name) for name, seat in entry['seats'].items()
+            if seat.get('verdict') is None and seat.get('tries', 0) >= 2} - {None}
+    if not row or not gone:
+        return [], set()
+    seats, absent = choose(row, machine, gone, barred, {reviewer_of(name) for name in entry['seats']})
+    if 'absent' in entry:
+        entry['absent'].update((name, item) for name, item in absent.items() if name not in entry['seats'])
+    chosen = {reviewer_of(seat['name']) for seat in seats}
+    replaced = {reviewer for reviewer in gone for slot in row['reviewers']
+                if reviewer in slot and chosen & set(slot)}
+    added = [seat for seat in seats if seat['name'] not in entry['seats']]
+    for seat in added:
+        entry.get('absent', {}).pop(seat['name'], None)
+    return added, replaced
+
+
+def away(machine, sitting, runnable, known=()):
+    """{name: {family, why}} for each reviewer that does not sit: why it cannot run, else runnable(name).
+
+    A reviewer is named as it sat before when known holds that name.
+    """
+    absent = {}
+    for reviewer, about in table()['reviewers'].items():
+        if any(name in sitting for name in about['seats']):
+            continue
+        seat, why = machine.seat(reviewer)
+        name = next((name for name in known if name in about['seats']), None) or (
+            seat['name'] if seat else seat_name(reviewer))
+        absent[name] = {'family': about['family'], 'why': runnable(name) if seat else why}
+    return absent
+
+
+# Why a seat sat in a round, or why a seat this machine knows did not. The
+# record keeps the code, so later seat rules can add codes; codes no longer
+# written stay here for older records.
+WHY = {'in-row': "the builder's row names it",
+       'after-failed': 'an earlier reviewer of the row gave no verdict twice',
+       'installed': 'installed on this machine', 'named': 'named by --seats or COUNCIL_SEATS',
+       'answers-fix': 'raised a finding the fix answers',
+       'confirms-fix': 'raised a round-3 finding the confirmation asks about',
+       'reads-fix': 'answered an earlier round and reads the commits since',
+       'rerun': 'rerun after a failure', 'by-hand': 'seated by hand',
+       'not-in-row': "the builder's row does not name it",
+       'earlier-sat': 'an earlier reviewer of the row could sit',
+       'no-quota': 'its plan has nothing left to answer now',
+       'not-free': 'its login marks no SWE model Free',
+       'kept-for-building': 'Claude is below its line, so it is kept for building (M5)',
+       'line-gave-way': 'Claude is below its line, but no other reviewer of the row could sit, so the rule gave '
+                        'way (M5)',
+       'reserve': "its week is at or below the judge's reserve of %d%% (J2)" % round(JUDGE_RESERVE * 100),
+       'cli-missing': 'its CLI is missing', 'only-when-named': 'it sits only when named',
+       'hidden': 'an override hid it', 'failed-twice': 'it failed twice',
+       'outranked': 'other seats sit first on this machine',
+       'no-models': 'its login lists no model for this seat',
+       'nothing-to-answer': 'the fix answers no finding of its', 'not-run': 'not run in this round',
+       'judged-council': 'it judged this council (J3)',
+       'sat-in-council': 'it sat as a reviewer in this council (J3)',
+       'other-family': 'the council waited for a reviewer from outside the builder\'s families (R5)'}
+
+
+def why_text(code):
+    return safe(WHY.get(code, code)) if code else 'not recorded'
+
+
+MODEL_LINE = re.compile(r'^[\s>*_-]*model[*_]*\s*:[*_\s]*(.*?)[*_\s]*$', re.I)
+
+
+def builder_model(args, work):
+    """The model that built this round's change: --builder, COUNCIL_BUILDER, or the PR's Model: line."""
+    given = (getattr(args, 'builder', None) or os.environ.get('COUNCIL_BUILDER') or '').strip()
+    if given:
+        return given
+    gh, pr = command('gh'), None
+    if gh and work.branch != 'HEAD':
+        try:
+            pr = open_pr(gh, repo_slug(), work.branch)
+        except Refuse:
+            pr = None
+    body = (pr or {}).get('body')
+    for line in (body if isinstance(body, str) else '').splitlines():
+        match = MODEL_LINE.match(line)
+        if match and match.group(1):
+            return match.group(1)
+    raise Refuse("this round's builder model is unknown: give --builder <model> or COUNCIL_BUILDER, "
+                 "or put a `Model: <model>` line in the body of the branch's open PR")
+
+
+def gemini_seat():
+    agy = command('agy')
+    if not agy:
+        return agy
+
+    def pick():
+        ids = agy_models(agy)
+        return newest(ids, NEON_MEDIUM) or newest(ids, NEON_HIGH)
+
+    model, by = chosen('COUNCIL_GEMINI_MODEL', pick)
+    return {'name': 'gemini', 'family': 'google', 'kind': 'gemini', 'cmd': agy, 'model': model, 'model_by': by}
+
+
+def gemini_settings(folder, repo, deny=(), zero_tool=False):
+    """agy settings for a read-only seat or zero-tool diff-only judge.
+
+    Print mode cannot ask: a tool that needs approval is soft-denied, which can
+    end the run with no reply. So writes, commands and MCP tools are denied, and
+    for reviewers reading the repo and round folder is allowed; for zero-tool
+    judges every tool including read_file is denied.
+    """
+    if zero_tool:
+        return {'agentMode': '', 'toolPermission': 'request-review',
+                'permissions': {'allow': [],
+                                'deny': ['read_file(*)', 'write_file(*)', 'command(*)', 'mcp(*)', *deny]}}
+    return {'agentMode': '', 'toolPermission': 'request-review',
+            'permissions': {'allow': ['read_file(%s)' % path for path in (folder, repo)],
+                            'deny': ['write_file(*)', 'command(*)', 'mcp(*)', *deny]}}
+
+
+def describe(seat):
+    how = {'codex': 'codex exec isolated read-only, medium effort',
+           'claude': 'claude -p --tools Read,Grep,Glob, medium effort',
+           'gemini': 'agy -p --effort medium, writes and commands denied',
+           'devin': 'devin -p --permission-mode normal, writes and commands denied'}[seat['kind']]
+    return how + (' --model %s' % seat['model'] if seat['model'] else ", the CLI's default model")
+
+
+def codex_escape(path):
+    return str(path).replace('\\', '\\\\').replace('"', '\\"')
+
+
+def codex_isolation(folder):
+    """Codex flags that isolate reviews from user config, apps, rules, sibling rounds, and secrets."""
+    common = ['--ephemeral', '--ignore-user-config', '--ignore-rules', '--disable', 'apps']
+    if os.name != 'posix':
+        return ['-s', 'read-only', *common]
+    folder_path = Path(folder).resolve()
+    folder_real = str(folder_path)
+    cwd_real = os.path.realpath(os.getcwd())
+    deny = []
+    if folder_path.parent.parent.name == 'council':
+        deny.append(str(folder_path.parent.parent))
+        deny.append(str(folder_path.parent.parent.parent / 'council-judge'))
+    home = Path.home()
+    candidates = [
+        home / '.codex', home / '.claude', home / '.devin',
+        home / '.config/devin', home / '.local/share/devin', home / '.local/state/devin',
+        home / '.config/gh', home / '.gemini', home / '.t3',
+        home / '.ssh', home / '.aws', home / '.gnupg',
+    ]
+    if sys.platform == 'darwin':
+        candidates.append(home / 'Library/Application Support/Devin')
+    for var, subs in (('CODEX_HOME', ('',)), ('CLAUDE_CONFIG_DIR', ('',)),
+                      ('XDG_CONFIG_HOME', ('devin', 'gh')), ('XDG_DATA_HOME', ('devin',)),
+                      ('XDG_STATE_HOME', ('devin',))):
+        base = os.environ.get(var)
+        if base:
+            candidates.extend(Path(base) / sub if sub else Path(base) for sub in subs)
+    seen = set(deny)
+    for path in candidates:
+        candidate = os.path.realpath(str(path))
+        # Never deny an ancestor of the current round folder or reviewed repo checkout (e.g. a temp test dir or worktree).
+        if candidate not in seen and not any(
+                target == candidate or target.startswith(candidate + os.sep) for target in (folder_real, cwd_real)):
+            deny.append(candidate)
+            seen.add(candidate)
+    # List the current round folder after council_dir so change.diff remains readable while sibling rounds stay denied.
+    rules = ['"%s"="deny"' % codex_escape(p) for p in deny] + ['"%s"="read"' % codex_escape(folder_real)]
+    return [*common, '-c', 'default_permissions="council"',
+            '-c', 'permissions.council={extends=":read-only",filesystem={%s}}' % ','.join(rules)]
+
+
+def stop(proc):
+    if os.name == 'posix':
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    else:
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)], capture_output=True)
+    try:
+        return proc.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        return '', ''
+
+
+def claude_path(path):
+    """An absolute path as a Claude permission rule writes it: //path, and //c/path for C:\\path."""
+    posix = Path(path).as_posix()
+    drive = re.match(r'([A-Za-z]):/(.*)$', posix)
+    return '//%s/%s' % (drive.group(1).lower(), drive.group(2)) if drive else '/' + posix
+
+
+def seat_reply(seat, brief, folder, timeout):
+    """Run one seat. Returns (reply text, error or None, seconds)."""
+    name = seat['name']
+    brief_path = folder / ('%s.brief.md' % name)
+    reply_path = folder / ('%s.reply.md' % name)
+    brief_path.write_text(brief, encoding='utf-8')
+    if reply_path.exists():
+        reply_path.unlink()
+    stdin, cwd = brief, None
+    if seat['kind'] == 'codex':
+        # Isolate from user config, apps, rules, sibling rounds, and secrets; enforce medium effort.
+        argv = seat['cmd'] + ['exec', *codex_isolation(folder), '--color', 'never',
+                              '-c', 'model_reasoning_effort="medium"']
+        argv += (['-m', seat['model']] if seat['model'] else []) + ['-o', str(reply_path), '-']
+    elif seat['kind'] == 'claude' and seat.get('zero_tool'):
+        # Zero-tool diff-only judge in an empty folder: no tools, no hooks, no MCP.
+        cwd = tempfile.mkdtemp(prefix='council-')
+        argv = seat['cmd'] + ['-p', '--model', seat['model'], *CLAUDE_JUDGE]
+    elif seat['kind'] == 'claude' and seat.get('keep_out') is not None:
+        # Legacy read-only judge path kept for callers passing keep_out directly.
+        cwd = tempfile.mkdtemp(prefix='council-')
+        settings = dict(json.loads(CLAUDE_SEAT[-1]), permissions={
+            'deny': ['Read(%s/**)' % claude_path(path) for path in seat['keep_out']]})
+        argv = seat['cmd'] + ['-p', '--model', seat['model'], *CLAUDE_SEAT[:-1], json.dumps(settings),
+                              '--add-dir', str(folder), '--add-dir', os.getcwd()]
+    elif seat['kind'] == 'claude':
+        argv = seat['cmd'] + ['-p', '--model', seat['model'], *CLAUDE_SEAT, '--add-dir', str(folder)]
+    elif seat['kind'] == 'gemini':
+        # agy runs the hooks of the workspace it starts in, whatever is denied,
+        # so it starts in an empty one. It reads no stdin: the brief is the
+        # prompt argument.
+        cwd = tempfile.mkdtemp(prefix='council-')
+        argv = seat['cmd'] + (['--model', seat['model']] if seat['model'] else []) + [
+            '--effort', 'medium', '--disable-slash-commands',
+            '--settings', json.dumps(gemini_settings(
+                folder, os.getcwd(), seat.get('deny', ()), zero_tool=bool(seat.get('zero_tool')))),
+            '-p', brief]
+        stdin = None
+    else:
+        devin_cfg = folder / ('%s.devin-config.json' % name)
+        devin_cfg.write_text(json.dumps({'permissions': {'deny': ['exec', 'edit', 'write', 'Fetch(*)', 'mcp__*']}}),
+                             encoding='utf-8')
+        argv = seat['cmd'] + ['-p', '--prompt-file', str(brief_path), '--model', seat['model'],
+                              '--permission-mode', 'normal', '--config', str(devin_cfg)]
+        stdin = None
+    started = time.time()
+    error = None
+    try:
+        try:
+            proc = subprocess.Popen(
+                argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
+                errors='replace', start_new_session=os.name == 'posix', cwd=cwd)
+        except OSError as exc:
+            return '', 'could not start: %s' % exc, 0
+        try:
+            out, err = proc.communicate(stdin, timeout=timeout)
+            if proc.returncode:
+                error = 'exit %d' % proc.returncode
+        except subprocess.TimeoutExpired:
+            out, err = stop(proc)
+            error = 'timeout after %ds' % timeout
+    finally:
+        if cwd:
+            shutil.rmtree(cwd, ignore_errors=True)
+    (folder / ('%s.log' % name)).write_text('%s\n--- stderr ---\n%s' % (out, err), encoding='utf-8')
+    if seat['kind'] != 'codex' or not reply_path.exists():
+        reply_path.write_text(out or '', encoding='utf-8')
+    return reply_path.read_text(encoding='utf-8', errors='replace'), error, int(time.time() - started)
+
+
+# Why a finding line was dropped (FLO-4992), as the record keeps it and as people read it.
+DROPPED = {'severity': 'not a blocker or should', 'no-citation': 'no citation',
+           'not-a-criterion': 'cites no criterion of the brief', 'no-file': 'cites a file not at the head',
+           'not-in-file': 'quotes words the file does not hold',
+           'confirmation': 'a confirmation raises nothing',
+           'confirm-only-severity': 'confirm-only round 2 allows blockers only',
+           'confirm-only-untouched': 'confirm-only round 2 allows findings on fix lines only'}
+
+
+def touched_lines(since, head):
+    """{repo_path: set of head line numbers touched by since..head}."""
+    touched = {}
+    path = None
+    for line in git('-c', 'core.quotepath=false', 'diff', '--unified=0', '--no-renames', since, head).splitlines():
+        if line.startswith('+++ b/'):
+            path = line[6:].rstrip('\t')
+            touched.setdefault(path, set())
+        elif line.startswith('+++ '):
+            path = None
+        elif path and line.startswith('@@ '):
+            match = re.search(r'\+(\d+)(?:,(\d+))?', line)
+            if match:
+                start = int(match.group(1))
+                count = int(match.group(2)) if match.group(2) is not None else 1
+                if count == 0:
+                    touched[path].add(max(1, start))
+                    if start > 0:
+                        touched[path].add(start + 1)
+                else:
+                    touched[path].update(range(start, start + count))
+    return touched
+
+
+def finding_location(text, root=''):
+    """(repo_path, line_no) from the leading <file>:<line> of a finding, or (None, None)."""
+    stripped = text.strip()
+    match = (re.match(r'^`([^`:\n]+?):(\d+)(?:-\d+)?`(?:\s|$|[,.;)])', stripped)
+             or re.match(r'^([^:\n]+?):(\d+)(?:-\d+)?(?:\s|$|[,.;)])', stripped))
+    if not match:
+        return None, None
+    path = match.group(1).strip()
+    prefix = root.rstrip('/') + '/' if root else ''
+    if prefix and path.startswith(prefix):
+        path = path[len(prefix):]
+    while path.startswith('./'):
+        path = path[2:]
+    return path, int(match.group(2))
+
+
+def judge_diff(base, findings, root=''):
+    """(diff_text, covered_ids) within JUDGE_DIFF_CAP, prioritizing cited hunks (including .agents/skills/)."""
+    cited = {f['id']: finding_location(f['text'], root) for f in findings}
+    gen = any(p and (p == '.agents/skills' or p.startswith('.agents/skills/')) for p, _ in cited.values())
+    args = ['-c', 'core.quotepath=false', 'diff', '%s..HEAD' % base] + ([] if gen else ['--', '.', ':!.agents/skills'])
+    full = git(*args)
+    if len(full) <= JUDGE_DIFF_CAP:
+        return full, {f['id'] for f in findings}
+    chunks, order = {}, []
+    for chunk in filter(None, re.split(r'(?m)(?=^diff --git )', full)):
+        m = (re.search(r'(?m)^\+\+\+ b/(.+)$', chunk) or re.search(r'(?m)^--- a/(.+)$', chunk)
+             or re.match(r'^diff --git a/.*? b/(.+)\n', chunk))
+        p = m.group(1).rstrip('\t') if m else ''
+        chunks[p] = chunk
+        order.append(p)
+    used, covered, seen, parsed = 0, set(), {}, {}
+    for f in findings:
+        fid, (path, line_no) = f['id'], cited[f['id']]
+        if not path or path not in chunks:
+            covered.add(fid)
+            continue
+        if path not in parsed:
+            parts = re.split(r'(?m)(?=^@@ )', chunks[path])
+            hunks = []
+            for h in parts[1:]:
+                mh = re.match(r'^@@ [^\n]*\+(\d+)(?:,(\d+))?', h)
+                s, c = (int(mh.group(1)), int(mh.group(2)) if mh.group(2) is not None else 1) if mh else (1, 1)
+                hunks.append((s, s + max(c, 1) - 1, h))
+            parsed[path] = (parts[0], hunks)
+        header, hunks = parsed[path]
+        idx = min(range(len(hunks)), key=lambda i: 0 if hunks[i][0] <= line_no <= hunks[i][1]
+                  else min(abs(line_no - hunks[i][0]), abs(line_no - hunks[i][1]))) if hunks else -1
+        if idx in seen.get(path, ()):
+            covered.add(fid)
+            continue
+        need = (0 if path in seen else len(header)) + (len(hunks[idx][2]) if idx >= 0 else 0)
+        if used + need <= JUDGE_DIFF_CAP:
+            used += need; seen.setdefault(path, set()).add(idx); covered.add(fid)
+    out = [parsed[p][0] + ''.join(parsed[p][1][i][2] for i in sorted(seen[p]) if i >= 0) for p in order if p in seen]
+    for p in order:
+        if p not in seen and used + len(chunks[p]) <= JUDGE_DIFF_CAP:
+            out.append(chunks[p]); used += len(chunks[p])
+    return ''.join(out), covered
+
+
+def criterion_ids(intent):
+    """The acceptance criterion ids the brief gives the seats."""
+    return {match.group(1).upper() for match in map(CRITERION.match, (intent or '').splitlines()) if match}
+
+
+def citation(text, criteria, head, root):
+    """None when the finding's citation checks out by form, else the code of why it is dropped.
+
+    The text may use the word earlier: each `Cites:` is tried, the last first.
+    """
+    starts = [match.end() for match in re.finditer(r'\bCites\s*:', text, re.I)] or [len(text)]
+    whys = [cited(text[start:].strip(), criteria, head, root) for start in reversed(starts)]
+    return None if None in whys else whys[0]
+
+
+def cited(cite, criteria, head, root):
+    """None when one citation checks out by form, else the code of why not."""
+    criterion = re.fullmatch(r'`?(AC\d+)`?\W*', cite, re.I)
+    if criterion:
+        return None if criterion.group(1).upper() in criteria else 'not-a-criterion'
+    if re.match(r'run\s+`*[^`\s]', cite, re.I):
+        return None
+    rule = re.fullmatch(r'`?([^\s`"\u201c]+?)(?::\d+)?`?\s*:?\s*["\u201c](.*\S.*)["\u201d]\W*', cite)
+    if rule:
+        path = rule.group(1)
+        path = path[len(root) + 1:] if path.startswith(root + '/') else path
+        shown = run(['git', 'show', '%s:%s' % (head, path)], check=False)
+        if shown.returncode:
+            return 'no-file'
+        # Markdown rules wrap: the words are matched with their spacing collapsed.
+        words, held = ' '.join(rule.group(2).split()), ' '.join(shown.stdout.split())
+        return None if words in held else 'not-in-file'
+    return 'no-citation'
+
+
+def read_reply(name, reply, error, check=None, confirm_fix=None, root=''):
+    """A seat's result from its reply text.
+
+    A finding is kept only when it is a blocker or should and `check(text)`
+    finds its citation sound; in confirm-only round 2 (`confirm_fix` is a dict
+    of touched lines), only blockers on lines touched by the fix are kept.
+    Every other finding line is dropped with why.
+    """
+    # Print modes can glue the reply onto narration, so nothing here assumes
+    # a marker starts its line. The last verdict in the text is the answer.
+    verdicts = re.findall(r'VERDICT\W*(APPROVE|CHANGES)\b', reply)
+    verdict = verdicts[-1] if verdicts else None
+    own = r'(?<![\w-])(%s-\d+)' % re.escape(name)
+    findings, dropped, followups = [], [], {}
+    for line in reply.splitlines():
+        # A line is read at its first id of this seat: a finding there, or a follow-up.
+        first = re.search(own, line, re.I)
+        rest = line[first.end():] if first else ''
+        found = re.match(r'\W*\[([^\]]*)\]\s*(.*)$', rest)
+        label = ' '.join(found.group(1).split()).lower() if found else ''
+        if found and label not in ('resolved', 'still open'):
+            finding = {'id': first.group(1).lower(), 'severity': label, 'text': found.group(2).strip()}
+            if finding['severity'] not in SEVERE:
+                why = 'severity'
+            elif confirm_fix is not None:
+                if finding['severity'] != 'blocker':
+                    why = 'confirm-only-severity'
+                else:
+                    loc_path, loc_line = finding_location(finding['text'], root)
+                    if not loc_path or loc_line not in confirm_fix.get(loc_path, ()):
+                        why = 'confirm-only-untouched'
+                    else:
+                        why = check(finding['text']) if check else None
+            else:
+                why = check(finding['text']) if check else None
+            if why:
+                dropped.append(dict(finding, reason=why))
+            else:
+                findings.append(finding)
+            continue
+        follow = re.match(r'\W+(resolved|still open)\b', rest, re.I)
+        if follow:
+            followups[first.group(1).lower()] = follow.group(1).lower()
+    # A reply whose findings were all dropped is a review with no finding, not a failed seat.
+    asks = findings or dropped or 'still open' in followups.values()
+    if error is None and (not verdict or (verdict.upper() == 'CHANGES' and not asks)):
+        error = "reply is not in the brief's format"
+    if error:
+        # A seat that failed has no say: its lines neither raise nor resolve.
+        return {'verdict': None, 'error': error, 'findings': [], 'followups': {}}
+    result = {'verdict': verdict.upper(), 'error': None, 'findings': findings, 'followups': followups}
+    if dropped:
+        result['dropped'] = dropped
+    return result
+
+
+def dropped_said(seat):
+    """The count of a seat's dropped lines, by reason, or None when it dropped none."""
+    dropped = seat.get('dropped') or []
+    if not dropped:
+        return None
+    counts = {}
+    for line in dropped:
+        counts[line.get('reason')] = counts.get(line.get('reason'), 0) + 1
+    return 'dropped %d: %s' % (len(dropped), ', '.join(
+        '%d %s' % (count, DROPPED.get(reason, reason)) for reason, count in counts.items()))
+
+
+# --- the second opinion ----------------------------------------------------
+
+QUESTIONS = {'true': ('yes', 'no', 'unsure'), 'who': ('everyday', 'rare', 'hostile'),
+             'harm': ('serious', 'small'), 'criterion': ('broken', 'untested', 'no'),
+             'fix': ('small', 'large')}
+
+
+def unjudged(entry):
+    """Blocking findings of this round that `council judge` has not run on."""
+    asked = entry.get('judge', {}).get('answers', {})
+    if entry.get('set_aside'):
+        return []
+    return [finding for seat in entry['seats'].values() for finding in seat.get('findings', [])
+            if finding['severity'] in SEVERE and finding['id'] not in asked]
+
+
+def need_judge(council):
+    """Refuse while the latest round has a blocking finding `council judge` has not run on."""
+    missing = unjudged(reviews(council)[-1]) if council and council['rounds'] else []
+    if missing:
+        raise Refuse('run `council judge` first: no second opinion yet on '
+                     + ', '.join(finding['id'] for finding in missing))
+
+
+def judges_of(council):
+    """The judges of the council's builder row, in order: a Fusion pair's names none."""
+    rows = table()
+    for entry in reversed(council['rounds']):
+        families = entry.get('families')
+        if not families and entry.get('builder'):
+            try:
+                families = place_builder(entry['builder'])
+            except Refuse:
+                continue
+        if families:
+            return rows['fusion']['judges'] if 'sidekick' in families else rows['rows'][families['lead']]['judges']
+    # A council from before the seat table had Gemini as its one judge.
+    return ['gemini']
+
+
+def sat_in(council):
+    """The reviewers that sat in any review of this council."""
+    return {reviewer_of(name) for entry in reviews(council) for name in entry['seats']} - {None}
+
+
+def judged(council):
+    """The judges that gave a readable answer in this council. An answer naming no judge was Gemini's."""
+    return {answer.get('judge', 'gemini') for entry in reviews(council)
+            for answer in (entry.get('judge') or {}).get('answers', {}).values() if answer.get('action')}
+
+
+def kept_out(council):
+    """Reviewers that may not sit in this council: Gemini once it has judged it (J3)."""
+    return {'gemini'} & judged(council) if council else set()
+
+
+def action(answer):
+    matters = answer['criterion'] != 'no' or (answer['who'] != 'rare' and answer['harm'] == 'serious')
+    if answer['true'] == 'no' or not matters:
+        return 'skip'
+    return 'ask' if answer['true'] == 'unsure' or answer['fix'] == 'large' else 'fix'
+
+
+def read_judge(reply):
+    """number -> answer, for each line that answers every question."""
+    answers = {}
+    for line in reply.splitlines():
+        match = re.search(r'(?<!\w)f(\d+)\s*\|(.*)$', line)
+        if not match:
+            continue
+        fields = [field.strip() for field in match.group(2).split('|', len(QUESTIONS))]
+        answer = dict(field.lower().split('=', 1) for field in fields[:-1] if '=' in field)
+        if len(fields) == len(QUESTIONS) + 1 and fields[-1] and set(answer) == set(QUESTIONS) \
+                and all(answer[key] in allowed for key, allowed in QUESTIONS.items()):
+            answers[int(match.group(1))] = dict(answer, plain=fields[-1], action=action(answer))
+    return answers
+
+
+# --- the change, the issue and the brief -----------------------------------
+
+def issue_intent(text, need_proof=True, need_bundle=True):
+    """The issue's goal, criteria and scope for the brief, the proof and size it declares, and its bundle."""
+    goal, scope, criteria, risk, section, fence = [], [], [], '', None, None
+    proofs, sizes, bundles, issues = [], [], [], 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        # A fence is a line of ``` or ~~~ plus an optional language, closed by
+        # the same marker. A line that only opens with inline code is text.
+        marker = re.match(r'^(```|~~~)[^`]*$', line)
+        if marker and fence in (None, marker.group(1)):
+            fence, section = (None if fence else marker.group(1)), None
+            continue
+        if fence:
+            continue
+        if re.match(r'^#{1,6}\s', line):
+            section = None
+            continue
+        declared = DECLARED.match(raw)
+        if declared:
+            value = declared.group(2).strip('`*_ ')
+            if declared.group(1).lower() == 'proof':
+                proofs.append(value)
+            elif declared.group(1).lower() == 'bundle':
+                # A Bundle: line belongs to the issue of the latest Goal: line (the first, before any).
+                bundles.append((max(issues, 1), bundle_keys(value)))
+            elif re.match(r'exception\s*\(\s*[^\s)]', value, re.I):
+                # Only `exception (<why>)` is a size exception; any other Size: line is text.
+                sizes.append(value)
+            section = None
+            continue
+        criterion = CRITERION.match(raw)
+        if criterion:
+            criteria.append('%s: %s' % (criterion.group(1).upper(), criterion.group(2).strip()))
+            section = 'criteria'
+            continue
+        header = HEADER.match(raw)
+        if header:
+            section = header.group(1).lower()
+            issues += bool(GOAL_LINE.match(raw))
+            if header.group(2).strip() and section in ('goal', 'out of scope'):
+                (goal if section == 'goal' else scope).append(header.group(2).strip())
+            elif section == 'risk':
+                risk = header.group(2).strip()
+            continue
+        if not line:
+            continue
+        if section == 'goal':
+            goal.append(line)
+        elif section == 'out of scope':
+            scope.append(line)
+        elif section == 'criteria' and raw[:1] in (' ', '\t'):
+            criteria[-1] += ' ' + line
+    if not goal:
+        raise Refuse('the issue has no Goal: line', 2)
+    if not criteria:
+        raise Refuse('the issue has no AC1: lines', 2)
+    parts = ['Goal: ' + ' '.join(goal), 'Acceptance criteria:\n' + '\n'.join('- ' + c for c in criteria)]
+    if scope:
+        parts.append('Out of scope: ' + ' '.join(scope))
+    if risk:
+        parts.append('Risk: ' + risk)
+    kinds = sorted({value.lower() for value in proofs})
+    why = ('the issue has no top-level Proof: line' if not kinds else
+           'the issue declares %s; give one' % ' and '.join(kinds) if len(kinds) > 1 else
+           None if kinds[0] in PROOFS else 'Proof: %s is not one of %s' % (proofs[0], ', '.join(PROOFS)))
+    if why and need_proof:
+        raise Refuse('%s. Add one top-level `Proof: tests | refactor | none` line to the issue by '
+                     "new-issue's rules (skills/new-issue/SKILL.md), then run this again" % why, 2)
+    declared = None if why else {'type': kinds[0], 'from': 'issue', 'size': sizes[0] if sizes else None}
+    return '\n\n'.join(parts), declared, bundle_of(bundles, issues) if need_bundle else None
+
+
+def bundle_keys(value):
+    """The keys a Bundle: line lists, in order, each once."""
+    keys = []
+    for word in re.split(r'[\s,]+', value):
+        key = word.strip('`*_.;').upper()
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
+def bundle_of(bundles, issues):
+    """The bundle's keys an issue file declares, or None for one issue with no Bundle: line (N6).
+
+    `bundles` holds (issue number, keys) per top-level Bundle: line.
+    """
+    issues = max(issues, 1)
+    if not bundles and issues == 1:
+        return None
+    keys = bundles[0][1] if bundles else []
+    same = len({tuple(sorted(listed)) for _, listed in bundles}) == 1
+    bare = sorted(set(range(1, issues + 1)) - {n for n, _ in bundles})
+    if issues == 1 and same and len(keys) > 1:
+        raise Refuse('the issue file holds one issue, and its Bundle: line lists %s: give every issue of '
+                     'the bundle in the issue file. %s' % (', '.join(keys), SHARE_PR), 2)
+    if bare or not same or len(keys) != issues:
+        raise Refuse('the issue file holds %d issues; %s. %s' % (
+            issues, 'issue %s has no top-level Bundle: line' % ', '.join(map(str, bare)) if bare else
+            'its Bundle: lines do not list the same keys' if not same else
+            'its Bundle: lines list %d keys' % len(keys), SHARE_PR), 2)
+    return keys
+
+
+def bundle_said(council):
+    """The bundle, as the record's summary and the pass say it."""
+    if 'bundle' not in council:
+        return 'not declared'
+    return ', '.join(council['bundle']) if council['bundle'] else 'none'
+
+
+def proof_lines(proof):
+    """The declared lines as the brief shows them; none for a council from before FLO-4982."""
+    if not proof:
+        return ''
+    lines = ['Proof: ' + proof['type'] + (' (given by the builder; no issue declares it)'
+                                          if proof['from'] == 'builder' else '')]
+    if proof.get('size'):
+        lines.append('Size: ' + proof['size'])
+    return '\n\n' + '\n'.join(lines)
+
+
+def proof_said(proof):
+    """The proof type, as the record's summary says it."""
+    if not proof:
+        return 'not declared'
+    return '%s, %s%s' % (proof['type'], 'declared by the issue' if proof['from'] == 'issue'
+                         else 'given by the builder', '; size %s' % proof['size'] if proof.get('size') else '')
+
+
+def beside(name, filename):
+    """A script beside this one, as a module: change-size.py, which the gate runs too, or usage-left."""
+    loader = SourceFileLoader(name, str(HERE / filename))
+    module = module_from_spec(spec_from_loader(name, loader))
+    # No __pycache__ beside a synced copy: it would make the checkout unclean.
+    writes, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = writes
+    return module
+
+
+SIZE = beside('change_size', 'change-size.py')
+
+
+def usage():
+    """usage-left beside this script, loaded when a plan is first read: brief, seats and the gate never need it."""
+    global USAGE
+    if USAGE is None:
+        USAGE = beside('usage_left', 'usage-left')
+    return USAGE
+
+
+USAGE = None
+# Where the synced skill copies are listed, in this repo and in a synced one.
+AGENT_FILES = ['skills/start-work/references/agent-files.txt'] + [
+    root + '/start-work/references/agent-files.txt' for root in ('.claude/skills', '.agents/skills', '.devin/skills')]
+
+
+def measure(base, head, rules=None, how=None):
+    """(lines, {path: lines}) of base..head, by the rules the base commit (or `rules`) holds.
+
+    `how` counts another way, such as SIZE.added_lines for a council's fixes.
+    """
+    rules = rules or base
+
+    def at_base(path):
+        done = subprocess.run(['git', 'show', '%s:%s' % (rules, path)], capture_output=True)
+        return done.stdout.decode('utf-8', 'replace') if done.returncode == 0 else None
+    argv = ['git', '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
+            '--no-relative', '-M', '--src-prefix=a/', '--dst-prefix=b/', base, head]
+    # The base's attributes, so the change cannot mark its own files binary (-diff).
+    done = subprocess.run(argv[:1] + ['--attr-source=' + rules] + argv[1:], capture_output=True)
+    if done.returncode and b'attr-source' in done.stderr:
+        # A git without --attr-source: every file is diffed as text, which can only count more.
+        done = subprocess.run(argv[:-2] + ['--text'] + argv[-2:], capture_output=True)
+    if done.returncode:
+        raise Refuse('git diff %s %s: %s' % (base[:9], head[:9], done.stderr.decode('utf-8', 'replace').strip()))
+    listed = next((text for text in map(at_base, AGENT_FILES) if text is not None), '')
+    return (how or SIZE.count)(done.stdout.decode('utf-8', 'replace'), at_base('.gitattributes') or '', listed)
+
+
+def exception(proof):
+    """The reason of the size exception a council keeps, or None."""
+    size = (proof or {}).get('size')
+    if not size:
+        return None
+    why = re.match(r'exception\s*\((.*)\)', size, re.I)
+    return why.group(1).strip() if why else size
+
+
+def size_said(council):
+    """The size, as the record's summary says it."""
+    size = council.get('size')
+    if not size:
+        return 'not measured'
+    return 'limit %d hand-written lines%s' % (
+        size['limit'], '; exception: %s' % size['exception'] if size.get('exception') else '')
+
+
+FIXED_BY = re.compile(r'^\W*(%s)\W+fixed\W+([0-9a-f]{4,40})\b' % FINDING_ID, re.I)
+
+
+def fixed_by(ledger):
+    """commit -> the ids the ledger marks fixed by it. A sha that names no commit here names none."""
+    named = {}
+    for line in (ledger or '').splitlines():
+        match = FIXED_BY.match(line)
+        if not match:
+            continue
+        sha = run(['git', 'rev-parse', '--verify', '--quiet', match.group(2) + '^{commit}'], check=False)
+        if sha.returncode == 0:
+            named.setdefault(sha.stdout.strip(), []).append(match.group(1).lower())
+    return named
+
+
+def cites_criterion(text, criteria):
+    """True when one of the finding's `Cites:` is an acceptance criterion of the brief."""
+    for start in (match.end() for match in re.finditer(r'\bCites\s*:', text, re.I)):
+        cite = re.fullmatch(r'`?(AC\d+)`?\W*', text[start:].strip(), re.I)
+        if cite and cite.group(1).upper() in criteria:
+            return True
+    return False
+
+
+def exempt_ids(council):
+    """F2: the findings whose fix the cap does not count.
+
+    The judge answered harm=serious on it, or it cites an acceptance criterion
+    and the judge did not answer criterion=no. A reviewer's own label counts for nothing.
+    """
+    criteria, answers, texts = criterion_ids(council.get('intent')), {}, {}
+    for entry in reviews(council):
+        if entry.get('set_aside'):
+            continue
+        answers.update((entry.get('judge') or {}).get('answers', {}))
+        for seat in entry['seats'].values():
+            for finding in seat.get('findings', []):
+                texts[finding['id']] = finding.get('text') or ''
+    return {fid for fid, text in texts.items()
+            if (answers.get(fid) or {}).get('harm') == 'serious'
+            or (cites_criterion(text, criteria) and (answers.get(fid) or {}).get('criterion') != 'no')}
+
+
+def fix_count(council, ledger, head):
+    """(lines, exempt lines, {commit: lines} of the counted commits) the fixes add since round 1's head.
+
+    Each line the range adds, as the counter counts them, is the commit's that added it as HEAD
+    holds it (git blame): a line an exempt commit added and a later one took out, or moved, covers nothing.
+    """
+    first, base = council['rounds'][0]['head'], council['base']
+    if not git_ok('cat-file', '-e', first + '^{commit}'):
+        raise Refuse("round 1's head %s is not in this checkout, so the fixes cannot be counted: fetch it"
+                     % first[:9])
+    paths = measure(first, head, base, SIZE.added_lines)
+    lines = sum(len(numbers) for numbers in paths.values())
+    exempt = exempt_ids(council)
+    spared = {commit for commit, ids in fixed_by(ledger).items() if all(fid in exempt for fid in ids)}
+    by = {}
+    for path, numbers in paths.items():
+        rows = run(['git', 'blame', '-l', '-s', '%s..%s' % (first, head), '--', path], check=False).stdout.splitlines()
+        for number in numbers:
+            row = rows[number - 1] if number <= len(rows) else ''
+            if re.match(r'[0-9a-f]{40}\b', row):
+                by[row[:40]] = by.get(row[:40], 0) + 1
+    spent = sum(n for commit, n in by.items() if commit in spared)
+    return lines, min(lines, spent), {commit: n for commit, n in by.items() if commit not in spared}
+
+
+def fix_cap_said(council):
+    """The fix cap, as the record's summary says it."""
+    cap = council.get('fix_cap')
+    if cap:
+        return '%d non-test lines of fixes: the larger of %d and %d%% of the change\'s %d lines at round 1' % (
+            cap['cap'], SIZE.FIX_CAP, SIZE.FIX_SHARE, cap['change'])
+    if 'F1' not in council.get('rules', ()):
+        return 'not measured: the council opened before the cap'
+    if council['rounds']:
+        return 'not measured: it reviews a change made after a pass'
+    return 'not measured yet'
+
+
+def last_ran(councils):
+    """The branch's latest council that ran a round, past one that holds only a size refusal."""
+    return next((council for council in reversed(councils) if council['rounds']), {})
+
+
+def refusals(councils):
+    """Every size refusal recorded on the branch, oldest first."""
+    return [refusal for council in councils for refusal in council.get('size_refused', [])]
+
+
+def outcomes(text):
+    found = {}
+    for line in (text or '').splitlines():
+        match = OUTCOME.match(line)
+        if match:
+            fid, outcome = match.group(1).lower(), match.group(2).lower()
+            if outcome != 'fixed' and len(match.group(3).strip()) < 3:
+                # Closing a finding without its seat's say needs the why on record.
+                raise Refuse('%s %s needs a reason on the same line' % (fid, outcome))
+            found[fid] = outcome
+    return found
+
+
+def still_open(found, marked):
+    """Blocking findings neither resolved by their seat nor declined in the ledger."""
+    return [fid for fid, finding in found.items() if finding['severity'] in SEVERE
+            and not finding['resolved'] and marked.get(fid) != 'declined']
+
+
+def judge_answers(council):
+    """Latest judge answer per active finding id, honoring full-round replacements."""
+    found = findings(council)
+    answers, seat_of = {}, {}
+    for entry in reviews(council):
+        if entry.get('set_aside'):
+            continue
+        for name, seat in entry['seats'].items():
+            if entry['kind'] == 'full' and seat.get('verdict'):
+                for fid in [k for k, s in seat_of.items() if s == name]:
+                    answers.pop(fid, None)
+                    seat_of.pop(fid, None)
+            for finding in seat.get('findings', []):
+                seat_of[finding['id']] = name
+        for fid, ans in (entry.get('judge') or {}).get('answers', {}).items():
+            if fid in found:
+                answers[fid] = ans
+    return {fid: ans for fid, ans in answers.items() if fid in found}
+
+
+def skip_reason(answer):
+    """Single-line reason from a judge answer, guaranteed >= 3 chars for ledger validation."""
+    text = ' '.join(str((answer or {}).get('plain') or '').split())
+    return text if len(text) >= 3 else 'judge marked skip'
+
+
+def skipped_answers(council):
+    """Unresolved blocking findings whose latest judge answer is action == 'skip'."""
+    found = findings(council)
+    return {fid: ans for fid, ans in judge_answers(council).items()
+            if fid in found and found[fid]['severity'] in SEVERE
+            and not found[fid]['resolved'] and ans.get('action') == 'skip'}
+
+
+def parse_override_skips(raw):
+    """Parse repeatable / comma-separated --override-skip finding ids into a lowercase set."""
+    out = set()
+    for item in raw or ():
+        for part in str(item).split(','):
+            fid = part.strip().lower()
+            if fid:
+                out.add(fid)
+    return out
+
+
+def merge_skip_ledger(council, ledger, override_skip=(), enforce_skip=False, replace_open_skips=False):
+    """Enforce judge skip defaults and merge auto-declined ledger lines for omitted skips."""
+    found = findings(council)
+    skipped = skipped_answers(council)
+    override_ids = parse_override_skips(override_skip)
+    marked = outcomes(ledger)
+    if enforce_skip:
+        blocked = [
+            (fid, ans) for fid, ans in skipped.items()
+            if not found[fid]['resolved'] and marked.get(fid) in ('fixed', 'disputed')
+            and fid.lower() not in override_ids
+        ]
+        if blocked:
+            details = '; '.join('%s (%s)' % (fid, skip_reason(ans)) for fid, ans in blocked)
+            raise Refuse('cannot fix or dispute judge-skipped finding without --override-skip: %s. '
+                         'Leave skipped findings out (they auto-decline) and run `council pass`, or pass '
+                         '`--override-skip <id>` only for a secret, private data, or a verified live repro.'
+                         % details)
+    to_replace = set()
+    added = []
+    for fid, ans in skipped.items():
+        if found[fid]['resolved']:
+            continue
+        cur = marked.get(fid)
+        if cur == 'declined':
+            continue
+        if fid not in marked or (replace_open_skips and fid.lower() not in override_ids):
+            if fid in marked:
+                to_replace.add(fid.lower())
+            added.append('%s declined: %s' % (fid, skip_reason(ans)))
+    kept = []
+    for line in (ledger or '').splitlines():
+        match = OUTCOME.match(line)
+        if match and match.group(1).lower() in to_replace:
+            continue
+        kept.append(line)
+    kept.extend(added)
+    return '\n'.join(line for line in kept if line.strip()).strip(), [line.split(' ', 1)[0] for line in added]
+
+
+def known_limits_lines(council, marked=None):
+    """PR-ready Known limits bullets for findings judged skip or ask."""
+    found = findings(council)
+    answers = judge_answers(council)
+    if marked is None:
+        raw = ((council.get('passed') or {}).get('ledger')
+               or (reviews(council)[-1].get('ledger') if council.get('rounds') else '') or '')
+        try:
+            marked = outcomes(raw)
+        except Refuse:
+            marked = {}
+    lines = []
+    for fid in found:
+        ans = answers.get(fid) or {}
+        verdict = ans.get('action')
+        if verdict not in ('skip', 'ask'):
+            continue
+        if found[fid]['resolved']:
+            taken = 'fixed (overridden)' if verdict == 'skip' else 'fixed'
+        else:
+            taken = 'declined' if marked.get(fid) == 'declined' else (marked.get(fid) or 'open')
+        lines.append('- %s (%s, %s): %s' % (fid, verdict, taken, skip_reason(ans)))
+    return lines
+
+
+def post_judge_next(council, work, entry):
+    """Print actionable vs skipped next-step guidance after judging or a confirmable round."""
+    if entry.get('kind') == 'confirm':
+        open_severe = any(
+            fid in findings(council) and findings(council)[fid]['severity'] in SEVERE and not findings(council)[fid]['resolved']
+            for seat in entry['seats'].values() for fid, st in seat.get('followups', {}).items() if st != 'resolved'
+        )
+        if open_severe:
+            print('next: the confirmation left a finding open: stop and follow the stuck rule')
+        else:
+            print('next: push, then `council pass`')
+        return
+    found = findings(council)
+    answers = judge_answers(council)
+    open_severe = [fid for fid, f in found.items() if f['severity'] in SEVERE and not f['resolved']]
+    skipped_ids = [fid for fid in open_severe if (answers.get(fid) or {}).get('action') == 'skip']
+    actionable_ids = [fid for fid in open_severe if fid not in skipped_ids]
+    if not open_severe:
+        print('next: push, then `council pass`')
+    elif not actionable_ids:
+        print('next: all findings skipped by judge — run council pass (auto-declined: %s)' % ', '.join(skipped_ids))
+    elif skipped_ids:
+        print('next: actionable: %s; skipped (auto-declined): %s — put outcomes for actionable ids in a ledger, '
+              'then `council round --since %s --ledger <file>`, or `council pass --ledger <file>` if declining them'
+              % (', '.join(actionable_ids), ', '.join(skipped_ids), work.head[:9]))
+    else:
+        print('next: actionable: %s — give every actionable id an outcome in a ledger, then '
+              '`council round --since %s --ledger <file>`, or `council pass --ledger <file>` '
+              'when nothing is fixed or disputed' % (', '.join(actionable_ids), work.head[:9]))
+
+
+def reviews(council):
+    """The council's rounds, then its confirmation when it has one (FLO-4993)."""
+    return council['rounds'] + ([council['confirmation']] if council.get('confirmation') else [])
+
+
+def findings(council):
+    """Every finding raised in this council: id -> severity, seat, resolved, the round it was raised in."""
+    found = {}
+    for entry in reviews(council):
+        if entry.get('set_aside'):
+            # A fix whose head never reached the branch: its say is set aside.
+            continue
+        for name, seat in entry['seats'].items():
+            if entry['kind'] == 'full' and seat.get('verdict'):
+                # A fresh review of the whole change replaces what this seat
+                # said about an earlier one, such as an amended commit.
+                found = {fid: f for fid, f in found.items() if f['seat'] != name}
+            for finding in seat.get('findings', []):
+                # A finding repeated under its id keeps the round it was first raised in.
+                first = (found.get(finding['id']) or {}).get('round', entry.get('n'))
+                found[finding['id']] = {'severity': finding['severity'], 'seat': name,
+                                        'resolved': False, 'round': first}
+            for fid, state in seat.get('followups', {}).items():
+                if fid in found:
+                    found[fid]['resolved'] = state == 'resolved'
+    return found
+
+
+def confirming(council, found, marked, since, head):
+    """The plan of the one confirmation after round 3, or a refusal naming why the council is stuck.
+
+    Every blocker and should still open must be first raised in round 3 and
+    marked fixed; it goes to the seats that raised them.
+    """
+    stuck = 'Stop and follow the stuck rule.'
+    if council.get('confirmation'):
+        raise Refuse('three rounds and the confirmation used on this change: a council has one '
+                     'confirmation. ' + stuck)
+    still = still_open(found, marked)
+    whys = ['%s is disputed' % fid if marked.get(fid) == 'disputed' else
+            '%s was first raised in round %s' % (fid, found[fid]['round'])
+            for fid in still if marked.get(fid) != 'fixed' or found[fid]['round'] != ROUNDS]
+    if whys:
+        raise Refuse('no confirmation after three rounds: %s. A confirmation covers only a finding first '
+                     'raised in round 3 and marked fixed. %s' % ('; '.join(whys), stuck))
+    if not still:
+        raise Refuse('nothing to confirm after three rounds: no open finding is marked fixed. With nothing '
+                     'open, run `council pass --ledger <file>`; otherwise stop and follow the stuck rule.')
+    third = council['rounds'][-1]['head']
+    if since != third:
+        raise Refuse("a confirmation reviews only the change since round 3's head: give --since %s" % third[:9])
+    if git_ok('diff', '--quiet', since, head):
+        raise Refuse("no change since round 3's head %s to confirm" % third[:9])
+    return {'kind': 'confirm', 'open': sorted({found[fid]['seat'] for fid in still}),
+            'seated': 'confirms-fix', 'confirm': sorted(still)}
+
+
+class Work:
+    """This branch's council state and the round a command is about."""
+
+    def __init__(self, load=False):
+        common = Path(git('rev-parse', '--git-common-dir'))
+        common = common if common.is_absolute() else (Path.cwd() / common).resolve()
+        self.root = git('rev-parse', '--show-toplevel')
+        os.chdir(self.root)
+        self.head = git('rev-parse', 'HEAD')
+        self.branch = git('rev-parse', '--abbrev-ref', 'HEAD')
+        slug = self.branch if self.branch != 'HEAD' else 'detached-' + self.head[:9]
+        # Percent-encoding keeps two branch names from sharing one folder.
+        self.folder = common / 'council' / urllib.parse.quote(slug, safe='')
+        self.path = self.folder / 'state.json'
+        self.state = (json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists()
+                      else {'version': 1, 'councils': []})
+        if load:
+            self.load()
+
+    def load(self):
+        """Continue from the record on the open PR when it is ahead of the local copy."""
+        gh = command('gh')
+        if not gh or self.branch == 'HEAD':
+            return
+        shown = pr_records(gh, self.branch)
+        if not shown:
+            return
+        pr, remote = shown
+        local, known = self.state['councils'], self.state.get('published') or {}
+        ahead, here = [], []
+        for n in range(1, max(len(local), len(remote)) + 1):
+            mine = digest(record_line(self.branch, n, local[n - 1])) if n <= len(local) else None
+            theirs = digest(remote[n - 1][1]) if n <= len(remote) else None
+            base = (known.get(str(n)) or {}).get('digest')
+            if mine == theirs:
+                continue
+            # The digest last published from here is where the two copies parted.
+            if theirs is None or (base == theirs and mine is not None):
+                here.append(n)
+            elif mine is None or base == mine:
+                ahead.append(n)
+            else:
+                here, ahead = here + [n], ahead + [n]
+        if not ahead:
+            gone = [n for n in here if n > len(remote) and str(n) in known]
+            for n in gone:
+                # Not on this PR: forget the comment, so the command publishes it again.
+                known.pop(str(n))
+            if gone:
+                self.save()
+            return
+        if here:
+            def last(council):
+                rounds = council['rounds']
+                return '%d round%s, last on %s' % (len(rounds), '' if len(rounds) == 1 else 's',
+                                                   rounds[-1]['head'][:9] if rounds else 'none')
+            n = min(set(ahead) & set(here) or ahead)
+            mine = 'council %d: %s' % (n, last(local[n - 1])) if n <= len(local) else 'no council %d' % n
+            theirs = 'council %d: %s' % (n, last(remote[n - 1][0])) if n <= len(remote) else 'no council %d' % n
+            raise Refuse('the council record here (%s, %s) and the one on PR #%d (%s, %s) differ and '
+                         'neither continues the other. Nothing changed: keep one of them by hand.'
+                         % (mine, self.path, pr, theirs, remote[n - 1][2].get('html_url', '')
+                            if n <= len(remote) else 'no comment'))
+        council = remote[-1][0]
+        closed = council.get('passed') or council.get('stuck') or council.get('rebased')
+        missing = [entry for entry in ([] if closed else reviews(council))
+                   if not git_ok('merge-base', '--is-ancestor', entry['head'], 'HEAD')]
+        if missing:
+            # A round this checkout lacks: it must hold the branch as pushed before it can
+            # tell a fix never pushed from one it has not pulled.
+            pushed = run(['git', 'ls-remote', 'origin', 'refs/heads/' + self.branch], check=False)
+            pushed = pushed.stdout.split()[0] if pushed.returncode == 0 and pushed.stdout.split() else None
+            if not pushed or not git_ok('merge-base', '--is-ancestor', pushed, 'HEAD'):
+                raise Refuse('this checkout does not hold the head of origin/%s: pull it, or check out '
+                             "the PR's pushed head, and run the command again. Nothing changed" % self.branch)
+            missing = [entry for entry in missing if entry['kind'] in ('fix', 'confirm')
+                       and not entry.get('set_aside')]
+        self.state['councils'] = [council for council, _, _ in remote]
+        self.state['published'] = {str(n): {'pr': pr, 'comment': comment['id'],
+                                            'url': comment.get('html_url', ''), 'digest': digest(line)}
+                                   for n, (_, line, comment) in enumerate(remote, 1)}
+        council = self.council()
+        print('council: loaded the record of PR #%d: council %d, %d of %d rounds used'
+              % (pr, len(remote), len(remote[-1][0]['rounds']), ROUNDS), file=sys.stderr)
+        for entry in missing:
+            before = findings(council)
+            entry['set_aside'] = 'head-missing'
+            again = [fid for fid, finding in findings(council).items()
+                     if (before.get(fid) or {}).get('resolved') and not finding['resolved']]
+            print('council: %s reviewed %s, which is not in this branch: its follow-ups and '
+                  'findings are set aside%s. Make that fix again and review it in a fix round.'
+                  % ('round %d' % entry['n'] if 'n' in entry else 'the confirmation', entry['head'][:9],
+                     ', and %s %s open again' % (', '.join(again), 'is' if len(again) == 1 else 'are')
+                     if again else ''), file=sys.stderr)
+        self.save()
+
+    def council(self):
+        councils = self.state['councils']
+        last = councils[-1] if councils else {}
+        return last if last and not last.get('passed') and not last.get('stuck') \
+            and not last.get('rebased') else None
+
+    def save(self):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.state, indent=1), encoding='utf-8')
+
+    def target(self, args, brief=False):
+        """Resolve what a round reviews. Nothing is saved here."""
+        council = self.council()
+        plan = {'council': council, 'ledger': None, 'since': None}
+        # A council closed as stuck never passed: it is neither open nor passed.
+        last = last_ran(self.state['councils'])
+        passed = last if last.get('passed') else None
+        if args.rebased and args.restart_stuck is not None:
+            raise Refuse('--rebased and --restart-stuck are separate restarts: give one')
+        if args.restart_stuck is not None:
+            if not args.base or args.since:
+                raise Refuse('--restart-stuck opens a whole-change council: give --base REF, not --since')
+            if len(args.restart_stuck.strip()) < 3:
+                raise Refuse('--restart-stuck needs the reason the owner gave for another council')
+            if not council or len(council['rounds']) < ROUNDS:
+                if council:
+                    why = 'the latest council has used %d of %d rounds' % (len(council['rounds']), ROUNDS)
+                else:
+                    why = 'the latest council passed' if passed else 'this branch has no open council'
+                raise Refuse('--restart-stuck is only for a council stuck at three rounds: ' + why)
+            plan.update(council=None, restart={'from': council, 'reason': args.restart_stuck.strip()})
+        if args.rebased:
+            if not args.base or args.since:
+                raise Refuse('--rebased opens a whole-change council: give --base REF, not --since')
+            if not council or not council['rounds']:
+                raise Refuse('--rebased restarts an open council: ' + (
+                    'the latest council passed, so a plain `council round --base` opens a new one'
+                    if passed else 'this branch has no open council' if not council
+                    else 'the open council has no round yet, so a plain `council round --base` runs one'))
+            if git('merge-base', 'HEAD', args.base) == council['base']:
+                raise Refuse('--rebased needs a rebase: the merge base is still %s, the open council\'s'
+                             % council['base'][:9])
+            need_judge(council)
+            raw_ledger = (Path(args.ledger).read_text(encoding='utf-8') if args.ledger
+                          else council['rounds'][-1]['ledger'] or '').strip()
+            ledger, _ = merge_skip_ledger(council, raw_ledger, replace_open_skips=not args.ledger)
+            still = still_open(findings(council), outcomes(ledger))
+            if still:
+                raise Refuse('still open: %s. A rebase restarts only a council that could pass as it '
+                             'stands: its seat confirms a fix, or --ledger declines it with a reason. '
+                             'Otherwise finish in this council or follow the stuck rule.' % ', '.join(still))
+            plan.update(council=None, rebase={'from': council, 'ledger': ledger})
+        if args.since:
+            plan['since'] = git('rev-parse', '--verify', args.since + '^{commit}')
+            if not git_ok('merge-base', '--is-ancestor', plan['since'], self.head):
+                raise Refuse('%s is not an ancestor of HEAD' % args.since)
+        if args.since and passed and not args.ledger:
+            # A later change to work a council already passed: every seat
+            # reviews only what changed since, not the whole change again.
+            if not git_ok('merge-base', '--is-ancestor', plan['since'], passed['passed']['head']):
+                raise Refuse('--since must be %s, the head the council passed, or older: '
+                             'commits after it have not been reviewed' % passed['passed']['head'][:9])
+            if git_ok('diff', '--quiet', plan['since'], 'HEAD'):
+                raise Refuse('no change to review since %s' % args.since)
+            plan.update(kind='fix', base=passed['base'], open=None,
+                        ledger='(none: the council passed %s; this is a later change)'
+                               % passed['passed']['head'][:9])
+        elif args.since:
+            if not council or not council['rounds']:
+                raise Refuse('no round to follow: run `council round --base <branch>` first')
+            if not args.ledger:
+                raise Refuse('a fix round needs --ledger FILE')
+            need_judge(council)
+            raw_ledger = Path(args.ledger).read_text(encoding='utf-8').strip()
+            plan['ledger'], _ = merge_skip_ledger(
+                council, raw_ledger, override_skip=getattr(args, 'override_skip', ()), enforce_skip=True)
+            marked = outcomes(plan['ledger'])
+            found = findings(council)
+            # A nit an earlier round recorded needs no ledger line (FLO-4992).
+            missing = [fid for fid in found if fid not in marked and found[fid]['severity'] in SEVERE]
+            if missing:
+                raise Refuse('the ledger has no outcome for: ' + ', '.join(missing))
+            confirmation = council.get('confirmation')
+            if confirmation and confirmation['head'] == self.head:
+                # The confirmation on this head: a seat with no verdict reruns into it, on its own delta and ledger.
+                plan.update(kind='confirm', seated='confirms-fix', confirm=confirmation['confirm'],
+                            since=confirmation['since'], ledger=confirmation['ledger'],
+                            open=sorted({found[fid]['seat'] for fid in confirmation['confirm'] if fid in found}))
+            elif len(council['rounds']) >= ROUNDS and council['rounds'][-1]['head'] != self.head:
+                # After round 3, a fix both sides agree on gets one delta-only confirmation (FLO-4993).
+                plan.update(confirming(council, found, marked, plan['since'], self.head))
+            else:
+                plan['open'] = sorted({found[fid]['seat'] for fid in found
+                                       if marked.get(fid) in ('fixed', 'disputed') and not found[fid]['resolved']})
+                plan['seated'] = 'answers-fix'
+                if not plan['open'] and council['rounds'][-1]['head'] != self.head:
+                    # Commits since the last round with nothing to confirm, such as
+                    # a declined finding tidied anyway: every seat that answered reads them.
+                    plan['open'] = sorted({name for entry in council['rounds']
+                                           for name, seat in entry['seats'].items() if seat['verdict']})
+                    plan['seated'] = 'reads-fix'
+                if not plan['open']:
+                    raise Refuse('nothing to reconvene: no finding is fixed or disputed. '
+                                 'Run `council pass --ledger <file>`')
+                plan['kind'] = 'fix'
+                # Defer normal-risk confirm-only R2 selection until plan['intent'] is loaded below.
+                plan['_r2_candidates'] = sorted(
+                    fid for fid in found
+                    if marked.get(fid) in ('fixed', 'disputed') and not found[fid]['resolved'])
+            plan['base'] = council['base']
+        elif args.base:
+            plan['kind'], plan['base'] = 'full', git('merge-base', 'HEAD', args.base)
+            if git_ok('diff', '--quiet', plan['base'], 'HEAD'):
+                raise Refuse('no change to review between %s and HEAD' % args.base)
+        elif council and (council.get('confirmation') or {}).get('head') == self.head:
+            # No target given: the confirmation on this head, for a seat's rerun.
+            latest = council['confirmation']
+            plan.update(kind='confirm', base=council['base'], since=latest['since'],
+                        ledger=latest['ledger'], open=None, confirm=latest['confirm'])
+        elif council and council['rounds'] and council['rounds'][-1]['head'] == self.head:
+            # No target given: the latest round on this head, for a seat's rerun.
+            latest = council['rounds'][-1]
+            plan.update(kind=latest['kind'], base=council['base'], since=latest['since'],
+                        ledger=latest['ledger'], open=None)
+            if latest.get('confirm_only'):
+                plan['_r2_candidates'] = latest.get('confirm') or []
+        else:
+            raise Refuse('give --base REF for the whole change, or --since SHA --ledger FILE for a fix')
+        # The council this round continues; a restart or a rebase opens a new one.
+        going = plan['council']
+        if args.proof and not args.intent:
+            raise Refuse('--proof goes with --intent: an issue declares its own Proof: line')
+        # A council open before FLO-4998 has no bundle key and continues without one.
+        need_bundle = not going or not going['rounds'] or 'bundle' in going
+        plan['bundle'] = None
+        if args.issue:
+            # A council open before FLO-4982 has no proof key and continues without one.
+            plan['intent'], plan['proof'], plan['bundle'] = issue_intent(
+                Path(args.issue).read_text(encoding='utf-8'), not going or 'proof' in going, need_bundle)
+        elif args.intent:
+            if not (going and going['rounds']) and not args.proof and not brief:
+                raise Refuse('a council opened with --intent needs --proof tests|refactor|none, '
+                             'the proof type an issue would declare')
+            plan['intent'] = args.intent.strip()
+            plan['proof'] = {'type': args.proof, 'from': 'builder', 'size': None} if args.proof else None
+        elif (council or passed or {}).get('intent'):
+            plan['intent'], plan['proof'] = (council or passed)['intent'], (council or passed).get('proof')
+            plan['bundle'] = (council or passed).get('bundle')
+        else:
+            raise Refuse('give --issue FILE or --intent TEXT')
+        if args.intent and going and going['rounds']:
+            plan['bundle'] = going.get('bundle')
+        # Normal-risk Round 2 runs confirm-only on fixed/disputed R1 findings
+        # after current issue intent is loaded, anchored to Round 1's head (AC2).
+        r2_candidates = plan.pop('_r2_candidates', None)
+        if r2_candidates is not None and going and going['rounds']:
+            latest_r = going['rounds'][-1]
+            is_high = bool(RISK_LINE.search(plan.get('intent') or '')
+                           or risk_high(going, self, command('gh')))
+            if latest_r['head'] == self.head and latest_r.get('confirm_only'):
+                if is_high:
+                    latest_r.pop('confirm_only', None)
+                else:
+                    if args.since and plan['since'] != latest_r['since']:
+                        raise Refuse("confirm-only round 2 reviews the change since round 1's head: give --since %s"
+                                     % latest_r['since'][:9])
+                    plan.update(confirm_only=True, confirm=latest_r.get('confirm') or [],
+                                since=latest_r['since'])
+            elif (len(going['rounds']) == 1 and latest_r['head'] != self.head
+                  and plan.get('seated') == 'answers-fix' and not is_high):
+                if plan['since'] != latest_r['head']:
+                    raise Refuse("confirm-only round 2 reviews the change since round 1's head: give --since %s"
+                                 % latest_r['head'][:9])
+                plan.update(confirm_only=True, confirm=r2_candidates)
+        # The bundle the branch's first council read is the branch's (N6): no issue joins it later.
+        first = next((entry for entry in self.state['councils'] if 'bundle' in entry), None)
+        if need_bundle and first and not brief and sorted(plan['bundle'] or []) != sorted(first['bundle'] or []):
+            raise Refuse('this branch\'s council first read the bundle as %s, and this issue file declares %s: '
+                         'an issue joins no PR whose council has opened. Give the issue file the council '
+                         'first read; an issue left out is built in a PR of its own, by a bundle declared '
+                         'at planning time' % (bundle_said(first), bundle_said({'bundle': plan['bundle']})))
+        # A council that holds only a size refusal has had no round: the next one opens it.
+        ran = going and going['rounds']
+        declared = exception(plan['proof'])
+        if ran:
+            # Declared at the council's first round; later rounds do not change it.
+            plan['proof'] = going.get('proof')
+        # A council opened before the size limit is not measured; any other is,
+        # at every round, on the whole change. A brief opens no round.
+        plan['size'] = None
+        if not brief and (not going or 'size' in going):
+            why = going['size']['exception'] if ran else declared
+            if refusals(self.state['councils']):
+                # Declared after the council refused the change: it does not count.
+                why = None
+            # The whole change: a continuing council keeps the base it opened on.
+            lines = self.hold_size(going['base'] if ran else plan['base'], why, 'No round was used.',
+                                   plan, declared)
+            plan['size'] = {'lines': lines, 'exception': why}
+        # F1: a fix round or the confirmation over the fix cap; never a review after a pass.
+        plan['fixes'] = self.hold_fixes(going, plan['ledger'], 'No round was used.') \
+            if args.since and going and not brief else None
+        return plan
+
+    def hold_size(self, base, why, what, plan=None, declared=None):
+        """The change's size. Above the limit with no exception: record the refusal and refuse."""
+        lines, sizes = measure(base, self.head)
+        if lines <= SIZE.LIMIT or why:
+            return lines
+        councils = self.state['councils']
+        if not councils or councils[-1].get('passed'):
+            # A passed record stays as its status's digest says; the next council holds the refusal.
+            councils.append({'base': base, 'intent': plan['intent'], 'proof': plan['proof'],
+                             'bundle': plan['bundle'], 'rounds': [], 'passed': None,
+                             'size': {'limit': SIZE.LIMIT, 'exception': None},
+                             'rules': table()['rules']})
+        refused = councils[-1].setdefault('size_refused', [])
+        if not any(refusal['head'] == self.head for refusal in refused):
+            refused.append({'lines': lines, 'head': self.head, 'at': now()})
+        self.save()
+        publish_and_say(self)
+        top = sorted(sizes.items(), key=lambda item: (-item[1], item[0]))[:5]
+        raise Refuse('this change has %d hand-written changed lines, above the limit of %d. Most come '
+                     'from: %s. %sSplit the work into smaller issues and PRs, or, when it cannot be '
+                     'split, hand the PR to the owner with needs-greg. %s'
+                     % (lines, SIZE.LIMIT, ', '.join('%s (%d)' % pair for pair in top),
+                        'The size exception does not count: it was not declared before the council '
+                        'first measured or refused this change. ' if declared else '', what))
+
+    def hold_fixes(self, council, ledger, what):
+        """{lines, exempt} of the council's fixes, or None when it is not capped. Over the cap: refuse."""
+        cap = council.get('fix_cap')
+        if not cap:
+            return None
+        lines, exempt, counted = fix_count(council, ledger, self.head)
+        if lines - exempt > cap['cap']:
+            top = sorted(counted.items(), key=lambda item: -item[1])[:3]
+            raise Refuse('the fixes since round 1 add %d non-test lines%s, above the cap of %d: the larger of %d '
+                         "and %d%% of the change's %d lines at round 1. Most come from: %s. Cut the fix, or "
+                         'decline its finding with a follow-up issue named in the ledger (`<id> declined: '
+                         'follow-up <issue>`) and take the fix out. %s'
+                         % (lines - exempt, ' that are not exempt' if exempt else '', cap['cap'], SIZE.FIX_CAP,
+                            SIZE.FIX_SHARE, cap['change'],
+                            ', '.join('%s (%d)' % (commit[:9], n) for commit, n in top) or 'none', what))
+        return {'lines': lines, 'exempt': exempt}
+
+    def brief(self, plan, seat):
+        folder = self.round_folder(plan, [seat])
+        whole, _, fix = (HERE / 'council-brief.md').read_text(encoding='utf-8').partition('---fix-round---')
+        fix, _, confirm = fix.partition('---confirmation---')
+        confirm, _, confirm_r2 = confirm.partition('---confirm-only-r2---')
+        block, earlier = '\n', []
+
+        def diff(since, name):
+            # Saved for the seats that cannot run git; made by this command.
+            text = 'git diff %s..HEAD' % since
+            (folder / name).write_text(git('diff', '%s..HEAD' % since) + '\n', encoding='utf-8')
+            return '%s`, saved as `%s' % (text, folder / name)
+
+        if plan['kind'] == 'confirm':
+            # Only the change since round 3's head and the findings it confirms.
+            mine = ['%s [%s] %s' % (f['id'], f['severity'], f['text'])
+                    for entry in plan['council']['rounds'] if not entry.get('set_aside')
+                    for f in (entry['seats'].get(seat) or {}).get('findings', []) if f['id'] in plan['confirm']]
+            ids = {line.split(' ', 1)[0] for line in mine}
+            lines = ((line, OUTCOME.match(line)) for line in (plan['ledger'] or '').splitlines())
+            ledger = [line for line, match in lines if match and match.group(1).lower() in ids]
+            text = confirm.strip() + '\n'
+            for old, new in (('{repo}', self.root), ('{fix}', diff(plan['since'], 'fix.diff')),
+                             ('{earlier}', '\n'.join(mine) or '(none)'), ('{ledger}', '\n'.join(ledger))):
+                text = text.replace(old, new)
+            return text
+        if plan.get('confirm_only') and confirm_r2.strip():
+            council = plan['council'] or {'rounds': []}
+            numbers = [int(f['id'].rsplit('-', 1)[1]) for entry in council['rounds']
+                       for key in ('findings', 'dropped')
+                       for f in (entry['seats'].get(seat) or {}).get(key, [])]
+            target_ids = set(plan.get('confirm') or ())
+            mine = ['%s [%s] %s' % (f['id'], f['severity'], f['text'])
+                    for entry in council['rounds'] if not entry.get('set_aside')
+                    for f in (entry['seats'].get(seat) or {}).get('findings', [])
+                    if not target_ids or f['id'] in target_ids]
+            ids = {line.split(' ', 1)[0] for line in mine}
+            lines = ((line, OUTCOME.match(line)) for line in (plan['ledger'] or '').splitlines())
+            ledger = [line for line, match in lines if match and match.group(1).lower() in ids]
+            text = confirm_r2.strip() + '\n'
+            for old, new in (('{repo}', self.root), ('{fix}', diff(plan['since'], 'fix.diff')),
+                             ('{intent}', plan['intent'] + proof_lines(plan['proof'])),
+                             ('{earlier}', '\n'.join(mine) or '(none)'),
+                             ('{ledger}', '\n'.join(ledger) or (plan['ledger'] or '')),
+                             ('{seat}', seat), ('{next}', str(max(numbers or [0]) + 1))):
+                text = text.replace(old, new)
+            return text
+        swaps = [('{repo}', self.root), ('{diff}', diff(plan['base'], 'change.diff'))]
+        if plan['kind'] == 'fix':
+            council = plan['council'] or {'rounds': []}
+            # Ids from a set-aside round are not given out again.
+            numbers = [int(f['id'].rsplit('-', 1)[1]) for entry in council['rounds']
+                       for key in ('findings', 'dropped')
+                       for f in (entry['seats'].get(seat) or {}).get(key, [])]
+            # A seat is a new process each round: it needs its own words back.
+            earlier = ['%s [%s] %s' % (f['id'], f['severity'], f['text'])
+                       for entry in council['rounds'] if not entry.get('set_aside')
+                       for f in (entry['seats'].get(seat) or {}).get('findings', [])]
+            block = '\n%s\n\n' % fix.strip()
+            swaps += [('{n}', str(self.round_number(plan, [seat]))),
+                      ('{fix}', diff(plan['since'], 'fix.diff')),
+                      ('{next}', str(max(numbers or [0]) + 1))]
+        text = whole.replace('{round}\n', block)
+        for old, new in swaps + [('{seat}', seat), ('{intent}', plan['intent'] + proof_lines(plan['proof'])),
+                                 ('{earlier}', '\n'.join(earlier) or '(none)'),
+                                 ('{ledger}', plan['ledger'] or '')]:
+            text = text.replace(old, new)
+        return text
+
+    def latest(self, plan):
+        """The review a rerun joins: the confirmation for a confirmation, else the latest round, or None."""
+        council = plan['council']
+        if not council:
+            return None
+        if plan['kind'] == 'confirm':
+            return council.get('confirmation')
+        if plan.get('other_family'):
+            return reviews(council)[-1]
+        return council['rounds'][-1] if council['rounds'] else None
+
+    def joins(self, plan, names):
+        """True when these seats belong in the latest round or the confirmation, not a new one."""
+        latest = self.latest(plan)
+        return bool(latest) and latest['head'] == self.head \
+            and (latest['kind'] == plan['kind'] or plan.get('other_family')) \
+            and any((latest['seats'].get(name) or {}).get('verdict') is None for name in names)
+
+    def round_number(self, plan, names):
+        done = len(plan['council']['rounds']) if plan['council'] else 0
+        return done if self.joins(plan, names) else done + 1
+
+    def place(self, plan, names, builder=None, absent=None, families=None, row=None):
+        """The round these seats report into, created when it is a new one.
+
+        A new round records its builder's model, the builder's families, the row
+        it seated from and the seats that do not sit; a seat that joins a round
+        leaves that round's list of absent seats. A council records the table's
+        review rules when it opens.
+        """
+        if self.joins(plan, names):
+            entry = self.latest(plan)
+            if plan['ledger'] is not None:
+                # A --base join brings no ledger: the round keeps its own.
+                entry['ledger'] = plan['ledger']
+            for name in names:
+                entry.get('absent', {}).pop(name, None)
+            return entry
+        council = plan['council']
+        if council and not council['rounds']:
+            # It holds only a size refusal: this first round sets what it reviews
+            # and the rules it runs under, whatever script recorded the refusal.
+            council.update(base=plan['base'], proof=plan['proof'], rules=table()['rules'])
+            council.setdefault('bundle', plan['bundle'])
+        if not council:
+            council = {'base': plan['base'], 'intent': None, 'proof': plan['proof'], 'bundle': plan['bundle'],
+                       'rounds': [], 'passed': None, 'size': {'limit': SIZE.LIMIT, 'exception': plan['size']['exception']},
+                       'rules': table()['rules']}
+            restart = plan.get('restart')
+            if restart:
+                # Kept, never deleted: the stuck council is the record of why.
+                stuck = restart['from']
+                stuck['stuck'] = {'head': stuck['rounds'][-1]['head'], 'restart_head': self.head,
+                                  'reason': restart['reason'], 'at': now()}
+                council['after_stuck'] = stuck.get('after_stuck', 0) + 1
+            rebase = plan.get('rebase')
+            if rebase:
+                # Kept, never deleted: closed as rebased, never as passed.
+                old = rebase['from']
+                old['rebased'] = {'from_base': old['base'], 'to_base': plan['base'],
+                                  'head': old['rounds'][-1]['head'], 'restart_head': self.head,
+                                  'ledger': rebase['ledger'], 'at': now()}
+                council['after_rebase'] = old.get('after_rebase', 0) + 1
+                if old.get('after_stuck'):
+                    council['after_stuck'] = old['after_stuck']
+            self.state['councils'].append(council)
+            plan['council'] = council
+        if not council['rounds'] and plan['kind'] == 'full' and 'F1' in council.get('rules', ()):
+            # F1: the change at round 1 sets the cap on its fixes; a review after a pass has none.
+            change = plan['size']['lines'] if plan['size'] else measure(plan['base'], self.head)[0]
+            council['fix_cap'] = {'change': change, 'cap': SIZE.fix_cap(change)}
+        confirm = plan['kind'] == 'confirm'
+        if len(council['rounds']) >= ROUNDS and not confirm:
+            raise Refuse('three rounds used on this change: stop and follow the stuck rule')
+        entry = {'n': len(council['rounds']) + 1, 'kind': plan['kind'], 'head': self.head,
+                 'since': plan['since'], 'ledger': plan['ledger'], 'builder': builder,
+                 'seats': {}, 'absent': absent or {}}
+        if confirm:
+            if council.get('confirmation'):
+                raise Refuse('three rounds and the confirmation used on this change: a council has one '
+                             'confirmation. Stop and follow the stuck rule.')
+            # Its own kind, not a fourth round: the council keeps its three (FLO-4993).
+            del entry['n']
+            entry['confirm'] = plan['confirm']
+        elif plan.get('confirm_only'):
+            entry['confirm_only'] = True
+            entry['confirm'] = plan.get('confirm') or []
+        if families:
+            entry['families'] = families
+        if row:
+            entry['row'] = row
+        if plan['size']:
+            entry['size'] = plan['size']['lines']
+        if plan.get('fixes'):
+            entry['fix_lines'], entry['exempt_lines'] = plan['fixes']['lines'], plan['fixes']['exempt']
+        if confirm:
+            council['confirmation'] = entry
+        else:
+            council['rounds'].append(entry)
+        return entry
+
+    def round_folder(self, plan, names):
+        """Where this round's briefs, diffs and replies live."""
+        index = len(self.state['councils']) + (0 if plan['council'] else 1)
+        part = 'confirmation' if plan['kind'] == 'confirm' else 'round-%d' % self.round_number(plan, names)
+        folder = self.folder / ('council-%d-%s' % (index, part))
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+
+# --- the record on the PR --------------------------------------------------
+
+# GitHub keeps at most this many characters in one comment.
+COMMENT_LIMIT = 65536
+# Escaped in the record line so finding text can neither end the code block,
+# open markup nor mention anyone. JSON reads the escapes back unchanged.
+UNSAFE = {char: '\\u%04x' % ord(char) for char in '<>&`@'}
+
+
+def record_line(branch, number, council):
+    """The script-readable record: one line of JSON, ASCII only."""
+    text = json.dumps({'council_record': 1, 'branch': branch, 'council': number,
+                       'record': council}, separators=(',', ':'))
+    return ''.join(UNSAFE.get(char, char) for char in text)
+
+
+def digest(line):
+    return hashlib.sha256(line.encode('utf-8')).hexdigest()
+
+
+def marker(branch, number):
+    return '<!-- council-record branch=%s council=%d -->' % (urllib.parse.quote(branch, safe=''), number)
+
+
+def safe(text):
+    """Text a person wrote, shown as text: no markup, code or mention."""
+    return (str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+            .replace('@', '&#64;').replace('`', '&#96;').replace('\n', ' '))
+
+
+def ending(council):
+    """How the council ended, in a few words."""
+    if council.get('passed'):
+        return 'Passed on `%s`. %s' % (council['passed']['head'][:9], safe(council['passed'].get('line', '')))
+    if council.get('stuck'):
+        return 'Stuck at `%s`; the owner restarted it: %s' % (
+            council['stuck']['head'][:9], safe(council['stuck'].get('reason', '')))
+    if council.get('rebased'):
+        return 'Closed by a rebase onto `%s`.' % council['rebased']['to_base'][:9]
+    return 'Open, %d of %d rounds used%s.' % (len(council['rounds']), ROUNDS,
+                                              ' and the confirmation' if council.get('confirmation') else '')
+
+
+def summary(branch, number, council, texts=True):
+    """What a person reads first: the rounds, each seat and its model, each finding."""
+    found = findings(council)
+    ledger = ((council.get('passed') or {}).get('ledger') or (council.get('rebased') or {}).get('ledger')
+              or (reviews(council)[-1].get('ledger') if council['rounds'] else '') or '')
+    try:
+        marked = outcomes(ledger)
+    except Refuse:
+        marked = {}
+    lines = ['### Council %d on `%s`' % (number, safe(branch)), '', ending(council),
+             '', 'Proof: ' + safe(proof_said(council.get('proof'))), '', 'Bundle: ' + safe(bundle_said(council)),
+             '', 'Size: ' + safe(size_said(council)),
+             '', 'Fix cap: ' + safe(fix_cap_said(council))]
+    check = council.get('family_check')
+    if check:
+        # FLO-4995: who built, who reviewed, and whether one family reviewed and the PR waits.
+        lines += ['', 'Families: builder %s; reviewers %s%s' % (
+            safe(', '.join(check['builder']) or 'unknown'), safe(', '.join(check['reviewers']) or 'none'),
+            '; one family, the PR waits for a reviewer from another family' if check['waits'] else
+            '; one family' if check['one_family'] else '')]
+    for refusal in council.get('size_refused', []):
+        lines += ['', 'Refused for size: %d lines on `%s` at %s' % (
+            refusal['lines'], refusal['head'][:9], safe(refusal['at']))]
+    for entry in reviews(council):
+        lines += ['', '**%s** (%s, `%s`), builder: %s%s%s%s' % (
+            'Confirmation' if entry.get('kind') == 'confirm' else 'Round %s' % entry.get('n'),
+            entry.get('kind'), entry['head'][:9],
+            safe(entry['builder']) if entry.get('builder') else 'not recorded',
+            ', %d lines' % entry['size'] if 'size' in entry else '',
+            ', fixes %d non-test lines, %d exempt' % (entry['fix_lines'], entry['exempt_lines'])
+            if 'fix_lines' in entry else '',
+            '; set aside: its head is not in the branch' if entry.get('set_aside') else '')]
+        for name, seat in entry['seats'].items():
+            model = {'cli-default': "the CLI's default model", 'override': '%s (override)' % seat.get('model')
+                     }.get(seat.get('model_by'), seat.get('model'))
+            about = ', '.join(str(part) for part in (seat.get('family'), model) if part)
+            said = seat.get('verdict') or 'no verdict (%s)' % safe(seat.get('error') or 'none')
+            # A seat that failed twice sat, and is also absent: one line says both.
+            away = (entry.get('absent') or {}).get(name)
+            lines.append('- %s (%s): %s, %ss; sat: %s%s' % (
+                safe(name), safe(about or 'unknown'), said, seat.get('seconds', '?'), why_text(seat.get('why')),
+                ', then %s' % why_text(away.get('why')) if away else ''))
+            for finding in seat.get('findings', []):
+                fid = finding['id']
+                outcome = ('set aside' if entry.get('set_aside') else
+                           'replaced by a later review' if fid not in found else
+                           'resolved' if found[fid]['resolved'] else marked.get(fid, 'open'))
+                text = ' ' + safe(finding.get('text', '')) if texts else ''
+                lines.append('  - %s [%s]%s **%s**' % (fid, finding.get('severity'), text, outcome))
+            for fid, state in seat.get('followups', {}).items():
+                lines.append('  - %s %s' % (fid, state))
+            if dropped_said(seat):
+                lines.append('  - ' + dropped_said(seat))
+        lines += seats_away(entry)
+        lines += ['- plans read: ' + '; '.join(reading_said(reading) for reading in entry['usage'].values())
+                  ] if entry.get('usage') else []
+        lines += judge_runs(entry.get('judge') or {})
+        for fid, answer in (entry.get('judge') or {}).get('answers', {}).items():
+            if answer.get('no_judge'):
+                lines.append('- second opinion on %s: no judge (%s)' % (fid, safe(answer.get('why') or 'not recorded')))
+            else:
+                lines.append('- second opinion on %s: %s%s' % (fid, answer.get('action') or 'no opinion',
+                                                               ' by ' + safe(answer['model']) if answer.get('model') else ''))
+    return '\n'.join(lines)
+
+
+def week_share(reading):
+    """A reading's share of the week left as a fraction, as judge records keep it, or None when not read."""
+    if not reading or reading.get('state') == 'unknown' or reading.get('week_left') is None:
+        return None
+    return round(reading['week_left'] / 100, 4)
+
+
+def judge_runs(record):
+    """Summary lines for who judged the round, and why a judge asked did not: its error and Gemini's week."""
+    lines = []
+    for run in record.get('runs', []):
+        # A run naming no judge was Gemini's, before the seat table.
+        name = run.get('judge') or 'gemini'
+        if 'week_read' in run:
+            week = '; week left %s' % ('%d%%' % round(run['week_left_before'] * 100) if run['week_read']
+                                       else 'not read')
+        elif run.get('week_left_before') is not None:
+            week = '; week left %d%%' % round(run['week_left_before'] * 100)
+        else:
+            week = ''
+        lines.append('- judge %s: %s%s' % (safe(name), 'did not judge, ' + away_said(run)
+                                           if run.get('error') else 'judged', week))
+    return lines
+
+
+def seats_away(entry):
+    """Summary lines for the seats that did not sit, and for a round one family reviewed."""
+    if 'absent' not in entry:
+        return ['- seats that did not sit: not recorded']
+    lines = ['- %s (%s): did not sit: %s' % (safe(name), safe(item.get('family') or 'unknown'),
+                                             away_said(item))
+             for name, item in entry['absent'].items() if name not in entry['seats']]
+    families = {seat.get('family') for seat in entry['seats'].values()
+                if seat.get('verdict')} - {None, 'self-seated'}
+    if len(families) == 1:
+        # The other families: seats that did not sit, or sat and gave no verdict.
+        missing = {name: (seat.get('family'), 'no verdict') for name, seat in entry['seats'].items()
+                   if not seat.get('verdict')}
+        missing.update((name, (item.get('family'), away_said(item)))
+                       for name, item in entry['absent'].items())
+        other = ['%s (%s: %s)' % (safe(family), safe(name), why) for name, (family, why) in missing.items()
+                 if family not in families | {None, 'self-seated'}]
+        lines.append('- one model family reviewed this round (%s); missing: %s' % (
+            safe(families.pop()), '; '.join(other) or 'no seat of another family is known here'))
+    return lines
+
+
+def comment_body(branch, number, council, line):
+    """The comment: a marker, the summary, then the record line. None when too long."""
+    for texts in (True, False):
+        body = '\n'.join([marker(branch, number), summary(branch, number, council, texts), '',
+                          '<details><summary>Record (script-readable)</summary>', '', '```json',
+                          line, '```', '', '</details>', ''])
+        if len(body) <= COMMENT_LIMIT:
+            return body
+    return None
+
+
+def gh_json(gh, args, body=None):
+    """A gh api call's JSON answer, or None when it failed."""
+    done = run(gh + ['api', *args] + (['--input', '-'] if body is not None else []), check=False,
+               stdin=json.dumps(body) if body is not None else None)
+    try:
+        return json.loads(done.stdout) if done.returncode == 0 else None
+    except ValueError:
+        return None
+
+
+def open_pr(gh, slug, branch):
+    """The branch's open PR, or None."""
+    found = gh_json(gh, ['repos/%s/pulls?state=open&head=%s:%s' % (slug, slug.split('/')[0], branch)])
+    pr = found[0] if isinstance(found, list) and found else None
+    return pr if isinstance(pr, dict) and isinstance(pr.get('number'), int) else None
+
+
+MARKER = re.compile(r'^<!-- council-record branch=(\S+) council=(\d+) -->$')
+WRITE = ('admin', 'maintain', 'write')
+PERMISSIONS = WRITE + ('triage', 'read', 'none')
+
+
+def writer(gh, slug, user, known):
+    """True for an App (a Bot author: only an installed App comments) or an account that can
+    write to the repo; None when GitHub does not say which. An author association is not
+    enough: a member or collaborator may only read."""
+    if not isinstance(user, dict) or not isinstance(user.get('login'), str):
+        return False
+    if user.get('type') == 'Bot':
+        return True
+    login = user['login']
+    if login not in known:
+        done = run(gh + ['api', 'repos/%s/collaborators/%s/permission' % (slug, urllib.parse.quote(login))],
+                   check=False)
+        try:
+            permission = json.loads(done.stdout).get('permission') if done.returncode == 0 else None
+        except (ValueError, AttributeError):
+            permission = None
+        known[login] = permission in WRITE if permission in PERMISSIONS else None
+    return known[login]
+
+
+def record_comments(gh, slug, number):
+    """marker -> comment, for the council records on the PR by a writer; None when unreadable."""
+    found, page, known = {}, 1, {}
+    while True:
+        batch = gh_json(gh, ['repos/%s/issues/%d/comments?per_page=100&page=%d' % (slug, number, page)])
+        if not isinstance(batch, list):
+            return None
+        for comment in batch:
+            first = (comment.get('body') or '').split('\n', 1)[0].strip()
+            if not first.startswith('<!-- council-record ') or first in found:
+                continue
+            trusted = writer(gh, slug, comment.get('user'), known)
+            if trusted is None:
+                return None
+            if trusted:
+                found[first] = comment
+        if len(batch) < 100:
+            return found
+        page += 1
+
+
+def publish(work, gh):
+    """Put every council not yet on the PR there. Returns why one is not, or None.
+
+    The caller saves the state: `published` holds, per council, the PR, the
+    comment and the digest of the record it shows.
+    """
+    published = work.state.setdefault('published', {})
+    pending = []
+    for number, council in enumerate(work.state['councils'], 1):
+        line = record_line(work.branch, number, council)
+        if (published.get(str(number)) or {}).get('digest') != digest(line):
+            pending.append((number, council, line))
+    if not pending:
+        return None
+    if not gh:
+        return 'gh is not installed'
+    if work.branch == 'HEAD':
+        return 'detached HEAD has no PR'
+    try:
+        slug = repo_slug()
+    except Refuse as refusal:
+        return str(refusal)
+    pr = open_pr(gh, slug, work.branch)
+    if not pr:
+        return 'no open PR for %s' % work.branch
+    existing, why = None, None
+    for number, council, line in pending:
+        body = comment_body(work.branch, number, council, line)
+        if body is None:
+            why = 'council %d is over the %d characters GitHub keeps in one comment' % (number, COMMENT_LIMIT)
+            continue
+        known = published.get(str(number)) or {}
+        target = known.get('comment') if known.get('pr') == pr['number'] else None
+        if target is None:
+            if existing is None:
+                existing = record_comments(gh, slug, pr['number'])
+            if existing is None:
+                why = 'cannot read the comments of PR #%d' % pr['number']
+                continue
+            target = (existing.get(marker(work.branch, number)) or {}).get('id')
+        if target is not None:
+            answer = gh_json(gh, ['--method', 'PATCH', 'repos/%s/issues/comments/%s' % (slug, target)],
+                             {'body': body})
+        else:
+            answer = gh_json(gh, ['--method', 'POST', 'repos/%s/issues/%d/comments' % (slug, pr['number'])],
+                             {'body': body})
+        if not isinstance(answer, dict) or 'id' not in answer:
+            # Forget the comment: the next try looks for it again on the PR. The
+            # digest stays: it is what the PR showed, which `Work.load` compares.
+            if known.get('digest'):
+                published[str(number)] = {'digest': known['digest']}
+            else:
+                published.pop(str(number), None)
+            why = 'cannot write a comment on PR #%d' % pr['number']
+            continue
+        published[str(number)] = {'pr': pr['number'], 'comment': answer['id'],
+                                  'url': answer.get('html_url', ''), 'digest': digest(line)}
+    return why
+
+
+def pr_records(gh, branch):
+    """(PR number, [(council, record line, comment)]) from the branch's open PR, or None without one.
+
+    Refuses when gh cannot answer or a trusted record cannot be read: going on
+    with the local copy then could fork the record.
+    """
+    slug = repo_slug()
+    found = gh_json(gh, ['repos/%s/pulls?state=open&head=%s:%s' % (slug, slug.split('/')[0], branch)])
+    if not isinstance(found, list):
+        raise Refuse('cannot look up the open PR of %s, so its council record cannot be read. '
+                     'Nothing changed: run the command again once gh answers' % branch)
+    if not found:
+        return None
+    number = found[0].get('number') if isinstance(found[0], dict) else None
+    if not isinstance(number, int):
+        raise Refuse('cannot read the open PR of %s' % branch)
+    comments = record_comments(gh, slug, number)
+    if comments is None:
+        raise Refuse('cannot read the comments of PR #%d, so its council record cannot be read. '
+                     'Nothing changed: run the command again once gh answers' % number)
+    councils = {}
+    for first, comment in comments.items():
+        match = MARKER.match(first)
+        if match and match.group(1) != urllib.parse.quote(branch, safe=''):
+            continue
+        try:
+            n = int(match.group(2))
+            line = next(row.rstrip('\r') for row in comment['body'].split('\n')
+                        if row.startswith('{"council_record":1,'))
+            data = json.loads(line)
+            council = data['record']
+            closed = [council.get(key) for key in ('passed', 'stuck', 'rebased') if council.get(key)]
+            if (data['branch'], data['council']) != (branch, n) or not isinstance(council['base'], str) \
+                    or not all(isinstance(entry['head'], str) and isinstance(entry['seats'], dict)
+                               and entry['kind'] in ('full', 'fix') and isinstance(entry['n'], int)
+                               for entry in council['rounds']) \
+                    or not all(isinstance(end['head'], str) for end in closed) \
+                    or (council.get('confirmation') and not (
+                        isinstance(council['confirmation']['head'], str)
+                        and isinstance(council['confirmation']['seats'], dict))) \
+                    or (council.get('passed') and not isinstance(council['passed']['line'], str)):
+                raise ValueError
+        except (AttributeError, StopIteration, ValueError, KeyError, TypeError):
+            raise Refuse('the council record in %s cannot be read: fix or remove that comment. '
+                         'Nothing changed' % (comment.get('html_url') or 'a comment on PR #%d' % number))
+        councils[n] = (council, line, comment)
+    if sorted(councils) != list(range(1, len(councils) + 1)):
+        raise Refuse('PR #%d holds councils %s of %s, not a whole record. Nothing changed'
+                     % (number, ', '.join(map(str, sorted(councils))), branch))
+    return number, [councils[n] for n in sorted(councils)]
+
+
+def published_record(work, number):
+    """The PR's record of council `number`, when it shows the council as it is now."""
+    known = (work.state.get('published') or {}).get(str(number)) or {}
+    line = record_line(work.branch, number, work.state['councils'][number - 1])
+    return known if known.get('digest') == digest(line) and known.get('url') else None
+
+
+def publish_and_say(work):
+    """After a command: publish what is not on the PR yet, and say when it cannot be."""
+    if not work.state['councils']:
+        return
+    why = publish(work, command('gh'))
+    work.save()
+    if why:
+        print('council: record not published: %s. The next council command publishes it.' % why,
+              file=sys.stderr)
+
+
+# --- commands --------------------------------------------------------------
+
+def cmd_seats(args):
+    machine = Machine()
+    given = (args.builder or '').strip()
+    if not given:
+        seats = machine.seats()
+        for seat in seats:
+            print('%-7s %-10s %s' % (seat['name'], seat['family'], describe(seat)))
+        if not seats:
+            print('no seats on this machine')
+        return 0
+    families, seats_table = place_builder(given), table()
+    row = seats_table['rows'][families['lead']]
+    judges = seats_table['fusion']['judges'] if 'sidekick' in families else row['judges']
+    print('builder %s: %s' % (given, 'Fusion pair, lead %(lead)s, sidekick %(sidekick)s' % families
+                              if 'sidekick' in families else families['lead']))
+    print('row %s: reviewers %s; judges %s' % (families['lead'], ' and '.join(
+        ', else '.join(slot) for slot in row['reviewers']), ', else '.join(judges) or 'none'))
+    print('rules: ' + ', '.join(seats_table['rules']))
+    seats, absent = choose(row, machine)
+    # AC6: each reviewer's plan as read for this choice, beside it.
+    for seat in seats:
+        said = reading_said(machine.plan_of(reviewer_of(seat['name'])))
+        print('sits    %-7s %-10s %s%s' % (seat['name'], seat['family'], describe(seat), '; ' + said if said else ''))
+    for name, item in absent.items():
+        said = reading_said(machine.plan_of(reviewer_of(name)))
+        print('not     %-7s %-10s %s%s' % (name, item['family'], away_said(item), '; ' + said if said else ''))
+    if not seats:
+        print('no reviewer of this row can sit on this machine')
+    return 0
+
+
+# The CLI and the plan a builder of each family works through. SWE has no plan:
+# it builds only as a model its login marks Free (M6).
+BUILDER_CLI = {'anthropic': ('claude', 'claude'), 'google': ('agy', 'gemini'), 'openai': ('codex', 'codex'),
+               'cognition': ('devin', None)}
+PASSED = {'other-size': 'it builds only a %s issue', 'no-quota': 'its plan has nothing left to answer now',
+          'line-week': 'its own week is used up'}
+
+
+def never_builds(text):
+    """The line the builder model names that the table marks as never building, or None."""
+    never = table()['builders']['never_builds_or_reviews']
+    return next((word for word in re.findall(r'[a-z]+', text.lower()) if word in never), None)
+
+
+def refuse_never(text):
+    line = never_builds(text)
+    if line:
+        raise Refuse('the builder model %r is %s, a line the seat table marks as never building or reviewing: '
+                     'a change it built gets no council. Nothing ran' % (text, line))
+
+
+def builder_reading(plan):
+    """A plan's reading and the source's own data for it, None when it was not read."""
+    cmd = command(usage().tool_of(plan))
+    if not cmd:
+        return read_plan(plan), None
+    try:
+        data = usage().fetch(plan, cmd)
+    except usage().Unknown as error:
+        return {'plan': plan, 'state': 'unknown', 'reason': str(error)}, None
+    return usage().read(plan, time.time(), data=data), data
+
+
+def line_week_spent(data, line):
+    """When a Claude week window scoped to this model line is used up: its reset, or '' when unknown; else None.
+
+    A window counts only when its id or title names the line. Only the line's
+    name is matched, so nothing else the source prints is kept.
+    """
+    now = time.time()
+    for source in data if isinstance(data, list) else [data]:
+        found = (source.get('usage') or {}) if isinstance(source, dict) else {}
+        extras = found.get('extraRateWindows') if isinstance(found.get('extraRateWindows'), list) else []
+        # Claude's tertiary window names no line: codexbar puts Opus's or Sonnet's week there.
+        for extra in extras:
+            if not isinstance(extra, dict):
+                continue
+            words = re.findall(r'[a-z]+', ('%s %s' % (extra.get('id') or '', extra.get('title') or '')).lower())
+            window = usage().used(extra.get('window'))
+            if line in words and window and window['left'] <= 0 and (window['resets'] or now + 1) > now:
+                return usage().iso(window['resets']) if window['resets'] else ''
+    return None
+
+
+def cmd_builder(args):
+    """Who builds next: the first line of the table's order that can build here, and why each before it cannot."""
+    seats_table = table()
+    builders = seats_table['builders']
+    size = 'small' if args.lines is not None and args.lines <= builders['small_lines'] else 'larger'
+    machine, readings, passed, chosen = Machine(), {}, [], None
+    for slot in builders['order']:
+        line = builders['openai_line'] if slot == 'openai_line' else slot
+        family = seats_table['names'][line]
+        cli, plan = BUILDER_CLI[family]
+        item = {'line': line, 'family': family, 'cli': cli}
+        reading, data = None, None
+        if builders['only'].get(slot, size) != size:
+            item.update(why='other-size', said=PASSED['other-size'] % builders['only'][slot])
+        elif not command(cli):
+            why = gone_why(cli)
+            item.update(why=why, said=why_text(why))
+        elif plan:
+            if plan not in readings:
+                readings[plan] = builder_reading(plan)
+            reading, data = readings[plan]
+            item['usage'] = kept_reading(reading)
+            spent = line_week_spent(data, line) if data is not None and family == 'anthropic' \
+                and reading.get('state') != 'unknown' else None
+            if not usage().can_answer(reading):
+                item.update(why='no-quota', said=PASSED['no-quota'], resets=usage().resets(reading))
+            elif spent is not None:
+                item.update(why='line-week', said=PASSED['line-week'], resets=spent or None)
+        else:
+            seat, why = machine.seat('swe')
+            if not seat:
+                item.update(why=why, said=why_text(why))
+            else:
+                # The model the login marks Free, so a launcher starts that one (M6).
+                item['model'] = seat['model']
+        if 'why' in item:
+            passed.append(item)
+            continue
+        item['usage_read'] = plan is None or reading.get('state') != 'unknown'
+        chosen = item
+        break
+    if args.json:
+        print(json.dumps({'builder': chosen, 'lines': args.lines, 'size': size, 'passed': passed}, indent=1))
+    else:
+        if chosen:
+            said = reading_said(chosen.get('usage'))
+            print('builds next: %s%s (%s, through the %s CLI)%s%s' % (
+                chosen['line'], ' as ' + chosen['model'] if chosen.get('model') else '', chosen['family'],
+                chosen['cli'], '; ' + said if said else '',
+                '' if chosen['usage_read'] else '; usage was not read, so it is offered because its CLI is installed'))
+        else:
+            print('no builder left: no line of the order can build here')
+        print('issue: %s (%s)' % (size, 'no --lines given' if args.lines is None else '%d lines' % args.lines))
+        for item in passed:
+            print('passed over %-6s %s%s' % (item['line'], item['said'], ' until %s' % item['resets']
+                                            if item.get('resets') else ''))
+    return 0 if chosen else 3
+
+
+def cmd_brief(args):
+    work = Work()
+    print(work.brief(work.target(args, brief=True), args.seat), end='')
+
+
+def rerun_names(given, latest, head, kind):
+    """The seats --seats names, when each ran in the latest round on this head and gave no verdict."""
+    latest = latest or {}
+    failed = {name for name, seat in latest.get('seats', {}).items() if seat['verdict'] is None} \
+        if latest.get('head') == head and latest.get('kind') == kind else set()
+    wanted = {name.strip() for name in given.split(',') if name.strip()}
+    if not wanted or wanted - failed:
+        raise Refuse('--seats only reruns a seat that gave no verdict in the latest round on this head (%s); '
+                     'it cannot name %s. A new review (`council round --base <branch>`) seats the builder\'s '
+                     'row and a fix round the seats it answers. Nothing ran'
+                     % (', '.join(sorted(failed)) or 'none', ', '.join(sorted(wanted - failed)) or 'no seat'))
+    return wanted
+
+
+def cmd_round(args):
+    work = Work(load=True)
+    plan = work.target(args)
+    machine = Machine()
+    rounds = plan['council']['rounds'] if plan['council'] else []
+    # The review a rerun joins: the confirmation for one, else the latest round.
+    last = work.latest(plan)
+    wanted = rerun_names(args.seats, last, work.head, plan['kind']) if args.seats is not None else None
+    absent, families, row, text = None, None, None, None
+    if wanted is not None or plan.get('open') is not None or not (args.base or args.since):
+        # A fix round goes to the seats that raised what it answers, a rerun to the
+        # seats that failed: each through whichever CLI provides its reviewer here.
+        rerun = wanted is not None or plan.get('open') is None
+        if rerun:
+            # AC6: a rerun keeps the round's recorded builder.
+            refuse_never((last or {}).get('builder') or '')
+        if wanted is not None:
+            names = sorted(wanted)
+        else:
+            names = [name for name, seat in last['seats'].items() if seat['verdict'] is None] \
+                if rerun else plan['open']
+        seats, missing = [], []
+        for name in names:
+            seat = machine.seat(reviewer_of(name))[0] if reviewer_of(name) else None
+            if seat:
+                seats.append(dict(seat, name=name, why='rerun' if rerun else plan.get('seated')))
+            else:
+                missing.append(name)
+        if missing:
+            raise Refuse('this machine has no CLI for %s, which %s. Continue on a machine that has one: set '
+                         'the issue\'s Current handoff for it, and stop. Nothing ran'
+                         % (unreachable(missing), 'this round reruns' if rerun else 'this fix round needs'))
+        if rerun and not seats:
+            raise Refuse('nothing to rerun: no seat named failed in the latest round. '
+                         'Give --base or --since for a new round')
+        if rerun and all((last['seats'].get(name) or {}).get('why') == 'other-family' for name in names):
+            # A reviewer that joined a waiting council reruns its whole-change review (R5).
+            plan.update(kind='full', other_family=True)
+        if not rerun:
+            absent = away(machine, [seat['name'] for seat in seats], lambda name: 'nothing-to-answer',
+                          plan['open'])
+    else:
+        # A new review: the reviewers of the builder's row that can sit here. A rerun
+        # of this head's round keeps that round's builder.
+        # The council's latest review, its confirmation when it has one. On its head,
+        # its recorded builder stands in when none is given: a join needs no --builder.
+        latest = reviews(plan['council'])[-1] if rounds else {}
+        known = latest.get('builder') if latest.get('head') == work.head else None
+        again = known and latest.get('kind') == plan['kind'] \
+            and any(seat['verdict'] is None for seat in latest['seats'].values())
+        try:
+            text = known if again else builder_model(args, work)
+        except Refuse:
+            if not known:
+                raise
+            text = known
+        joined = False
+        if known and latest.get('families') and not latest.get('set_aside') and plan['kind'] == 'full':
+            # A join seats by the row of the review it joins, whatever builder this machine gives.
+            families = latest['families']
+            seats, absent = choose(table()['rows'][families['lead']], machine, barred=kept_out(plan['council']),
+                                   seated={reviewer_of(name) for name in latest['seats']})
+            seats = join_seats(plan, latest, seats, machine, work)
+            last = work.latest(plan)
+            joined = work.joins(plan, [seat['name'] for seat in seats])
+        if joined:
+            refuse_never(known)
+        if not joined:
+            # AC6: a join keeps the round's recorded builder; a new round is judged by its own.
+            refuse_never(text)
+            families = place_builder(text)
+            seats, absent = choose(table()['rows'][families['lead']], machine, barred=kept_out(plan['council']))
+        row = families['lead']
+    names = [seat['name'] for seat in seats]
+    replaced = set()
+    if work.joins(plan, names):
+        # A seat that failed twice gives way to the next reviewer of its row's slot.
+        added, gone = fallback(last, machine, kept_out(plan['council']))
+        replaced = {name for name in last['seats'] if reviewer_of(name) in gone}
+        seats = [seat for seat in seats if seat['name'] not in replaced] + [
+            seat for seat in added if seat['name'] not in names]
+        if wanted is None:
+            seats = [seat for seat in seats if (last['seats'].get(seat['name']) or {}).get('verdict') is None]
+        names = [seat['name'] for seat in seats]
+    if not seats:
+        if replaced:
+            raise Refuse('nothing to rerun: %s failed twice and the next reviewer of its row has sat'
+                         % ', '.join(sorted(replaced)))
+        why = '; '.join('%s: %s' % (name, away_said(item)) for name, item in sorted((absent or {}).items())
+                        if item['why'] not in ('not-in-row', 'earlier-sat'))
+        raise Refuse('no reviewer of the builder\'s row can run on this machine (%s), so the council cannot be '
+                     'held here: set the issue\'s Current handoff for a builder on a machine that has the '
+                     'row\'s reviewers, and stop' % (why or 'none'), 3)
+    joining = work.joins(plan, names)
+    # Before any seat runs: a new round needs its builder's model, placed by the table.
+    if not joining:
+        text = text or builder_model(args, work)
+        refuse_never(text)
+        families = families or place_builder(text)
+    # A seat that failed in the round it joins is rerun; one that answered there sits again.
+    failed = {name for name, seat in last['seats'].items() if seat['verdict'] is None} if joining else set()
+    for seat in seats:
+        if seat['name'] in failed:
+            # A reviewer that sat after another failed twice keeps saying so.
+            earlier = last['seats'][seat['name']].get('why')
+            seat['why'] = earlier if earlier in ('after-failed', 'other-family', 'line-gave-way') else 'rerun'
+    entry = work.place(plan, names, None if joining else text, None if joining else absent,
+                       None if joining else families, None if joining else row)
+    keep_readings(entry, machine)
+    plan['council']['intent'] = plan['intent']
+    if git('status', '--porcelain'):
+        # A clean start is what lets the check below see any change a seat makes.
+        raise Refuse('uncommitted or untracked files: commit the work before a round')
+    ran = []
+    criteria = criterion_ids(plan['intent'])
+    if plan['kind'] == 'confirm':
+        # A confirmation raises nothing: every new finding line is dropped (FLO-4993).
+        check = lambda text: 'confirmation'
+    else:
+        check = lambda text: citation(text, criteria, work.head, work.root)
+    confirm_fix = touched_lines(entry['since'], work.head) if entry.get('confirm_only') and entry.get('since') else None
+    while seats:
+        # The gate holds a round whose seats an override hid or replaced (FLO-4999).
+        marks = overrides(seats)
+        if marks:
+            entry.setdefault('overrides', {}).update(marks)
+        folder = work.round_folder(plan, names)
+        briefs = {seat['name']: work.brief(plan, seat['name']) for seat in seats}
+        before = (work.head, '')
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(seats)) as pool:
+            futures = {seat['name']: pool.submit(
+                seat_reply, seat, briefs[seat['name']], folder,
+                TIMEOUT[seat['kind']] if args.timeout is None else args.timeout) for seat in seats}
+            results = {name: future.result() for name, future in futures.items()}
+        after = (git('rev-parse', 'HEAD'), git('status', '--porcelain'))
+        if after != before:
+            # Seats are launched read-only; this catches one whose own settings
+            # let it write anyway. The round is void and nothing is recorded.
+            raise Refuse('a seat changed the checkout during the round: %s. Restore it and rerun.'
+                         % (after[1] or 'HEAD moved to ' + after[0][:9]))
+        for seat in seats:
+            reply, error, seconds = results[seat['name']]
+            tries = (entry['seats'].get(seat['name']) or {}).get('tries', 0) + 1
+            # AC6: the reading this seat sat on; a rerun, which reads none, keeps the earlier one.
+            reading = machine.plan_of(reviewer_of(seat['name']))
+            sat_on = kept_reading(reading) if reading else (entry['seats'].get(seat['name']) or {}).get('usage')
+            entry['seats'][seat['name']] = dict(
+                read_reply(seat['name'], reply, error, check, confirm_fix=confirm_fix, root=work.root),
+                family=seat['family'], model=seat['model'], model_by=seat.get('model_by'),
+                seconds=seconds, tries=tries, why=seat['why'], **({'usage': sat_on} if sat_on else {}))
+            if plan['kind'] == 'confirm':
+                # A confirmation answers only the ids it asked about.
+                answered = entry['seats'][seat['name']]['followups']
+                for fid in [fid for fid in answered if fid not in entry['confirm']]:
+                    del answered[fid]
+            if entry['seats'][seat['name']]['verdict'] is None and tries >= 2 and 'absent' in entry:
+                entry['absent'][seat['name']] = {'family': seat['family'], 'why': 'failed-twice'}
+        work.save()
+        ran += [seat['name'] for seat in seats if seat['name'] not in ran]
+        # In the same command and on the same head: the next reviewer of a slot whose seat failed twice.
+        seats, gone = fallback(entry, machine, kept_out(plan['council']))
+        replaced |= {name for name in entry['seats'] if reviewer_of(name) in gone}
+        names = [seat['name'] for seat in seats]
+    council = plan['council']
+    keep_readings(entry, machine)
+    council['family_check'] = family_check(council, waits(council, work, command('gh')))
+    work.save()
+    auto_judge = bool(unjudged(entry))
+    report(work, entry, folder, ran, replaced, auto_judge=auto_judge, council=council)
+    if auto_judge:
+        run_judge(work, council, entry, timeout=args.timeout)
+        if not any(entry['seats'][name]['verdict'] is None for name in ran if name not in replaced):
+            post_judge_next(council, work, entry)
+    return 4 if any(entry['seats'][name]['verdict'] is None for name in ran if name not in replaced) else 0
+
+
+def keep_readings(entry, machine):
+    """AC6: the round keeps the plan readings its seats were chosen on; a fix round reads none (AC5)."""
+    if machine.readings:
+        for plan, reading in machine.readings.items():
+            # The reading a seat was first chosen on stays (AC6).
+            entry.setdefault('usage', {}).setdefault(plan, kept_reading(reading))
+
+
+def join_seats(plan, latest, seats, machine, work):
+    """The seats of a --base round run again on the latest round's head (R5).
+
+    A council that waits takes the first reviewer of the row from outside the
+    builder's families into the latest round, whatever its kind. Otherwise a
+    reviewer joins only for a slot of the row with no verdict in that round.
+    """
+    council = plan['council']
+    if waits(council, work, command('gh')):
+        seat = joiner(council, machine)
+        if not seat:
+            raise Refuse('one family reviewed this Risk: high change and no reviewer from outside the '
+                          'builder\'s families (%s) can sit here: %s. Set the issue\'s Current handoff for a '
+                          'machine that has one, and stop' % (', '.join(sorted(builder_families(council))),
+                                                              missing_said(council)), 3)
+        plan['other_family'] = True
+        return [seat]
+    if latest['kind'] != plan['kind'] or not latest.get('row'):
+        return seats
+    slots = table()['rows'][latest['row']]['reviewers']
+    answered = {reviewer_of(name) for name, seat in latest['seats'].items() if seat.get('verdict')}
+    kept = [seat for seat in seats if seat['name'] in latest['seats']
+            or not answered & set(next((slot for slot in slots if reviewer_of(seat['name']) in slot), ()))]
+    if len(kept) < len(seats) and all((latest['seats'].get(seat['name']) or {}).get('verdict') for seat in kept):
+        raise Refuse('every slot of the builder\'s row has a verdict in round %d on this head, so %s does not '
+                     'join it: another reviewer joins only a one-family council that waits. Nothing ran'
+                     % (latest['n'], ', '.join(seat['name'] for seat in seats if seat not in kept)))
+    return kept
+
+
+def missing_said(council):
+    """Which family the council lacks, by the row's reviewers from outside the builder's families."""
+    reviewers = table()['reviewers']
+    found = ['%s (%s)' % (reviewers[reviewer]['family'], reviewer) for reviewer in outsiders(council)]
+    return ('missing: ' + ', '.join(found)) if found else \
+        "the builder's row names no reviewer from outside the builder's families"
+
+
+def report(work, entry, folder, names, replaced=(), auto_judge=False, council=None):
+    label = ('confirmation' if entry['kind'] == 'confirm'
+             else 'round %d (confirm-only)' % entry['n'] if entry.get('confirm_only')
+             else 'round %d (%s)' % (entry['n'], entry['kind']))
+    print('council %s on %s' % (label, work.head[:9]))
+    prior_skips = skipped_answers(council) if council else {}
+    silent, raised = [], False
+    for name in names:
+        seat = entry['seats'][name]
+        if seat['verdict'] is None:
+            if name in replaced:
+                print('%-7s no verdict twice: %s; the next reviewer of its row sat  %s'
+                      % (name, seat['error'], folder / (name + '.log')))
+                continue
+            silent.append(name)
+            print('%-7s no verdict: %s  %s' % (name, seat['error'], folder / (name + '.log')))
+            continue
+        print('%-7s %-8s %d finding%s  %ss  %s' % (
+            name, seat['verdict'], len(seat['findings']), '' if len(seat['findings']) == 1 else 's',
+            seat.get('seconds', 0), folder / (name + '.reply.md')))
+        for finding in seat['findings']:
+            raised = True
+            print('  %s [%s] %s' % (finding['id'], finding['severity'], finding['text']))
+        if dropped_said(seat):
+            print('  ' + dropped_said(seat))
+        for fid, state in seat['followups'].items():
+            raised = raised or state != 'resolved'
+            print('  %s %s' % (fid, state))
+            if state != 'resolved' and fid in prior_skips:
+                ans = prior_skips[fid]
+                print('    note: already judged skip (%s): %s — decline instead of chasing; run `council pass`'
+                      % (ans.get('model') or ans.get('judge') or 'judge', skip_reason(ans)))
+    if silent:
+        print('next: rerun once with --seats %s; a seat that fails twice is absent' % ','.join(silent))
+    elif raised and entry['kind'] == 'confirm' and not unjudged(entry):
+        print('next: the confirmation left a finding open: stop and follow the stuck rule')
+    elif raised:
+        if not auto_judge:
+            if unjudged(entry):
+                print('next: `council judge`, before you change anything')
+                print('next: give every id an outcome in a ledger, then '
+                      '`council round --since %s --ledger <file>`, or `council pass --ledger <file>` '
+                      'when nothing is fixed or disputed' % work.head[:9])
+            elif council is not None:
+                post_judge_next(council, work, entry)
+            else:
+                print('next: give every id an outcome in a ledger, then '
+                      '`council round --since %s --ledger <file>`, or `council pass --ledger <file>` '
+                      'when nothing is fixed or disputed' % work.head[:9])
+    else:
+        print('next: push, then `council pass`')
+
+
+def run_judge(work, council, entry, timeout=None):
+    """Run the zero-tool diff-only judge on unjudged blocking findings of entry."""
+    found = unjudged(entry)
+    if not found:
+        return False
+    record = entry.setdefault('judge', {'answers': {}, 'runs': []})
+    machine, left_open, whys = Machine(), list(found), []
+    names = list(judges_of(council))
+    if os.name != 'posix' and 'claude' in names:
+        # Windows PC uses Claude primary with Gemini fallback; Mac keeps table order (Gemini -> Claude).
+        names = ['claude'] + [n for n in names if n != 'claude']
+    if entry['head'] != work.head:
+        whys.append('HEAD moved since the round')
+        names = []
+    elif not names:
+        whys.append('the seat table names no judge for this builder')
+    # Outside the council folder, whose replies carry the grades and names.
+    base = work.folder.parent.parent / 'council-judge' / work.folder.name / (
+        'council-%d-%s' % (len(work.state['councils']), 'round-%d' % entry['n'] if 'n' in entry else 'confirmation'))
+    raw_diff, covered_ids = judge_diff(council['base'], left_open, work.root)
+    uncovered = [f for f in left_open if f['id'] not in covered_ids]
+    left_open = [f for f in left_open if f['id'] in covered_ids]
+    for finding in uncovered:
+        why = 'cited hunk exceeds diff cap (%d chars)' % JUDGE_DIFF_CAP
+        record['answers'][finding['id']] = {'action': None, 'judge': None, 'no_judge': True, 'why': why}
+        print('  %s no judge: %s' % (finding['id'], why))
+    for name in names:
+        if not left_open:
+            break
+        judge, why = None, None
+        if name == 'gemini' and 'gemini' in sat_in(council):
+            why = 'sat-in-council'
+        elif name not in ('gemini', 'claude'):
+            why = 'not a judge this script can run'
+        else:
+            # AC3: a judge whose plan reads empty is not asked, as a reviewer does not sit.
+            judge, why = machine.seat(name, read_usage=True)
+        reading = machine.plan_of(name)
+        left = week_share(reading)
+        if judge and name == 'gemini' and left is not None and left <= JUDGE_RESERVE:
+            judge, why = None, 'reserve'
+        run_record = {'judge': name, 'model': (judge or {}).get('model'), 'model_by': (judge or {}).get('model_by'),
+                      'seconds': 0, 'at': now()}
+        if reading:
+            # AC6: what the judge was tested against, as a round keeps its seats' readings.
+            run_record['usage'] = kept_reading(reading)
+        run_record.update(plan_said(machine, name, why))
+        if name == 'gemini':
+            run_record.update(week_left_before=left, week_left_after=left)
+            if reading:
+                # AC4: a share that was not read never counts as at the reserve.
+                run_record.update(week_read=left is not None, reserve=JUDGE_RESERVE)
+        if not judge:
+            run_record['error'] = why
+            record['runs'].append(run_record)
+            whys.append('%s: %s' % (name, away_said({'why': why, **plan_said(machine, name, why)})))
+            continue
+        folder = base / name
+        folder.mkdir(parents=True, exist_ok=True)
+        prompt = (HERE / 'council-judge.md').read_text(encoding='utf-8')
+        for old, new in (('{repo}', work.root), ('{diff}', raw_diff),
+                         ('{intent}', council['intent'] + proof_lines(council.get('proof'))),
+                         ('{findings}', '\n'.join('f%d %s' % (n, finding['text'])
+                                                  for n, finding in enumerate(left_open, 1)))):
+            prompt = prompt.replace(old, new)
+        seat = dict(judge, zero_tool=True)
+        reply, error, seconds = seat_reply(seat, prompt, folder,
+                                           TIMEOUT[judge['kind']] if timeout is None else timeout)
+        if (git('rev-parse', 'HEAD'), git('status', '--porcelain')) != (work.head, ''):
+            raise Refuse('the judge changed the checkout. Restore it and rerun.')
+        answers = {} if error else read_judge(reply)
+        error = error or (None if answers else 'no readable answer')
+        run_record.update(seconds=seconds, error=error)
+        if name == 'gemini':
+            # A fresh read: the one the choice was made on is from before the judge ran.
+            run_record['week_left_after'] = week_share(read_plan('gemini'))
+        record['runs'].append(run_record)
+        print('second opinion on %s: %s  %ds%s' % ('round %d' % entry['n'] if 'n' in entry else 'the confirmation',
+                                                   judge['model'] or "the CLI's default model", seconds,
+                                                   '  ' + error if error else ''))
+        rest = []
+        for n, finding in enumerate(left_open, 1):
+            answer = answers.get(n)
+            if answer:
+                record['answers'][finding['id']] = dict(answer, judge=name, model=judge['model'])
+                print('  %s %s: %s' % (finding['id'], answer['action'], answer['plain']))
+            else:
+                rest.append(finding)
+        if rest:
+            whys.append('%s: %s' % (name, error or 'no readable answer on some findings'))
+        left_open = rest
+    if left_open:
+        # J4: nobody could answer; the builder decides each by the written rules.
+        why = '; '.join(whys)
+        for finding in left_open:
+            record['answers'][finding['id']] = {'action': None, 'judge': None, 'no_judge': True, 'why': why}
+            print('  %s no judge: %s' % (finding['id'], why))
+        print('no judge answered %s: decide each by the rules in references/council.md, step 3'
+              % ', '.join(finding['id'] for finding in left_open))
+    work.save()
+    return True
+
+
+def cmd_judge(args):
+    work = Work(load=True)
+    council = work.council()
+    if not council or not council['rounds']:
+        raise Refuse('no round to judge: run `council round --base <branch>` first')
+    # The latest review: a reviewer that joined the confirmation may raise findings there (R5).
+    entry = reviews(council)[-1]
+    if not unjudged(entry):
+        print('council judge: nothing to judge')
+        return 0
+    if git('status', '--porcelain'):
+        raise Refuse('uncommitted or untracked files: judge the commit the round reviewed')
+    run_judge(work, council, entry, timeout=args.timeout)
+    post_judge_next(council, work, entry)
+    return 0
+
+
+def repo_slug():
+    slug = os.environ.get('COUNCIL_REPO')
+    if slug:
+        return slug
+    match = re.search(r'[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$', git('remote', 'get-url', 'origin'))
+    if not match:
+        raise Refuse('cannot read owner/name from origin; set COUNCIL_REPO')
+    return '%s/%s' % match.groups()
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+ONE_FAMILY = 'Warning: one model family reviewed this change.'
+
+
+def cmd_pass(args):
+    work = Work(load=True)
+    if git('status', '--porcelain'):
+        raise Refuse('uncommitted or untracked files: commit them, and have them reviewed, first')
+    if work.branch == 'HEAD':
+        raise Refuse('detached HEAD: check out the branch')
+    last = last_ran(work.state['councils'])
+    if last.get('passed') and last['passed']['head'] == work.head:
+        return repass(work, last)
+    council = work.council()
+    covering = [entry for entry in (reviews(council) if council else [])
+                if any(seat['verdict'] for seat in entry['seats'].values())
+                and git_ok('merge-base', '--is-ancestor', entry['head'], work.head)]
+    if not covering:
+        raise Refuse('no round on this branch covers HEAD: run `council round --base <branch>` first')
+    if 'size' in council:
+        work.hold_size(council['base'], council['size']['exception'], 'No pass was recorded.')
+    need_judge(council)
+    latest = {}
+    for entry in reviews(council):
+        latest.update(entry['seats'])
+    once = [name for name, seat in latest.items()
+            if seat['verdict'] is None and seat.get('tries', 2) < 2]
+    if once:
+        # One failure is not absence: the seat gets its rerun before a pass.
+        raise Refuse('%s failed once and was not rerun: `council round --seats %s` while the latest round '
+                     'holds it, else `council round --base <branch>`' % (', '.join(once), ','.join(once)))
+    remote = git('ls-remote', 'origin', 'refs/heads/' + work.branch).split()
+    if not remote or remote[0] != work.head:
+        raise Refuse('HEAD is not on origin/%s: push first' % work.branch)
+    raw_ledger = Path(args.ledger).read_text(encoding='utf-8') if args.ledger else (reviews(council)[-1]['ledger'] or '')
+    ledger, _ = merge_skip_ledger(council, raw_ledger, replace_open_skips=not args.ledger)
+    marked, found = outcomes(ledger), findings(council)
+    still = still_open(found, marked)
+    if council.get('confirmation'):
+        # What the confirmation left open stays open, whatever a later ledger says.
+        still += [fid for fid in council['confirmation']['confirm']
+                  if fid in found and not found[fid]['resolved'] and fid not in still]
+    if still and council.get('confirmation'):
+        raise Refuse('still open after the confirmation: %s. Stop and follow the stuck rule.' % ', '.join(still))
+    if still:
+        raise Refuse('still open: %s. A fixed or disputed finding needs its seat to confirm it in '
+                     'a fix round; decline one only with a reason in the ledger.' % ', '.join(still))
+    seats = []
+    for entry in reviews(council):
+        seats += [name for name, seat in entry['seats'].items() if seat['verdict'] and name not in seats]
+    reviewed = covering[-1]['head']
+    if reviewed != work.head:
+        # The status is merge evidence for this exact commit, so every commit
+        # up to it must have been in front of a seat.
+        raise Refuse('commits after %s have not been reviewed: run `council round --since %s '
+                     '--ledger <file>` first' % (reviewed[:9], reviewed[:9]))
+    work.hold_fixes(council, ledger, 'No pass was recorded.')
+    gh = command('gh')
+    waiting = waits(council, work, gh)
+    council['family_check'] = family_check(council, waiting)
+    if waiting:
+        # Not stuck: the PR continues where a reviewer of another family can sit (R5).
+        # The ledger given here stays with the latest review, for a plain pass after the join.
+        reviews(council)[-1]['ledger'] = ledger
+        work.save()
+        publish_and_say(work)
+        raise Refuse('one family reviewed this Risk: high change: no reviewer is from outside the builder\'s '
+                     'families (%s); %s. No status was posted: the PR waits for a reviewer from another '
+                     'family. Where one can sit, run `council round --base origin/<default-branch>`; it joins '
+                     'the latest review on this head, then run `council pass`'
+                     % (', '.join(sorted(builder_families(council))), missing_said(council)))
+    rounds = len(council['rounds'])
+    stuck, rebases = council.get('after_stuck', 0), council.get('after_rebase', 0)
+    line = 'Council: %s, %d round%s%s, reviewed %s, fixed %d, declined %d%s%s.' % (
+        ' + '.join(seats), rounds, '' if rounds == 1 else 's',
+        ' and a confirmation' if council.get('confirmation') else '', reviewed[:9],
+        sum(1 for finding in found.values() if finding['resolved']),
+        sum(1 for fid in found if marked.get(fid) == 'declined'),
+        ', after %d stuck council%s' % (stuck, '' if stuck == 1 else 's') if stuck else '',
+        ', after %d rebase%s' % (rebases, '' if rebases == 1 else 's') if rebases else '')
+    print_pass(line, council, marked=marked)
+    # The record on the PR says how the council ended, so it is published
+    # passed; the pass is kept only once the status is posted too.
+    council['passed'] = {'head': work.head, 'reviewed': reviewed, 'line': line, 'at': now(),
+                         'ledger': ledger}
+    why = publish(work, gh) if gh else 'gh is not installed'
+    record = published_record(work, len(work.state['councils']))
+    if record:
+        posted = post_status(gh, work.head, line, record)
+        why = None if posted.returncode == 0 else 'status not posted: %s' % (posted.stderr.strip() or 'gh failed')
+    else:
+        why = 'record not published: %s' % (why or 'unknown')
+    if why:
+        council['passed'] = None
+        if gh:
+            # Puts the open record back on the PR when it can; the next command does otherwise.
+            publish(work, gh)
+        work.save()
+        print('council: %s; no pass is recorded' % why, file=sys.stderr)
+        return 5
+    work.save()
+    refresh_gate(gh, repo_slug(), work.branch, line)
+    return 0
+
+
+def print_pass(line, council, marked=None):
+    """The lines for the PR body: the council line, its proof type, bundle, one-family warning, and Known limits."""
+    proof = council.get('proof')
+    print(line)
+    print('Proof: ' + (proof['type'] if proof else 'not declared'))
+    print('Bundle: ' + bundle_said(council))
+    if one_family(council):
+        print(ONE_FAMILY)
+    limits = known_limits_lines(council, marked=marked)
+    if limits:
+        print('Known limits:')
+        for item in limits:
+            print(item)
+
+
+def builder_families(council):
+    """The families of the council's builder: each round's lead, and a Fusion pair's sidekick."""
+    found = set()
+    for entry in reviews(council):
+        families = entry.get('families')
+        if not families and entry.get('builder'):
+            try:
+                families = place_builder(entry['builder'])
+            except Refuse:
+                families = None
+        found |= set((families or {}).values())
+    return found
+
+
+def reviewer_families(council):
+    # A seat the session recorded itself is the builder's own model, so it adds
+    # no family.
+    return {seat.get('family') for entry in reviews(council)
+            for seat in entry['seats'].values() if seat.get('verdict')} - {None, 'self-seated'}
+
+
+def one_family(council):
+    """R5: no reviewer with a verdict is of a family outside the builder's.
+
+    A council opened before R5 keeps the old rule: fewer than two reviewer families.
+    """
+    if 'R5' not in council.get('rules', ()):
+        return len(reviewer_families(council)) < 2
+    return not reviewer_families(council) - builder_families(council)
+
+
+RISK_LINE = re.compile(r'^[\s>*_-]*risk[*_]*\s*:[*_\s]*high\b', re.I | re.M)
+
+
+def risk_high(council, work, gh):
+    """A `Risk: high` line in the issue the council was given, or in the open PR's body."""
+    if RISK_LINE.search(council.get('intent') or ''):
+        return True
+    try:
+        pr = open_pr(gh, repo_slug(), work.branch) if gh and work.branch != 'HEAD' else None
+    except Refuse:
+        pr = None
+    body = (pr or {}).get('body')
+    return bool(isinstance(body, str) and RISK_LINE.search(body))
+
+
+def waits(council, work, gh):
+    """R5: a one-family council on a `Risk: high` change does not pass."""
+    return 'R5' in council.get('rules', ()) and one_family(council) and risk_high(council, work, gh)
+
+
+def family_check(council, waiting):
+    """The record's account of who built and who reviewed (FLO-4995)."""
+    return {'builder': sorted(builder_families(council)), 'reviewers': sorted(reviewer_families(council)),
+            'one_family': one_family(council), 'waits': waiting}
+
+
+def outsiders(council):
+    """The reviewers of the builder's row from outside the builder's families, in the row's order."""
+    families, rows = builder_families(council), table()
+    lead = next((entry['row'] for entry in reversed(reviews(council)) if entry.get('row')), None)
+    row = rows['rows'].get(lead or '') or {'reviewers': []}
+    return [reviewer for slot in row['reviewers'] for reviewer in slot
+            if rows['reviewers'][reviewer]['family'] not in families]
+
+
+def joiner(council, machine):
+    """The first reviewer of the row from outside the builder's families that can sit here, or None."""
+    sat = {reviewer_of(name) for entry in reviews(council)
+           for name, seat in entry['seats'].items() if seat.get('verdict')}
+    for reviewer in outsiders(council):
+        if reviewer in sat or reviewer in kept_out(council):
+            continue
+        seat, _ = machine.seat(reviewer, read_usage=True)
+        if seat:
+            return dict(seat, why='other-family')
+    return None
+
+
+def status_text(line, record):
+    """The status description: the council line, cut to leave room for the digest."""
+    tail = ' record sha256:%s' % record['digest'][:16]
+    return line[:140 - len(tail)] + tail
+
+
+def post_status(gh, head, line, record):
+    return run(gh + ['api', '--method', 'POST', 'repos/%s/statuses/%s' % (repo_slug(), head),
+                     '-f', 'state=success', '-f', 'context=council',
+                     '-f', 'description=' + status_text(line, record),
+                     '-f', 'target_url=' + record['url']], check=False)
+
+
+def repass(work, council):
+    """A head the latest council passed: put back the record or the status if missing."""
+    line = council['passed']['line']
+    print_pass(line, council)
+    gh = command('gh')
+    if gh:
+        # The local state may say published while the PR has lost the comment.
+        for number, known in list((work.state.get('published') or {}).items()):
+            shown = gh_json(gh, ['repos/%s/issues/comments/%s' % (repo_slug(), known.get('comment'))])
+            text = record_line(work.branch, int(number), work.state['councils'][int(number) - 1])
+            if not isinstance(shown, dict) or text not in (shown.get('body') or ''):
+                work.state['published'].pop(number)
+    why = publish(work, gh) if gh else 'gh is not installed'
+    work.save()
+    # The passed council's own record: a council holding only a size refusal may follow it.
+    record = published_record(work, work.state['councils'].index(council) + 1)
+    if not record:
+        print('council: record not published: %s' % (why or 'unknown'), file=sys.stderr)
+        return 5
+    shown = gh_json(gh, ['repos/%s/commits/%s/status' % (repo_slug(), work.head)])
+    statuses = shown.get('statuses') if isinstance(shown, dict) else None
+    if not isinstance(statuses, list):
+        print('council: cannot read the statuses of %s' % work.head[:9], file=sys.stderr)
+        return 5
+    current = next((item for item in statuses if isinstance(item, dict)
+                    and item.get('context') == 'council'), {})
+    if (current.get('state'), current.get('description'), current.get('target_url')) == (
+            'success', status_text(line, record), record['url']):
+        return 0
+    posted = post_status(gh, work.head, line, record)
+    if posted.returncode:
+        print('council: status not posted: %s' % (posted.stderr.strip() or 'gh failed'), file=sys.stderr)
+        return 5
+    refresh_gate(gh, repo_slug(), work.branch, line)
+    return 0
+
+
+def refresh_gate(gh, slug, branch, line=None):
+    """Ask the review gate for one run on this branch's open PR.
+
+    No workflow event fires for a commit status, so a status posted after the
+    gate's last run would go unread. A repo without the gate, or a PR that is
+    not open yet, is fine: marking the PR ready runs the gate anyway. A draft
+    gets no run for the same reason: its gate can only report `draft`. Nor
+    does a PR whose body lacks the council line: the session pastes it next,
+    and that body edit runs the gate. An unknown body still gets one.
+    """
+    def api(*args):
+        done = run(gh + ['api', *args], check=False)
+        return done.stdout.strip() if done.returncode == 0 else ''
+
+    pr = open_pr(gh, slug, branch)
+    if not pr or pr.get('draft') is True:
+        return
+    if line and isinstance(pr.get('body'), str) and line not in pr['body']:
+        return
+    number = str(pr.get('number', ''))
+    default = number.isdigit() and api('repos/%s' % slug, '--jq', '.default_branch')
+    if default:
+        api('--method', 'POST', 'repos/%s/actions/workflows/review-gate.yml/dispatches' % slug,
+            '-f', 'ref=' + default, '-f', 'inputs[pr]=' + number)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='council', description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='command', required=True)
+    seats = commands.add_parser('seats')
+    seats.add_argument('--builder')
+    seats.set_defaults(run=cmd_seats)
+    builder = commands.add_parser('builder')
+    builder.add_argument('--lines', type=int)
+    builder.add_argument('--json', action='store_true')
+    builder.set_defaults(run=cmd_builder)
+
+    def targeted(name, run):
+        sub = commands.add_parser(name)
+        sub.add_argument('--base')
+        sub.add_argument('--since')
+        sub.add_argument('--ledger')
+        sub.add_argument('--issue')
+        sub.add_argument('--intent')
+        sub.add_argument('--proof', choices=PROOFS)
+        sub.add_argument('--restart-stuck', metavar='REASON')
+        sub.add_argument('--rebased', action='store_true')
+        sub.add_argument('--override-skip', action='append', default=[])
+        sub.set_defaults(run=run)
+        return sub
+
+    targeted('brief', cmd_brief).add_argument('--seat', default='reviewer')
+    rounds = targeted('round', cmd_round)
+    rounds.add_argument('--seats')
+    rounds.add_argument('--builder')
+    rounds.add_argument('--timeout', type=int, default=os.environ.get('COUNCIL_TIMEOUT'))
+    judging = commands.add_parser('judge')
+    judging.add_argument('--timeout', type=int, default=os.environ.get('COUNCIL_TIMEOUT'))
+    judging.set_defaults(run=cmd_judge)
+    passing = commands.add_parser('pass')
+    passing.add_argument('--ledger')
+    passing.set_defaults(run=cmd_pass)
+    args = parser.parse_args(argv)
+    for name in ('issue', 'ledger'):
+        # Work moves to the repo root; file arguments belong to the caller's folder.
+        if getattr(args, name, None):
+            setattr(args, name, str(Path(getattr(args, name)).resolve()))
+    try:
+        code = args.run(args) or 0
+        if args.command in ('round', 'judge'):
+            publish_and_say(Work())
+        return code
+    except Refuse as refusal:
+        print('council: %s' % refusal, file=sys.stderr)
+        return refusal.code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

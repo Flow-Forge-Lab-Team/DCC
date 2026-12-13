@@ -1,0 +1,11 @@
+# Synced agent files. A PR that changes only these skips heavy CI jobs.
+# One path per line; a trailing /** covers everything under that folder.
+# template/AGENTS.md points here and new-project's CI scaffold reads it.
+AGENTS.md
+CLAUDE.md
+.agents/**
+.claude/**
+.devin/**
+.agent/**
+.github/workflows/claude.yml
+.github/workflows/review-gate.yml

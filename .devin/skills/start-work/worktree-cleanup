@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""List the worktrees under the managed roots; with --apply, remove the safe ones.
+
+Managed roots: the worktree root (AGENT_WORKTREE_ROOT, else <home>/dev/.worktrees,
+which is %USERPROFILE%\\dev\\.worktrees on Windows) and the legacy ~/worktrees and
+~/dev/worktrees.
+
+With --apply, a worktree, its local branch and its remote branch (if still
+there) are removed only when all of these hold:
+
+- its PR is merged;
+- `git status --porcelain --untracked-files=all` is empty;
+- it holds no ignored files beyond regenerable caches (dependency folders,
+  virtualenvs, bytecode, tool caches, build output, Next.js and TypeScript
+  build files, Prisma client output), since `git worktree remove` would
+  delete them;
+- HEAD equals the PR head SHA;
+- no process has its working directory inside it.
+
+Everything else is listed and kept. These are never touched: worktrees under
+~/.t3/worktrees, ~/.tb-bridge, <repo>/.claude/worktrees or <repo>/.codex/worktrees,
+any main checkout, and any live checkout named in agent-skills' repos.yaml.
+
+Branches: the run then lists every local branch of each repo that has a listed
+worktree (with --repo, of that repo). With --apply it deletes a branch only when
+its PR is merged and the branch head equals the PR head; a squash merge leaves
+the branch unmerged for Git, so `git branch -d` is no test. Every other branch
+is kept with its reason; the default branch and a branch that any worktree
+has checked out, or is rebasing or bisecting, are never deleted. It also prunes
+origin's remote-tracking refs whose remote branch is gone. --worktree skips
+this; --json lists worktrees only.
+
+Usage:
+  worktree-cleanup                     report only, deletes nothing
+  worktree-cleanup --apply             remove what is safe
+  worktree-cleanup --repo <path>       only that repo's worktrees and branches
+  worktree-cleanup --worktree <path>   only that worktree (right after a merge)
+
+Processes: lsof on macOS, /proc on Linux. On Linux, a process of yours whose
+working directory can't be read (one that is not dumpable, for example)
+makes the check unknown, so nothing is removed. Windows has no portable way to read
+another process's working directory, so there --apply tries to rename the
+folder and back right before removal; Windows refuses while anything holds it
+open. A report on Windows shows `at apply` in the IN USE column.
+
+Standard library only; Python 3 on macOS, Linux and Windows.
+"""
+import argparse
+import json
+import ntpath
+import os
+import platform
+import posixpath
+import re
+import subprocess
+import sys
+
+MAX_DEPTH = 4
+DEFAULT_BRANCHES = ("main", "master")
+TOOL_WORKTREES = ((".claude", "Claude Code worktree"), (".codex", "Codex worktree"))
+LIVE = re.compile(r"(?m)^[ \t-]*live_checkout:[ \t]*(.*?)[ \t]*$")
+GITHUB = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+DEFERRED = "at apply"
+
+
+# -- roots ------------------------------------------------------------------
+def home_dir(env, system):
+    return env.get("USERPROFILE" if system == "Windows" else "HOME") or os.path.expanduser("~")
+
+
+def _join(system):
+    return ntpath.join if system == "Windows" else posixpath.join
+
+
+def resolve_root(env=None, system=None):
+    env = os.environ if env is None else env
+    system = system or platform.system()
+    override = env.get("AGENT_WORKTREE_ROOT", "").strip()
+    if override:
+        return override
+    return _join(system)(home_dir(env, system), "dev", ".worktrees")
+
+
+def managed_roots(env=None, system=None):
+    """[(path, label)]: the worktree root first, then the legacy roots, no repeats."""
+    env = os.environ if env is None else env
+    system = system or platform.system()
+    join, home = _join(system), home_dir(env, system)
+    roots, seen = [], set()
+    for path, label in ((resolve_root(env, system), "root"),
+                        (join(home, "worktrees"), "legacy"),
+                        (join(home, "dev", "worktrees"), "legacy")):
+        key = path.rstrip("\\/").lower() if system == "Windows" else path.rstrip("/")
+        if key not in seen:
+            seen.add(key)
+            roots.append((path, label))
+    return roots
+
+
+def protected_roots(env=None, system=None):
+    env = os.environ if env is None else env
+    system = system or platform.system()
+    join, home = _join(system), home_dir(env, system)
+    return [(join(home, ".t3", "worktrees"), "T3 worktree"), (join(home, ".tb-bridge"), "tb-bridge")]
+
+
+def live_checkouts(text):
+    """Paths from repos.yaml `live_checkout:` values, minus `none` and the
+    trailing "(machine; job)" description."""
+    found = []
+    for value in LIVE.findall(text):
+        value = re.split(r"\s+\(", value.strip().strip("'\""), maxsplit=1)[0].strip()
+        if value and value.lower() != "none":
+            found.append(value)
+    return found
+
+
+def find_repos_yaml(env, system):
+    lib = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    home = home_dir(env, system)
+    for base in (env.get("AGENT_SKILLS_REPO"), env.get("SKILLS_MANAGER_LIBRARY"), lib,
+                 os.path.join(home, "dev", "agent-skills"), os.path.join(home, "agent-skills")):
+        if base and os.path.isfile(os.path.join(base, "repos.yaml")):
+            return os.path.join(base, "repos.yaml")
+    return None
+
+
+# -- paths and commands -----------------------------------------------------
+def norm(path):
+    return os.path.normcase(os.path.realpath(os.path.expanduser(path)))
+
+
+def inside(path, parent):
+    """Both normalized; true when path is parent or lies below it."""
+    try:
+        return os.path.commonpath([path, parent]) == parent
+    except ValueError:
+        return False
+
+
+def run(args, cwd=None):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+
+def git(cwd, *args):
+    return run(["git", "-C", cwd] + list(args))
+
+
+def first_line(text):
+    return (text.splitlines() or [""])[0][:120]
+
+
+def count_changes(path):
+    rc, out, _ = git(path, "status", "--porcelain", "--untracked-files=all")
+    return len([line for line in out.splitlines() if line.strip()]) if rc == 0 else None
+
+
+# Ignored paths that tools regenerate. Any other ignored file may exist only in
+# this worktree (a local .env, PC-check inputs), and git worktree remove would
+# delete it without --force, so it keeps the worktree.
+REGENERABLE = {"node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache",
+               ".ruff_cache", ".tox", ".nox", ".next", ".nuxt", ".turbo", ".parcel-cache",
+               ".cache", ".gradle", "dist", "build", "coverage", "target", "DerivedData",
+               ".godot", ".DS_Store", "next-env.d.ts"}
+REGENERABLE_FILES = {".DS_Store", "next-env.d.ts"}
+REGENERABLE_SUFFIXES = (".pyc", ".pyo", ".tsbuildinfo")
+CACHE_PROBE = "__worktree_cleanup_probe__"
+# Prisma writes its client to each generator's `output`, relative to the schema.
+# Only that folder is regenerable, never a generic src/generated; this one is
+# assumed only when no schema can be read.
+PRISMA_FALLBACK = "src/generated/prisma"
+PRISMA_GENERATOR = re.compile(r"(?ms)^[ \t]*generator[ \t]+\w+[ \t]*\{(.*?)^[ \t]*\}")
+PRISMA_OUTPUT = re.compile(r'(?m)^[ \t]*output[ \t]*=[ \t]*"([^"]+)"')
+# A quoted string first, so a "/*" inside a path is not read as a comment.
+PRISMA_BLOCK_COMMENT = re.compile(r'("[^"\n]*")|(?s:/\*.*?\*/)')
+
+
+def regenerable(rel):
+    return rel.endswith(REGENERABLE_SUFFIXES) or rel.split("/")[-1] in REGENERABLE
+
+
+def regenerable_cache_dir(path, rel_dir, cache):
+    """True when rel_dir is an untracked, wholly-ignored regenerable cache folder."""
+    if rel_dir in cache:
+        return cache[rel_dir]
+    base = rel_dir.split("/")[-1]
+    if base not in REGENERABLE or base in REGENERABLE_FILES:
+        cache[rel_dir] = False
+        return False
+    full = os.path.join(path, *rel_dir.split("/"))
+    if os.path.islink(full) or not os.path.isdir(full):
+        cache[rel_dir] = False
+        return False
+    rc, tracked, _ = git(path, "ls-files", "-z", "--", rel_dir + "/")
+    if rc != 0 or tracked:
+        cache[rel_dir] = False
+        return False
+    rc, _, _ = git(path, "check-ignore", "--no-index", "-q", "--", rel_dir + "/" + CACHE_PROBE)
+    cache[rel_dir] = rc == 0
+    return cache[rel_dir]
+
+
+def in_regenerable_cache(path, rel, cache):
+    parts = rel.split("/")
+    for i in range(1, len(parts)):
+        if regenerable_cache_dir(path, "/".join(parts[:i]), cache):
+            return True
+    return False
+
+
+def prisma_outputs(path):
+    """Worktree-relative Prisma output folders from the tracked .prisma files;
+    [PRISMA_FALLBACK] when none can be read."""
+    rc, out, _ = git(path, "ls-files", "-z", "--", "*.prisma")
+    outputs, read = [], False
+    for schema in (out.split("\0") if rc == 0 else []):
+        if not schema:
+            continue
+        try:
+            with open(os.path.join(path, schema), encoding="utf-8") as f:
+                text = f.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        read = True
+        for block in PRISMA_GENERATOR.findall(PRISMA_BLOCK_COMMENT.sub(lambda m: m.group(1) or "", text)):
+            for value in PRISMA_OUTPUT.findall(block):
+                rel = posixpath.normpath(posixpath.join(posixpath.dirname(schema), value))
+                if not posixpath.isabs(rel) and rel != "." and not rel.startswith("../"):
+                    outputs.append(rel)
+    return outputs if read else [PRISMA_FALLBACK]
+
+
+def under(rel, outputs):
+    return any(rel == o or rel.startswith(o + "/") for o in outputs)
+
+
+def unknown_ignored(path):
+    """Ignored paths other than regenerable caches; None when git status fails."""
+    rc, out, _ = git(path, "status", "--porcelain", "--ignored=matching", "--untracked-files=all")
+    if rc != 0:
+        return None
+    found, outputs, cache_dirs = [], None, {}
+    for line in out.splitlines():
+        if not line.startswith("!! "):
+            continue
+        rel = line[3:].strip('"').rstrip("/")
+        # Judge the entry itself, or an untracked wholly-ignored cache ancestor
+        # (such as .pytest_cache with its own `*` .gitignore or `<cache>/*`).
+        # A tracked or partially-ignored cache-named folder still keeps the worktree.
+        if regenerable(rel) or in_regenerable_cache(path, rel, cache_dirs):
+            continue
+        if outputs is None:
+            outputs = prisma_outputs(path)
+        if under(rel, outputs):
+            continue
+        if not any(o.startswith(rel + "/") for o in outputs):
+            found.append(rel)
+            continue
+        # A collapsed folder above a Prisma output (src/generated/ holding
+        # prisma/): only what lies outside the output keeps the worktree.
+        root = os.path.join(path, rel)
+        for top, dirs, files in os.walk(root, onerror=lambda e: found.append(rel)):
+            base = posixpath.normpath(posixpath.join(
+                rel, os.path.relpath(top, root).replace(os.sep, "/")))
+            for name in list(dirs):
+                child = posixpath.join(base, name)
+                if under(child, outputs) or regenerable(child) or os.path.islink(os.path.join(top, name)):
+                    dirs.remove(name)
+                    files.append(name)
+            found.extend(c for c in (posixpath.join(base, n) for n in files)
+                         if not under(c, outputs) and not regenerable(c))
+    return found
+
+
+# -- processes --------------------------------------------------------------
+def process_cwds(system):
+    """Normalized working directories of running processes, or None if unknown."""
+    if system == "Windows":
+        return None
+    cwds = []
+    if system == "Linux" and os.path.isdir("/proc"):
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                cwds.append(os.readlink("/proc/%s/cwd" % pid))
+            except (FileNotFoundError, ProcessLookupError):
+                continue  # the process exited
+            except PermissionError:
+                # Another user's process is out of reach, as it is for lsof.
+                # One of ours whose cwd is hidden (not dumpable, or holding
+                # capabilities we lack) could be anywhere, so the scan is
+                # unknown and nothing is removed. /proc/<pid> itself stays
+                # owned by the process's user even when it is not dumpable.
+                try:
+                    if os.stat("/proc/%s" % pid).st_uid == os.getuid():
+                        return None
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+            except OSError:
+                return None
+    else:
+        rc, out, _ = run(["lsof", "-w", "-d", "cwd", "-Fn"])
+        if rc != 0:
+            return None
+        cwds = [line[1:] for line in out.splitlines() if line.startswith("n")]
+    return [os.path.normcase(c) for c in cwds]
+
+
+def in_use(path, cwds):
+    if cwds is None:
+        return None
+    target = norm(path)
+    return any(inside(c, target) for c in cwds)
+
+
+def windows_dir_in_use(path):
+    """True when Windows refuses to rename the folder: something holds it open.
+    The folder is renamed straight back; None when the probe name is taken."""
+    probe = path.rstrip("\\/") + ".cleanup-probe"
+    if os.path.lexists(probe):
+        return None
+    try:
+        os.rename(path, probe)
+    except OSError:
+        return True
+    try:
+        os.rename(probe, path)
+    except OSError as e:
+        raise RuntimeError("worktree left at %s; move it back to %s (%s)" % (probe, path, e))
+    return False
+
+
+# -- inspection -------------------------------------------------------------
+class Row(object):
+    def __init__(self, path):
+        self.path = path
+        self.common = self.main = self.branch = self.head = self.repo = None
+        self.pr_head = None
+        self.pr_text, self.changes, self.pushed, self.busy = "-", "-", "-", "-"
+        self.reasons = []
+        self.verdict = "keep"
+
+
+class Context(object):
+    def __init__(self, env, system, apply, repos_yaml):
+        self.env, self.system, self.apply = env, system, apply
+        self.home = home_dir(env, system)
+        self.roots = managed_roots(env, system)
+        self.protected = [(norm(p), label) for p, label in protected_roots(env, system)]
+        self.repos_yaml = repos_yaml
+        self.live = None
+        if repos_yaml and os.path.isfile(repos_yaml):
+            with open(repos_yaml, encoding="utf-8") as f:
+                paths = [os.path.expanduser(p) for p in live_checkouts(f.read())]
+            self.live = [norm(p) for p in paths if os.path.isabs(p)]
+        self.cwds = None if system == "Windows" else process_cwds(system)
+        self.prs = {}
+
+    def show(self, path):
+        home = norm(self.home)
+        if inside(norm(path), home) and norm(path) != home:
+            rel = os.path.relpath(os.path.realpath(path), os.path.realpath(self.home))
+            return "~/" + rel.replace("\\", "/")
+        return path
+
+
+def discover(root):
+    """Directories holding a .git entry, at most MAX_DEPTH below root."""
+    found = []
+
+    def walk(directory, depth):
+        try:
+            entries = sorted(os.scandir(directory), key=lambda e: e.name)
+        except OSError:
+            return
+        for entry in entries:
+            if not entry.is_dir(follow_symlinks=False):
+                continue
+            if os.path.lexists(os.path.join(entry.path, ".git")):
+                found.append(entry.path)
+            elif depth < MAX_DEPTH:
+                walk(entry.path, depth + 1)
+
+    walk(root, 1)
+    return found
+
+
+def protection(path, ctx):
+    """A reason the path is never touched, or None."""
+    target = norm(path)
+    for root, label in ctx.protected:
+        if inside(target, root):
+            return "protected: " + label
+    parts = [p.lower() for p in target.replace("\\", "/").split("/")]
+    for name, label in TOOL_WORKTREES:
+        for i, part in enumerate(parts[:-1]):
+            if part == name and parts[i + 1] == "worktrees":
+                return "protected: " + label
+    if ctx.live is None:
+        return "repos.yaml not found; live checkouts unknown"
+    for live in ctx.live:
+        if inside(target, live) or inside(live, target):
+            return "protected: live checkout"
+    return None
+
+
+def repo_identity(path):
+    """(main checkout, owner/name on GitHub) of the repo holding path; None where unknown."""
+    rc, worktrees, _ = git(path, "worktree", "list", "--porcelain")
+    first = worktrees.splitlines()[0] if rc == 0 and worktrees else ""
+    _, url, _ = git(path, "config", "--get", "remote.origin.url")
+    match = GITHUB.search(url)
+    return (first[len("worktree "):] if first.startswith("worktree ") else None,
+            "%s/%s" % match.groups() if match else None)
+
+
+def is_default(branch, origin_head):
+    return branch in DEFAULT_BRANCHES or "origin/" + branch == origin_head
+
+
+def inspect_local(row, ctx):
+    """Git facts that need no network. Sets row.reasons when it must be kept."""
+    path = row.path
+    reason = protection(path, ctx)
+    if reason:
+        row.reasons.append(reason)
+    rc, out, err = git(path, "rev-parse", "--path-format=absolute", "--show-toplevel",
+                       "--git-dir", "--git-common-dir")
+    lines = out.splitlines()
+    if rc != 0 or len(lines) != 3:
+        row.reasons.append("not a usable git worktree: " + first_line(err or out))
+        return
+    top, gitdir, common = lines
+    row.common = norm(common)
+    if os.path.isdir(os.path.join(path, ".git")) or norm(gitdir) == row.common:
+        row.reasons.append("main checkout")
+    elif norm(top) != norm(path):
+        row.reasons.append("not a worktree root")
+    if not any(inside(norm(path), norm(r)) for r, _ in ctx.roots):
+        row.reasons.append("outside managed roots")
+    if os.path.exists(os.path.join(gitdir, "locked")):
+        row.reasons.append("locked")
+
+    _, row.head, _ = git(path, "rev-parse", "HEAD")
+    rc, branch, _ = git(path, "symbolic-ref", "--short", "-q", "HEAD")
+    row.branch = branch if rc == 0 and branch else None
+    changes = count_changes(path)
+    row.changes = "?" if changes is None else str(changes)
+    if changes:
+        row.reasons.append("changes: %d" % changes)
+    elif changes is None:
+        row.reasons.append("git status failed")
+    ignored = unknown_ignored(path)
+    if ignored:
+        row.reasons.append("ignored files: %d (%s)" % (
+            len(ignored), ", ".join(ignored[:3]) + (", ..." if len(ignored) > 3 else "")))
+    elif ignored is None and "git status failed" not in row.reasons:
+        row.reasons.append("git status failed")
+    rc, ahead, _ = git(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
+    row.pushed = "?" if rc != 0 else ("yes" if ahead == "0" else "no (%s)" % ahead)
+    if ctx.system == "Windows":
+        row.busy = DEFERRED
+    else:
+        busy = in_use(path, ctx.cwds)
+        row.busy = {True: "yes", False: "no", None: "?"}[busy]
+        if busy:
+            row.reasons.append("in use")
+        elif busy is None:
+            row.reasons.append("process check unavailable")
+
+    row.main, row.repo = repo_identity(path)
+    if row.main is None:
+        row.reasons.append("main checkout not found")
+    if row.repo is None:
+        row.reasons.append("no GitHub origin")
+    _, origin_head, _ = git(path, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
+    if row.branch is None:
+        row.reasons.append("detached HEAD")
+    elif is_default(row.branch, origin_head):
+        row.reasons.append("default branch")
+
+
+def pull_requests(repo, branch, ctx):
+    key = (repo, branch)
+    if key not in ctx.prs:
+        rc, out, _ = run(["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all",
+                          "--json", "number,state,headRefName,headRefOid,isCrossRepository",
+                          "--limit", "100"])
+        try:
+            ctx.prs[key] = json.loads(out) if rc == 0 else None
+        except ValueError:
+            ctx.prs[key] = None
+    return ctx.prs[key]
+
+
+def judge_pr(repo, branch, head, ctx):
+    """(PR column, reason to keep). The reason is None only when the branch's
+    PR is merged and `head` is that PR's head."""
+    prs = pull_requests(repo, branch, ctx)
+    if prs is None:
+        return "unknown", "PR state unknown"
+    prs = [p for p in prs if not p.get("isCrossRepository") and p.get("headRefName") == branch]
+    if not prs:
+        return "none", "no PR"
+    newest = lambda group: max(group, key=lambda p: p.get("number", 0))
+    opened = [p for p in prs if p.get("state") == "OPEN"]
+    at_head = [p for p in prs if p.get("headRefOid") == head]
+    pr = newest(opened or at_head or prs)
+    text = "#%s %s" % (pr.get("number"), str(pr.get("state", "?")).lower())
+    state = pr.get("state")
+    if state == "OPEN":
+        return text, "PR open"
+    if state != "MERGED":
+        return text, "PR closed, not merged"
+    if not head or pr.get("headRefOid") != head:
+        return text, "HEAD differs from PR head"
+    return text, None
+
+
+def inspect_pr(row, ctx):
+    if not (row.repo and row.branch) or "main checkout" in row.reasons or any(
+            r.startswith("protected") for r in row.reasons):
+        return
+    row.pr_text, reason = judge_pr(row.repo, row.branch, row.head, ctx)
+    if reason:
+        row.reasons.append(reason)
+    else:
+        row.pr_head = row.head
+        row.pushed = "yes"
+
+
+# -- removal ----------------------------------------------------------------
+def remove(row, ctx):
+    """Re-check, then remove the worktree, its local branch and its remote branch.
+    Returns (verdict, reason)."""
+    if count_changes(row.path) != 0:
+        return "keep", "changed before removal"
+    if unknown_ignored(row.path) != []:
+        return "keep", "ignored files before removal"
+    if git(row.path, "rev-parse", "HEAD")[1] != row.pr_head:
+        return "keep", "HEAD moved before removal"
+    try:
+        busy = (windows_dir_in_use(row.path) if ctx.system == "Windows"
+                else in_use(row.path, process_cwds(ctx.system)))
+    except RuntimeError as e:
+        return "failed", str(e)
+    if busy is not False:
+        return "keep", "in use" if busy else "process check unavailable"
+    rc, out, err = git(row.main, "worktree", "remove", row.path)
+    if rc != 0:
+        return "failed", "git worktree remove: " + first_line(err or out)
+    # Both branch deletions name the PR head they expect, so a branch that
+    # moved in the meantime is kept rather than deleted.
+    notes = []
+    ref = "refs/heads/" + row.branch
+    _, tip, _ = git(row.main, "rev-parse", "--verify", "-q", ref)
+    _, listed, _ = git(row.main, "worktree", "list", "--porcelain")
+    if "branch " + ref in listed.splitlines():
+        notes.append("local branch checked out elsewhere; kept")
+    elif tip == row.pr_head:
+        rc, out, err = git(row.main, "update-ref", "-d", ref, row.pr_head)
+        if rc != 0:
+            notes.append("local branch kept: " + first_line(err or out))
+    elif tip:
+        notes.append("local branch moved; kept")
+    rc, out, err = git(row.main, "ls-remote", "--heads", "origin", ref)
+    if rc != 0:
+        notes.append("remote branch not checked: " + first_line(err))
+    elif out:
+        if out.split()[0] == row.pr_head:
+            rc, _, err = git(row.main, "push", "-q", "--force-with-lease=%s:%s" % (ref, row.pr_head),
+                             "origin", "--delete", ref)
+            if rc != 0:
+                _, now, _ = git(row.main, "ls-remote", "--heads", "origin", ref)
+                moved = now and now.split()[0] != row.pr_head
+                notes.append("remote branch moved; kept" if moved else
+                             "remote branch kept: " + first_line(err))
+        else:
+            notes.append("remote branch moved; kept")
+    return "removed", "; ".join(["merged, clean, at PR head, idle"] + notes)
+
+
+# -- branches ---------------------------------------------------------------
+# Where Git records, in a worktree's own git dir, the branch a rebase or a
+# bisect will return to.
+IN_PROGRESS = (("rebase-merge/head-name", "being rebased in a worktree"),
+               ("rebase-apply/head-name", "being rebased in a worktree"),
+               ("BISECT_START", "being bisected in a worktree"))
+
+
+def held_branches(listed):
+    """{branch: why it is kept} for the worktrees in `git worktree list
+    --porcelain` output. A worktree in a rebase or a bisect prints `detached`
+    there, so its branch is read from that worktree's git dir."""
+    held, path = {}, None
+    for line in listed.splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree "):]
+        elif line.startswith("branch refs/heads/"):
+            held[line[len("branch refs/heads/"):]] = "checked out in a worktree"
+        elif line == "detached" and path:
+            # A worktree whose folder is gone answers nothing and holds nothing.
+            rc, out, _ = git(path, "rev-parse", "--path-format=absolute",
+                             *[arg for name, _ in IN_PROGRESS for arg in ("--git-path", name)])
+            for (_, why), record in zip(IN_PROGRESS, out.splitlines() if rc == 0 else []):
+                try:
+                    with open(record, encoding="utf-8", errors="replace") as f:
+                        name = f.read().strip()
+                except OSError:
+                    continue
+                # A rebase records refs/heads/<branch>, a bisect <branch>; either
+                # records something else (a SHA) when it began detached.
+                held.setdefault(name[len("refs/heads/"):] if name.startswith("refs/heads/") else name, why)
+    return held
+
+
+def sweep_branches(main, repo, rows, ctx):
+    """[(verdict, PR, repo, branch, reason)]: one per local branch of the repo
+    at `main`, then one per stale remote-tracking ref of origin. `rows` are the
+    repo's worktree rows, already judged or removed."""
+    rc, refs, err = git(main, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
+    if rc == 0:
+        rc, listed, err = git(main, "worktree", "list", "--porcelain")
+    if rc != 0:
+        return [("keep", "-", repo, "-", "branches not listed: " + first_line(err))]
+    held = held_branches(listed)
+    _, origin_head, _ = git(main, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
+    going = {r.branch: r for r in rows if r.verdict in ("remove", "removed")}
+    found, seen = [], set()
+    for line in refs.splitlines():
+        tip, ref = line.split(" ", 1)
+        branch = ref[len("refs/heads/"):]
+        seen.add(branch)
+        verdict, text, reason = "keep", "-", None
+        if is_default(branch, origin_head):
+            reason = "default branch"
+        elif branch in held and going.get(branch) and going[branch].verdict == "remove":
+            verdict, text, reason = "delete", going[branch].pr_text, "with its worktree"
+        elif branch in held:
+            reason = held[branch]
+        elif ctx.live is None:
+            reason = "repos.yaml not found; live checkouts unknown"
+        else:
+            text, reason = judge_pr(repo, branch, tip, ctx)
+        if reason is None:
+            verdict, reason = "delete", "merged, at PR head"
+            if ctx.apply:
+                # The PR lookups take time, so the worktrees are read again, and
+                # the delete names the head it expects: a branch a worktree took
+                # up or moved meanwhile is kept.
+                rc, out, err = git(main, "worktree", "list", "--porcelain")
+                now = held_branches(out) if rc == 0 else {}
+                if branch in now:
+                    verdict, reason = "keep", now[branch]
+                else:
+                    if rc == 0:
+                        rc, out, err = git(main, "update-ref", "-d", ref, tip)
+                    verdict = "deleted" if rc == 0 else "keep"
+                    if rc != 0:
+                        reason = "not deleted: " + first_line(err or out)
+        found.append((verdict, text, repo, branch, reason))
+    for branch, row in sorted(going.items()):
+        if row.verdict == "removed" and branch not in seen:
+            found.append(("deleted", row.pr_text, repo, branch, "with its worktree"))
+    if ctx.live is None:
+        return found
+    rc, out, err = git(main, "remote", "prune", "origin", *([] if ctx.apply else ["--dry-run"]))
+    if rc != 0:
+        found.append(("keep", "-", repo, "origin/*", "remote-tracking refs not pruned: " + first_line(err)))
+    for line in out.splitlines() if rc == 0 else []:
+        if line.strip().startswith("* "):
+            found.append(("pruned" if ctx.apply else "prune", "-", repo, line.split()[-1],
+                          "remote branch gone"))
+    return found
+
+
+# -- main -------------------------------------------------------------------
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--apply", action="store_true", help="remove what is safe (default: report only)")
+    parser.add_argument("--repo", help="only this repo's worktrees")
+    parser.add_argument("--worktree", help="only this worktree")
+    parser.add_argument("--repos-yaml", help="agent-skills repos.yaml (default: found automatically)")
+    parser.add_argument("--json", action="store_true", help="emit machine-readable cleanup results")
+    args = parser.parse_args(argv)
+    env, system = os.environ, platform.system()
+    repos_yaml = args.repos_yaml or find_repos_yaml(env, system)
+    ctx = Context(env, system, args.apply, repos_yaml)
+
+    repo_common = None
+    if args.repo:
+        rc, out, _ = git(args.repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        if rc != 0:
+            print("error: not a git repo: %s" % args.repo, file=sys.stderr)
+            return 2
+        repo_common = norm(out)
+    if args.worktree:
+        if not os.path.isdir(args.worktree):
+            print("error: no such worktree: %s" % args.worktree, file=sys.stderr)
+            return 2
+        candidates = [os.path.abspath(args.worktree)]
+    else:
+        candidates = []
+        for root, _ in ctx.roots:
+            candidates += discover(root)
+
+    for root, label in ([] if args.json else ctx.roots):
+        print("%s: %s%s" % (label, ctx.show(root), "" if os.path.isdir(root) else " (missing)"))
+    if ctx.live is None and not args.json:
+        print("warning: repos.yaml not found; nothing will be removed (pass --repos-yaml)")
+    if system != "Windows" and ctx.cwds is None and not args.json:
+        print("warning: could not list process working directories; no worktree will be removed")
+
+    rows = []
+    for path in sorted(set(candidates)):
+        row = Row(path)
+        inspect_local(row, ctx)
+        if repo_common and row.common != repo_common:
+            continue
+        inspect_pr(row, ctx)
+        rows.append(row)
+
+    failed = 0
+    for row in rows:
+        if row.reasons:
+            continue
+        if not ctx.apply:
+            row.verdict = "remove"
+            row.reasons.append("merged, clean, at PR head, idle")
+            continue
+        row.verdict, reason = remove(row, ctx)
+        row.reasons.append(reason)
+        failed += row.verdict == "failed"
+
+    # Branches of every repo listed above, after its worktrees are settled.
+    # A report as JSON has no place for them, so that run skips the lookups.
+    repos, branches = {}, []
+    if not args.worktree and (ctx.apply or not args.json):
+        for main, repo in [(r.main, r.repo) for r in rows] + ([repo_identity(args.repo)] if args.repo else []):
+            if main and repo:
+                repos.setdefault(norm(main), (main, repo))
+    for key in sorted(repos):
+        main, repo = repos[key]
+        branches += sweep_branches(main, repo, [r for r in rows if r.main and norm(r.main) == key], ctx)
+
+    if args.json:
+        print(json.dumps([{"path": r.path, "verdict": r.verdict, "reasons": r.reasons} for r in rows]))
+        return 1 if failed else 0
+
+    header = ("VERDICT", "PR", "CHANGES", "PUSHED", "IN USE", "PATH", "REASON")
+    table = [header] + [(r.verdict, r.pr_text, r.changes, r.pushed, r.busy, ctx.show(r.path),
+                         "; ".join(r.reasons)) for r in rows]
+    widths = [max(len(t[i]) for t in table) for i in range(len(header) - 1)]
+    for t in table:
+        print("  ".join(c.ljust(w) for c, w in zip(t, widths)) + "  " + t[-1])
+    counts = {v: sum(1 for r in rows if r.verdict == v) for v in ("remove", "removed", "keep", "failed")}
+    if ctx.apply:
+        print("%d worktrees: %d removed, %d kept, %d failed"
+              % (len(rows), counts["removed"], counts["keep"], counts["failed"]))
+    else:
+        print("%d worktrees: %d to remove, %d to keep (report only; --apply removes)"
+              % (len(rows), counts["remove"], counts["keep"]))
+    if branches:
+        header = ("VERDICT", "PR", "REPO", "BRANCH", "REASON")
+        widths = [max(len(t[i]) for t in [header] + branches) for i in range(len(header) - 1)]
+        print()
+        for t in [header] + branches:
+            print("  ".join(c.ljust(w) for c, w in zip(t, widths)) + "  " + t[-1])
+        counts = {v: sum(1 for b in branches if b[0] == v)
+                  for v in ("delete", "deleted", "keep", "prune", "pruned")}
+        local = len(branches) - counts["prune"] - counts["pruned"]
+        if ctx.apply:
+            print("%d branches: %d deleted, %d kept; %d remote-tracking refs pruned"
+                  % (local, counts["deleted"], counts["keep"], counts["pruned"]))
+        else:
+            print("%d branches: %d to delete, %d to keep; %d remote-tracking refs to prune "
+                  "(report only; --apply deletes)"
+                  % (local, counts["delete"], counts["keep"], counts["prune"]))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

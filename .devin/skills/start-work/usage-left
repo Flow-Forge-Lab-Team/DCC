@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Print what each plan has left this week, as JSON: one entry per plan.
+
+Claude, Codex and Devin are read with `codexbar usage --provider <plan>
+--json-only`, Gemini with `agy -p /usage`. Shares are percent left. A plan
+that cannot be read is `unknown` with a reason, never `empty`, and the
+command still exits 0. Entries are built from numbers and times only, so no
+account identity the source prints (email, organization, account id, login
+method) is passed on. An entry with nothing left now carries `now_resets`,
+when the window that binds resets.
+
+  usage-left [--plans claude,codex,gemini,devin]
+"""
+import argparse
+import datetime as dt
+import json
+import shutil
+import subprocess
+import tempfile
+import time
+
+PLANS = ('claude', 'codex', 'gemini', 'devin')
+WEEK_MINUTES = 10080
+TIMEOUT = 30  # seconds for one plan's read
+# Claude is below its line when its share left is under LINE_SHARE of the
+# share of the week still ahead, with more than LINE_MIN_HOURS to the reset.
+LINE_SHARE = 0.5
+LINE_MIN_HOURS = 24
+# Gemini is at its reserve with GEMINI_RESERVE percent of its week or less left.
+GEMINI_RESERVE = 25
+AGY_WINDOWS = {'weekly': WEEK_MINUTES, '5h': 300}
+
+
+def stamp(value):
+    """Epoch seconds from an ISO time, or None."""
+    try:
+        return dt.datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def iso(seconds):
+    return dt.datetime.fromtimestamp(seconds, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError('not a number')
+    return float(value)
+
+
+def window(minutes, left, resets):
+    return {'minutes': int(number(minutes)), 'left': max(0.0, min(100.0, number(left))), 'resets': stamp(resets)}
+
+
+def used(raw):
+    """A codexbar window, or None when it is no reading (a placeholder, or a field missing)."""
+    try:
+        if isinstance(raw, dict) and not raw.get('isSyntheticPlaceholder'):
+            return window(raw['windowMinutes'], 100 - number(raw['usedPercent']), raw.get('resetsAt'))
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def codexbar_windows(plan, entry):
+    """The plan's own windows from a codexbar entry, and the windows scoped to one model line."""
+    usage = entry['usage']
+    # Claude's tertiary window is one model line's week, not the plan's.
+    own = ('primary', 'secondary') if plan == 'claude' else ('primary', 'secondary', 'tertiary')
+    windows = [used(usage.get(name)) for name in own]
+    scoped = [used(usage.get('tertiary'))] if plan == 'claude' else []
+    # Only the numbers: a scoped window's id or title may name the account.
+    scoped += [used(extra.get('window')) for extra in usage.get('extraRateWindows') or [] if isinstance(extra, dict)]
+    return [w for w in windows if w], [w for w in scoped if w]
+
+
+def agy_windows(data):
+    windows = []
+    for group in data['command']['data']['groups']:
+        for bucket in group['buckets']:
+            # The 3p-* buckets are other vendors' models inside Antigravity.
+            if str(bucket.get('id', '')).startswith('gemini-') and bucket.get('window') in AGY_WINDOWS:
+                try:
+                    windows.append(window(AGY_WINDOWS[bucket['window']], 100 * number(bucket['remaining_fraction']),
+                                          bucket.get('reset_time')))
+                except (KeyError, TypeError, ValueError):
+                    pass  # an unreadable bucket is no reading
+    return windows
+
+
+def tool_of(plan):
+    return 'agy' if plan == 'gemini' else 'codexbar'
+
+
+def fetch(plan, cmd=None):
+    """The source's parsed JSON for a plan; raise Unknown with a fixed reason.
+
+    cmd replaces the source's command (a list), as the council's overrides do.
+    """
+    tool = tool_of(plan)
+    if cmd is None:
+        path = shutil.which(tool)
+        if not path:
+            raise Unknown(tool + ' not found')
+        cmd = [path]
+    argv = cmd + (['-p', '/usage', '--output-format', 'json'] if plan == 'gemini' else
+                  ['usage', '--provider', plan, '--json-only'])
+    try:
+        # agy runs the hooks of the folder it starts in: start it in an empty one.
+        with tempfile.TemporaryDirectory(prefix='usage-left-') as empty:
+            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  encoding='utf-8', errors='replace', timeout=TIMEOUT, cwd=empty)
+    except subprocess.TimeoutExpired:
+        raise Unknown('%s timed out after %ds' % (tool, TIMEOUT))
+    except OSError:
+        raise Unknown(tool + ' could not start')
+    # Never pass on the command's own output: it can name the account.
+    if done.returncode:
+        raise Unknown('%s exited %d' % (tool, done.returncode))
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        raise Unknown(tool + ' printed no JSON')
+
+
+class Unknown(Exception):
+    pass
+
+
+def read(plan, now, data=None, cmd=None):
+    """One plan's entry at epoch seconds `now`; `data` replaces the command's output, `cmd` the command."""
+    entry = {'plan': plan, 'state': 'unknown'}
+    try:
+        if data is None:
+            data = fetch(plan) if cmd is None else fetch(plan, cmd)
+        try:
+            if plan == 'gemini':
+                windows, scoped, source = agy_windows(data), [], {}
+            else:
+                [source] = [e for e in data if isinstance(e, dict)] if isinstance(data, list) else [data]
+                windows, scoped = codexbar_windows(plan, source)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise Unknown('unreadable usage')
+        weeks = [w for w in windows if w['minutes'] == WEEK_MINUTES]
+        if not weeks:
+            raise Unknown('no week window')
+        week = weeks[0]
+        if week['resets'] is not None and week['resets'] <= now:
+            raise Unknown('week reading older than its reset')
+        # A window whose reset has passed has started again: it no longer binds.
+        live = [w for w in windows if w['resets'] is None or w['resets'] > now]
+        entry.update(week_left=round(week['left'], 1),
+                     now_left=round(min([w['left'] for w in live] or [week['left']]), 1),
+                     week_resets=iso(week['resets']) if week['resets'] else None)
+        spent = [w for w in live or [week] if w['left'] <= 0]
+        if spent:
+            # Every spent window binds: the plan answers again when the last one resets.
+            last = None if any(w['resets'] is None for w in spent) else max(w['resets'] for w in spent)
+            entry['now_resets'] = iso(last) if last else None
+        if scoped:
+            entry['scoped'] = [{'minutes': w['minutes'], 'left': round(w['left'], 1),
+                                'resets': iso(w['resets']) if w['resets'] else None} for w in scoped]
+        empty = week['left'] <= 0
+        if plan == 'codex':
+            # Codex's credits carry it past an empty week; nothing else counts as usage left.
+            credits = source.get('credits') if isinstance(source.get('credits'), dict) else {}
+            try:
+                if credits.get('balanceReadSucceeded') is False:
+                    raise ValueError
+                entry['credits'] = number(credits['remaining'])
+            except (KeyError, ValueError):
+                if empty:
+                    raise Unknown('week used up and credit balance unreadable')
+            empty = empty and entry.get('credits') == 0
+        entry['state'] = 'empty' if empty else 'ok'
+        if plan == 'claude':
+            entry['below_line'] = below_line(week, now)
+        if plan == 'gemini':
+            entry['at_reserve'] = week['left'] <= GEMINI_RESERVE
+    except Unknown as error:
+        entry = {'plan': plan, 'state': 'unknown', 'reason': str(error)}
+    return entry
+
+
+def can_answer(entry):
+    """Whether the plan can answer now: something left in the week and in the short window.
+
+    Codex's credits carry it past empty windows. A plan that was not read is
+    not known to be empty, so this is true for it.
+    """
+    if entry.get('state') == 'unknown':
+        return True
+    return entry.get('state') == 'ok' and (entry.get('now_left', 0) > 0 or entry.get('credits', 0) > 0)
+
+
+def resets(entry):
+    """When an empty plan can answer again: the binding window's reset, else the week's, or None."""
+    # A spent window with no readable reset leaves the time unknown, not the week's.
+    return entry['now_resets'] if 'now_resets' in entry else entry.get('week_resets')
+
+
+def line(resets, now):
+    """Claude's line in percent of its week: LINE_SHARE of the share of the week still ahead of `resets`."""
+    hours = (resets - now) / 3600
+    return LINE_SHARE * max(0.0, min(1.0, hours * 60 / WEEK_MINUTES)) * 100
+
+
+def below_line(week, now):
+    if week['resets'] is None:
+        return False
+    return (week['resets'] - now) / 3600 > LINE_MIN_HOURS and week['left'] < line(week['resets'], now)
+
+
+def read_all(now=None, plans=PLANS):
+    now = time.time() if now is None else now
+    return [read(plan, now) for plan in plans]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--plans', default=','.join(PLANS))
+    args = ap.parse_args()
+    plans = [p for p in args.plans.split(',') if p]
+    unknown = sorted(set(plans) - set(PLANS))
+    if unknown:
+        ap.error('unknown plan: ' + ', '.join(unknown))
+    print(json.dumps(read_all(plans=plans), indent=2))
+
+
+if __name__ == '__main__':
+    main()

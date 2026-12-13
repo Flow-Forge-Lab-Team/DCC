@@ -1,0 +1,4 @@
+interface:
+  display_name: "Start Work"
+  short_description: "Implement, review and finish one issue"
+  default_prompt: "Use $start-work to carry this issue through checks, independent review and the merge gate."

@@ -1,0 +1,32 @@
+{
+ "about": "Who reviews and who judges a change, by the builder's family. The council script seats from this table. A row's reviewers are slots in order: every slot sits, and within a slot a later reviewer sits only when no earlier one of it can. Judges are in order, one judges. A Fusion pair gets the row of its lead's family and the fusion judges. Names map a family name or a model line's name to a family; never a version.",
+ "rules": ["M3", "T4", "R1", "R3", "R4", "R5", "J3", "F1", "N6"],
+ "names": {
+  "anthropic": "anthropic", "claude": "anthropic", "opus": "anthropic", "sonnet": "anthropic",
+  "haiku": "anthropic", "fable": "anthropic",
+  "openai": "openai", "gpt": "openai", "sol": "openai", "astra": "openai", "codex": "openai",
+  "google": "google", "gemini": "google", "neon": "google",
+  "cognition": "cognition", "swe": "cognition"
+ },
+ "reviewers": {
+  "sol": {"family": "openai", "seats": ["codex", "sol"], "how": "the Codex CLI at medium effort, else Devin's newest Sol at medium"},
+  "claude": {"family": "anthropic", "seats": ["claude"], "how": "the claude CLI at medium effort"},
+  "gemini": {"family": "google", "seats": ["gemini"], "how": "agy at medium effort, while its quota read shows some left"},
+  "swe": {"family": "cognition", "seats": ["swe"], "how": "Devin's newest Free SWE model at medium effort"}
+ },
+ "rows": {
+  "anthropic": {"reviewers": [["sol", "gemini", "swe", "claude"]], "judges": ["gemini", "claude"]},
+  "google": {"reviewers": [["sol", "claude", "swe"]], "judges": ["claude"]},
+  "openai": {"reviewers": [["claude", "gemini", "swe"]], "judges": ["gemini", "claude"]},
+  "cognition": {"reviewers": [["sol", "claude", "gemini"]], "judges": ["gemini", "claude"]}
+ },
+ "fusion": {"judges": []},
+ "builders": {
+  "about": "Who builds next (M1, M2, M4, M6): `council builder` offers the first line of the order whose CLI is installed here and whose plan is not empty. A Claude line whose own week is used up is passed over. A line under `only` builds only an issue of that size: small at `small_lines` estimated changed lines or fewer, larger above that or with no estimate. `openai_line` is the OpenAI builder line. SWE builds only as a model its login marks Free. A line in `never_builds_or_reviews` is refused as a round's builder. Model lines, never a version.",
+  "order": ["opus", "fable", "neon", "openai_line", "swe"],
+  "only": {"neon": "small", "openai_line": "larger"},
+  "small_lines": 200,
+  "openai_line": "sol",
+  "never_builds_or_reviews": ["grok"]
+ }
+}

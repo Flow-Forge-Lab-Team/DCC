@@ -1,0 +1,22 @@
+version: 1
+compatibility:
+  mode: portable
+  explicit_portable: true
+  harnesses:
+    - claude
+    - codex
+    - grok
+    - cursor
+    - devin
+requirements:
+  tools:
+    - name: git
+      required: true
+    - name: gh
+      required: true
+    - name: python3
+      required: true
+    - name: bash
+      required: false
+    - name: jq
+      required: false

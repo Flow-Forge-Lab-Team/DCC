@@ -1,0 +1,131 @@
+name: Review gate
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, converted_to_draft, synchronize, labeled, unlabeled, edited]
+  # The gate reads no review text and no thread. A review counts only when it
+  # can change the PR's review decision, which holds the PR on
+  # CHANGES_REQUESTED: the job `if` admits a changes-requested or approving
+  # review and a dismissal, and skips a commenting review.
+  pull_request_review:
+    types: [submitted, dismissed]
+  # The weekly schedule refreshes every open PR, so a change no event announced
+  # is still picked up. Events cover the rest, so daily runs bought nothing.
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'PR number to refresh; empty refreshes every open PR'
+        required: false
+        type: string
+  issue_comment:
+    types: [created, edited, deleted]
+  # Suites from other GitHub Apps (Vercel, RWX, ...) re-trigger the gate; the job
+  # `if` skips Actions suites and suites with no PR. workflow_run cannot replace
+  # it: workflow_run sees only Actions workflows. Actions suites are covered by
+  # workflow_run below, which listens only to workflows whose checks land on PR
+  # heads: CI/check/test-style names and Claude review. Patterns are globs;
+  # none matches 'Review gate'.
+  check_suite:
+    types: [completed]
+  workflow_run:
+    workflows: ['ci', '*CI*', 'check', 'test', '*test*', '*Test*', '*quality gates', 'Claude*']
+    types: [completed]
+
+permissions: {}
+
+# One group per PR. A running evaluation finishes; a newer event waits as the
+# group's one pending run, and a still newer one replaces it before it starts.
+# A burst of events therefore bills two runs, not one per event (cancelling a
+# started run still bills its minute), and the last run reads the PR after the
+# newest event. Completed runs without a PR number (default-branch
+# runs, forks) group by commit; schedule and unscoped dispatch share 'batch'.
+# A run whose job the `if` below skips gets its own '-ignored-' group, so it
+# cannot cancel a real run: each event's clause here is the exact negation of
+# its clause there (tests/test_github_gate.py evaluates both). Every run that
+# can cancel another re-reads that PR's head and republishes review-gate and
+# skill-copies, so a cancelled run cannot leave a stale status behind.
+concurrency:
+  group: review-gate-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr || github.event.check_suite.pull_requests[0].number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || 'batch' }}${{ ((github.event_name == 'workflow_run' && !((github.event.workflow_run.conclusion != 'skipped' || github.event.workflow_run.event == 'pull_request') && github.event.workflow_run.name != 'Review gate' && (github.event.workflow_run.head_repository.full_name != github.repository || github.event.workflow_run.head_branch != github.event.repository.default_branch))) || (github.event_name == 'check_suite' && !(github.event.check_suite.app.slug != 'github-actions' && github.event.check_suite.pull_requests[0].number != null)) || (github.event_name == 'issue_comment' && !(github.event.issue.pull_request && (contains(github.event.comment.body, 'PC check:') || contains(github.event.changes.body.from, 'PC check:')))) || (github.event_name == 'pull_request_review' && !(github.event.action == 'dismissed' || contains(fromJSON('["changes_requested","approved"]'), github.event.review.state))) || (github.event_name == 'pull_request' && !((!contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || contains(fromJSON('["needs-greg","needs-pc"]'), github.event.label.name)) && (github.event.action != 'edited' || contains(toJSON(github.event.changes), '"body"')) && ((github.event.pull_request.draft != true && vars.GATE_CI_DRIVES_HEADS != 'true') || !contains(fromJSON('["opened","synchronize"]'), github.event.action))))) && format('-ignored-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    # Skipped jobs are not billed. Never re-trigger on our own runs. A
+    # completed run whose jobs were all skipped (a Claude run for a comment
+    # it ignores) adds only skipped checks, which the gate ignores, so it
+    # is not re-evaluated; each such run used to cost a billed minute. A
+    # pull_request run is the exception: the gate waits for it to complete,
+    # however it ends, so its completion always re-evaluates. Runs on
+    # the default branch itself (comment-triggered Claude runs, CI on main) put
+    # no checks on a PR head; a fork PR from its own `main` is not one. The gate
+    # reads the PR body (Needs PC) and, from comments, only person-posted
+    # `PC check:` results, so a comment counts only on a PR and only when it is
+    # or was one; body edits count, title and base edits do not. Labels count
+    # only when they hold or release the gate (needs-greg, needs-pc). A review
+    # counts only when it can change the review decision. check_suite counts
+    # only for non-Actions apps on a PR. Draft opens and pushes skip the
+    # direct evaluation. Returning to draft and relevant body or label
+    # changes still refresh any old status; ready_for_review re-evaluates.
+    # A repo where every PR head gets a
+    # pull_request run of a workflow the workflow_run list matches sets the
+    # repository variable GATE_CI_DRIVES_HEADS to 'true': that run's completion
+    # evaluates each new head, so opened and synchronize start nothing there.
+    if: >-
+      (github.event_name != 'workflow_run' ||
+       ((github.event.workflow_run.conclusion != 'skipped' || github.event.workflow_run.event == 'pull_request') && github.event.workflow_run.name != 'Review gate' && (github.event.workflow_run.head_repository.full_name != github.repository || github.event.workflow_run.head_branch != github.event.repository.default_branch))) &&
+      (github.event_name != 'check_suite' ||
+       (github.event.check_suite.app.slug != 'github-actions' && github.event.check_suite.pull_requests[0].number != null)) &&
+      (github.event_name != 'issue_comment' ||
+       (github.event.issue.pull_request && (contains(github.event.comment.body, 'PC check:') || contains(github.event.changes.body.from, 'PC check:')))) &&
+      (github.event_name != 'pull_request_review' ||
+       (github.event.action == 'dismissed' || contains(fromJSON('["changes_requested","approved"]'), github.event.review.state))) &&
+      (github.event_name != 'pull_request' ||
+       ((!contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || contains(fromJSON('["needs-greg","needs-pc"]'), github.event.label.name)) && (github.event.action != 'edited' || contains(toJSON(github.event.changes), '"body"')) && ((github.event.pull_request.draft != true && vars.GATE_CI_DRIVES_HEADS != 'true') || !contains(fromJSON('["opened","synchronize"]'), github.event.action))))
+    permissions:
+      # gh pr checks reads checkSuite.workflowRun in its GraphQL query.
+      actions: read
+      statuses: write
+      pull-requests: read
+      contents: read
+      checks: read
+      issues: read
+    # The job needs only bash, python3, gh and jq, which ubuntu-slim ships;
+    # it bills a third of a standard runner and fits its 15-minute limit.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Never execute a PR's gate implementation with a write token.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Check installed gate
+        id: installed
+        run: |
+          if [ -f skills/start-work/github-status.py ] || [ -f .agents/skills/start-work/github-status.py ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Bootstrap pending status
+        if: steps.installed.outputs.ready != 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const number = context.payload.pull_request?.number || context.payload.issue?.number;
+            if (!number) return;
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: number});
+            const {data: existing} = await github.rest.repos.getCombinedStatusForRef({...context.repo, ref: pr.head.sha, per_page: 100});
+            for (const name of ['review-gate', 'skill-copies']) {
+              if (existing.statuses.some(s => s.context === name)) continue;
+              await github.rest.repos.createCommitStatus({...context.repo, sha: pr.head.sha,
+                context: name, state: 'pending', description: 'Waiting for initial gate installation'});
+            }
+      - name: Publish gate and skill copy statuses
+        if: steps.installed.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gate=.agents/skills/start-work/github-status.py
+          if [ -f skills/start-work/github-status.py ]; then gate=skills/start-work/github-status.py; fi
+          python3 "$gate"

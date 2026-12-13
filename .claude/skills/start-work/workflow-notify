@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Best-effort, opt-in Discord notification for explicit workflow closeout."""
+
+import argparse
+try:
+    import fcntl
+except ImportError:  # The bundle is also installed on Windows.
+    fcntl = None
+import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+
+
+DEADLINE = 10
+FIELDS = {'event_id', 'workflow', 'repo', 'issue_ids', 'status', 'pr_url', 'next_action'}
+WORKFLOWS = ('linear-issue-classic', 'issue-flow', 'flow-driver', 'start-work')
+
+
+class NotificationError(Exception):
+    pass
+
+
+def remaining(end):
+    left = end - time.monotonic()
+    if left <= 0:
+        raise NotificationError('timeout')
+    return left
+
+
+def event_from(path):
+    if path.stat().st_size > 32768:
+        raise NotificationError('invalid-event')
+    event = json.loads(path.read_text())
+    if not isinstance(event, dict) or set(event) - FIELDS:
+        raise NotificationError('invalid-event')
+    for key in ('event_id', 'workflow', 'repo', 'status', 'next_action'):
+        if not isinstance(event.get(key), str) or not event[key].strip():
+            raise NotificationError('invalid-event')
+    if event['workflow'] not in WORKFLOWS or event['status'] not in ('completed', 'needs-input'):
+        raise NotificationError('invalid-event')
+    if len(event['event_id']) > 200 or len(event['repo']) > 200 or len(event['next_action']) > 20000:
+        raise NotificationError('invalid-event')
+    ids = event.get('issue_ids')
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 20 or any(not isinstance(i, str) or not re.fullmatch(r'[A-Za-z0-9_.#/-]{1,100}', i) for i in ids):
+        raise NotificationError('invalid-event')
+    pr = event.get('pr_url')
+    if pr is not None:
+        if not isinstance(pr, str) or len(pr) > 500:
+            raise NotificationError('invalid-event')
+        link = urllib.parse.urlsplit(pr)
+        if link.scheme != 'https' or not link.hostname or link.username or link.password:
+            raise NotificationError('invalid-event')
+    if event['status'] == 'completed' and not pr:
+        raise NotificationError('invalid-event')
+    return event
+
+
+def config_from(path):
+    if not path.is_file():
+        return None
+    if path.stat().st_size > 4096:
+        raise NotificationError('invalid-config')
+    config = json.loads(path.read_text())
+    if not isinstance(config, dict) or config.get('enabled') is not True:
+        return None
+    service = config.get('keychain_service')
+    account = config.get('keychain_account', getpass.getuser())
+    if any(not isinstance(value, str) or not 1 <= len(value) <= 200 for value in (service, account)):
+        raise NotificationError('invalid-config')
+    return service, account
+
+
+def webhook_from_keychain(service, account, end):
+    try:
+        proc = subprocess.run(['security', 'find-generic-password', '-w', '-s', service, '-a', account],
+                              capture_output=True, timeout=min(3, remaining(end)), check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        raise NotificationError('credential-unavailable') from None
+    if proc.returncode:
+        raise NotificationError('credential-unavailable')
+    url = proc.stdout.decode('utf-8', errors='replace').strip()
+    parts = urllib.parse.urlsplit(url)
+    if (parts.scheme != 'https' or parts.hostname != 'discord.com' or parts.port not in (None, 443)
+            or parts.username or parts.password or parts.fragment
+            or not re.fullmatch(r'/api/webhooks/[0-9]+/[A-Za-z0-9_-]+', parts.path)
+            or parts.query):
+        raise NotificationError('invalid-destination')
+    return url + '?wait=true'
+
+
+def private_state(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if not path.is_dir() or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise NotificationError('invalid-state')
+
+
+def message(event):
+    def safe(value):
+        return value.replace('@', '@\u200b').replace('\r', ' ').replace('\n', ' ')
+    prefix = '\n'.join((f"Workflow: {safe(event['workflow'])}", f"Status: {safe(event['status'])}",
+                        f"Repo: {safe(event['repo'])}", f"Issues: {safe(', '.join(event['issue_ids']))}",
+                        f"PR: {safe(event.get('pr_url') or 'none')}", 'Next action: '))
+    if len(prefix) >= 2000:
+        raise NotificationError('invalid-event')
+    return prefix + safe(event['next_action'])[:2000 - len(prefix)]
+
+
+def send(url, content, end):
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, fp, code, msg, headers, newurl):
+            return None
+
+    payload = json.dumps({'content': content, 'allowed_mentions': {'parse': [], 'replied_user': False}}).encode()
+    req = urllib.request.Request(url, data=payload, headers={'Content-Type': 'application/json',
+                          'User-Agent': 'DiscordBot (https://github.com/Flow-Forge-Lab-Team/agent-skills, 1.0)'}, method='POST')
+    try:
+        urllib.request.install_opener(urllib.request.build_opener(NoRedirect))
+        with urllib.request.urlopen(req, timeout=remaining(end)) as response:
+            if response.status not in (200, 204):
+                raise NotificationError('http-error')
+    except NotificationError:
+        raise
+    except Exception:
+        raise NotificationError('delivery-failed') from None
+
+
+def notify(args, end):
+    config = config_from(args.config)
+    if config is None:
+        return 'notification skipped: disabled'
+    event = event_from(args.event)
+    content = message(event)
+    url = webhook_from_keychain(*config, end)
+    if args.dry_run:
+        return 'notification dry-run: validated'
+    private_state(args.state_dir)
+    digest = hashlib.sha256(event['event_id'].encode()).hexdigest()
+    lock_path = args.state_dir / (digest + '.lock')
+    with lock_path.open('a+b') as lock:
+        os.fchmod(lock.fileno(), 0o600)
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(min(0.05, remaining(end)))
+        marker = args.state_dir / (digest + '.sent')
+        if marker.exists():
+            return 'notification skipped: already sent'
+        send(url, content, end)
+        # ponytail: this marker deduplicates only on this host; a crash after
+        # remote acceptance can leave delivery ambiguous until a retry.
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.close(fd)
+    return 'notification delivered'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--event', type=Path, required=True)
+    parser.add_argument('--config', type=Path, default=Path.home() / '.config/agent-work/notifications.json')
+    parser.add_argument('--state-dir', type=Path, default=Path.home() / '.local/state/agent-work/notifications')
+    parser.add_argument('--dry-run', action='store_true')
+    args = parser.parse_args()
+    if fcntl is None or any(not hasattr(signal, name) for name in
+                            ('SIGALRM', 'ITIMER_REAL', 'setitimer')):
+        print('notification skipped: unsupported-platform')
+        return
+    end = time.monotonic() + DEADLINE
+
+    def alarm(_signum, _frame):
+        raise NotificationError('timeout')
+
+    signal.signal(signal.SIGALRM, alarm)
+    signal.setitimer(signal.ITIMER_REAL, DEADLINE)
+    result = None
+    error = None
+    try:
+        try:
+            result = notify(args, end)
+        except (NotificationError, OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            error = exc
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    except NotificationError as exc:
+        # A pending one-shot alarm can arrive during cancellation. Preserve
+        # an already completed result/error; report only after disarming.
+        if result is None and error is None:
+            error = exc
+        signal.signal(signal.SIGALRM, signal.SIG_IGN)
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    if error is not None:
+        reason = str(error) if isinstance(error, NotificationError) else 'invalid-input-or-io'
+        result = f'notification skipped: {reason}'
+    print(result)
+
+
+if __name__ == '__main__':
+    main()

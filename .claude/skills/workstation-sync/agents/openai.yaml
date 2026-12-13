@@ -1,0 +1,6 @@
+interface:
+  display_name: "Workstation Sync"
+  short_description: "Verify and advance opted-in workstation checkouts"
+  default_prompt: "Use $workstation-sync to check selected workstation repositories and report safe advancement or the next action."
+policy:
+  allow_implicit_invocation: false

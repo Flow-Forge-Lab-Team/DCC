@@ -1,0 +1,4 @@
+interface:
+  display_name: "New Issue"
+  short_description: "Write a tracker issue for the shared workflow"
+  default_prompt: "Use $new-issue to write a focused issue with checkable acceptance criteria."

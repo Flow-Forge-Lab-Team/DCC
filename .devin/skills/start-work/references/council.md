@@ -1,0 +1,172 @@
+# Council review
+
+A council reviews one change before its PR is marked ready. Each seat is an
+independent reviewer that reads the change fresh, read-only.
+The session that built the change convenes the council with one blocking
+command and reads the findings from that command's output.
+
+`python3 <path>/council --help` has the commands, the ledger format and the
+exit codes. `council-brief.md` beside the script is what every seat is told:
+what to look for, the severity definitions and the reply format. Grade
+findings against it.
+
+## 1. Freeze
+
+Commit the work (`scripts/check` green, `git status --short` clean). Save the
+issue text to a file outside the worktree: `council` validates top-level
+`Proof:` (`--intent <text>` with `--proof <type>` if no issue file), `Bundle:`
+for multi-issue PRs (N6), and the 1,000 hand-written line cap (lifted only by
+`Size: exception (<why>)` present at round 1, before any size refusal).
+
+When refused for size and the work cannot be split: add `needs-greg`, comment
+the count and why, notify with [notifications](notifications.md), and stop.
+
+## 2. Convene
+
+`council round --base origin/<default-branch> --issue <file>` seats available
+reviewers of the builder's row in `council-table.json` in parallel and
+automatically runs the judge when a blocker or should is raised; run it in the
+background and wait for the entire command (including fallbacks and sequential
+judge attempts) to complete rather than cutting it off on a per-seat timeout.
+Set the builder via `--builder <model>`, `COUNCIL_BUILDER`, or the PR body's
+`Model:` line (`<lead> + <sidekick>` for Fusion).
+
+- Exit 4 (a seat gave no verdict): rerun once with `--seats <name>` (add
+  `--timeout 1500` in the background if it timed out); if no seat still returns
+  a verdict after the rerun and any fallback, set Current handoff for a machine
+  that has the row's reviewers and stop. Never seat a reviewer by hand.
+- Exit 3 (no row reviewer can sit on this machine): set Current handoff for a
+  machine that has them and stop.
+- One-family review on a `Risk: high` PR waits rather than passing (no
+  `needs-greg`). Where a reviewer outside the builder's families can sit,
+  `council round --base origin/<default-branch>` joins the first one into the
+  latest round without consuming a round, then run `council pass`.
+
+## 3. Answer
+
+`council round` automatically runs the judge from `council-table.json` on every
+raised blocker or should and prints an action (`fix`, `skip`, `ask`, or
+`no judge`) and plain sentence. Run `council judge` manually only if a round
+was left unjudged.
+
+- `fix`: fix it, or dispute it with evidence.
+- `skip`: `council` auto-declines it with the judge's plain sentence by default.
+  Leave it out of `--ledger` and run `council pass` if no actionable findings
+  remain. Only pass `--override-skip <id>` on `council round --since` for
+  private data, a secret in the diff, or a live repro showing everyday use hits it.
+- `ask`, `no opinion`, or `no judge`: decide by the rules below and keep going;
+  do not stop for the owner.
+
+Check each kept finding against the code (`council` drops findings without a
+valid citation or severity before judging). Put every actionable (`fix`, `ask`,
+`no opinion`, or `no judge`) blocker and should in a ledger file (one per line:
+`<id> fixed <sha>`, `<id> disputed: <evidence>`, or `<id> declined: <reason>`);
+`skip`ped findings auto-decline:
+
+- Under `Proof: tests`, write a test that fails without the fix; under
+  `refactor` or `none`, add no new test.
+- List each skipped or asked finding in the PR body under `Known limits` (plain
+  sentence and action taken).
+
+**Scope is fixed.** Do not let repeated reviews cause scope creep: the change
+does what the issue asks and no more.
+
+- Prefer deleting or narrowing code over adding guards, options, or helpers.
+- Decline any finding that adds a new capability into a follow-up issue
+  (`<id> declined: follow-up <issue>`).
+- Decline failures requiring two unusual conditions together, wider
+  compatibility, or tests for paths outside the acceptance criteria.
+- One fix commit per round, plus a separate commit for exempt fixes (`harm=serious`
+  or citing an AC where the judge did not answer `criterion=no`), staying under
+  the round fix cap (larger of 60 lines or 15% of round 1 hand-written lines).
+  If over cap, cut the fix or decline into a follow-up issue before reconvening.
+
+## 4. Reconvene
+
+For `fixed` or `disputed` findings, push and run
+`council round --since <previous round's head> --ledger <file>`. Maximum three
+rounds total, plus at most one confirmation after round 3 for findings first
+raised in round 3 and marked `fixed <sha>` in its ledger.
+
+## 5. Pass
+
+When every blocker and should is resolved, skipped, or declined: push, run
+`council pass` (with `--ledger <file>` if actionable findings were declined
+after the last round; omitted `skip`s auto-decline), and paste the printed
+`Council:`, `Proof:`, `Bundle:`, and any `Known limits:` / one-family lines
+into the PR body. A Claude Code cloud session that cannot
+write to GitHub (exit 5) hands the pushed head to a Mac session. Any commit pushed
+after a pass needs `council round --since <passed head>` and a new pass.
+
+Stuck when round 3 ends with an open finding a confirmation cannot cover or
+leaves open, or after two replies on a disputed finding: add `needs-greg`,
+comment both sides in two or three lines each, notify with
+[notifications](notifications.md), and stop. Only the owner restarts a stuck
+council (`--restart-stuck "<decision>"`).
+
+## 6. After a rebase
+
+Resolve conflicts per [sharing a file](before-starting.md#sharing-a-file), never
+editing generated skill copies by hand. When no blocker or should is open, push
+and run `council round --base origin/<default-branch> --issue <file> --rebased`
+(adding `--ledger <file>` for declined findings) to open a fresh three-round
+council on the rebased head.
+
+## Taking over
+
+A builder in another checkout or on another machine continues the same
+council: read the PR's council record and the issue's Current handoff, check
+out the PR's pushed head (`gh pr checkout <n>`), and run the next council
+command. `council round`, `judge` and `pass` first read the record
+on the branch's open PR; `brief` and `seats` never do.
+
+- The rounds, findings, ledger, the three-round cap and how the council ended
+  come with it. A fix round goes to the seats that raised the findings. On a
+  machine with no CLI for one of them it is refused, and the message names
+  the reviewer and the CLIs that provide it: hand over to a machine that has
+  one.
+- A record on the PR that is ahead of the local copy replaces it. Local
+  rounds the PR lacks are published. When the two parted, so neither
+  continues the other, the command refuses, names both and changes nothing:
+  keep one by hand.
+- Only a record by an account with write access to the repo (its
+  permission, not its author association, decides), or by an App installed
+  on it, is read. With no open PR, or no `gh`, the local copy
+  stands; when `gh` cannot answer, or a record cannot be read, the command
+  refuses.
+- A fix round whose head is not in the branch as pushed to origin, a fix
+  that was never pushed, still counts toward the three rounds. Its follow-ups
+  and new findings are set aside, the findings it answered are open again,
+  and the command names the head: make that fix again and review it in a fix
+  round. A checkout that does not hold the pushed head is told to pull first.
+
+## The record on the PR
+
+After every `council round`, `judge` and `pass`, each council of
+the branch is on its open PR: one comment per council, edited in place, and
+nothing is posted when it is unchanged. With no open PR, or when `gh` cannot
+write, the command ends as before and says `record not published`; the next
+council command publishes it. On a head the latest council already passed,
+`council pass` puts back a missing record or status and changes nothing else:
+run it once on a PR that passed before records were published.
+
+Briefs, replies, diffs and logs stay local, and `state.json` stays the
+working copy. A finding about private data names the file and line, never the
+value.
+
+Other tools read the comment without this script (FLO-5020's report), so its
+form is a contract: change it only together with them.
+
+- Line 1: `<!-- council-record branch=<branch> council=<n> -->`, the branch
+  percent-encoded and `n` counting the branch's councils from 1.
+- Then a summary for people: how the council ended, the builder's and the
+  reviewers' families and whether the PR waits, each round with its head
+  and builder, each seat with its family, model, verdict, seconds and why it
+  sat, each seat that did not sit and why, the missing family when one family
+  reviewed the round, and each finding with its outcome.
+- Then, in a `json` code block, one line starting `{"council_record":1,`:
+  JSON with `branch`, `council` (`n`), and `record` (`<`, `>`, `&`, backticks,
+  and `@` escaped with `\u`).
+- The `council` status links the comment as its `target_url`, and its
+  description ends ` record sha256:<16 hex digits>`: the start of the
+  SHA-256 of that line's UTF-8 bytes, without the line break.
