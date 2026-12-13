@@ -157,7 +157,8 @@ struct QuietNight
                 Say(Jack,"My boots are downstairs. Of course they are.");
                 Say(Jack,"Two clogs. One sock. Good enough.");
             }
-            else Say(Jack,"Keys. Loose change. A receipt for a bag of cat food."); break;
+            else Say(Jack,"Keys. Loose change. A receipt for a bag of cat food.");
+            break;
         case Door:
             if (!Seen) Say(Jack,"That came from the window.");
             else if (!Dressed) Say(Jack,"It's below zero. At least grab the jacket.");
