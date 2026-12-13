@@ -16,6 +16,11 @@ private:
     UPROPERTY() TObjectPtr<class UCameraComponent> Lens;
     UPROPERTY() TObjectPtr<class URectLightComponent> TV;
     UPROPERTY() TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Snow;
+    UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> Coat;
+    UPROPERTY() TObjectPtr<class URectLightComponent> Bounce;
+    bool SeatDuchess();
+    void Perform(double T);
+    double StreetStart = 0;
     void Frame(int Index);
     int View = 0;
 #if !UE_BUILD_SHIPPING

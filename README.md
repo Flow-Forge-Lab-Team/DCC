@@ -21,4 +21,4 @@ These documents describe the approved design. The [DCC project](https://linear.a
 
 ## Current build
 
-The [M1.2 apartment](docs/m1/environment.md) opens on the living room at 2:17 a.m. Press **F** to fly, **WASD** to move, mouse to look and **Q/E** to descend or rise. Press **R** for the wide, **Space** for the next camera or **Escape** to quit. Launch with `-Courtyard` for [M0](M0.md). See the [M1.1 insert and concept studies](docs/m1/README.md) for the original benchmark.
+The [M1.3 listening study](docs/m1/listening.md) opens at 2:17 a.m. in the [M1.2 apartment](docs/m1/environment.md). Duchess hears the car outside. Jack remains in Blender for fitting. Building now requires Blender 5.2.1 as well as Unreal. Press **F** to fly, **WASD** to move, mouse to look and **Q/E** to descend or rise. Press **Space** to cycle the cameras, including four new sofa views. Press **R** for the wide or **Escape** to quit. Launch with `-Courtyard` for [M0](M0.md). See the [M1.1 insert and concept studies](docs/m1/README.md) for the original benchmark.
