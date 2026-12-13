@@ -17,6 +17,7 @@ from mathutils import Vector as V
 root = Path(sys.argv[-1])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
+high = indoor = False
 N = 11
 cols = 16
 scene.render.engine = "CYCLES"
@@ -266,9 +267,9 @@ def draw(frame, d, entry=None):
                 (lift + 9, 7.1, 13),
                 (lift + 11, 6.1, 9),
             ],
-            [ink, "605269", navy, "44374b"],
+            (sock if sign == 1 else skin) if indoor else [ink, "605269", navy, "44374b"],
         )
-        for u in [-2, 2]:
+        for u in ([] if indoor else [-2, 2]):
             blob((x + u, dy + 13, lift + 9.75), (0.85, 1.4, 0.5), ink, 6)
         bottom = knee.lerp(hip, 0.37)
         tube(
@@ -349,24 +350,25 @@ def draw(frame, d, entry=None):
         ],
         sock,
     )
-    for sign in [-1, 1]:
-        tube(
-            [
-                ((sign * 6, 17, h), 1.2, 1.2),
-                ((sign * 6, 18, h + 7), 1.2, 1.2),
-                ((sign * 8, lean * 0.65 + 17, h + 35), 1.4, 1.4),
-                ((sign * 16, lean + 12, h + 50), 4, 3.6),
-                ((sign * 17, lean + 10, h + 53), 3, 2.5),
-            ],
-            [dark, seam, warm, coat],
-        )
-        # Fold the collar away from the thermal and pick out the pocket flap.
-        line((sign * 9, lean + 16, h + 35), (sign * 18, lean + 12, h + 48), 1.6, dark)
-        line((sign * 13, lean + 15, h + 32), (sign * 21, lean + 10, h + 33), 1.6, seam)
-        line((sign * 13, lean + 15, h + 33), (sign * 21, lean + 10, h + 34), 1.1, warm)
-        line((0, lean * .8 - 18, h + 35), (sign * 21, lean * .85 - 11, h + 38), 1.2, seam)
-        line((0, lean * .8 - 18, h + 36), (sign * 21, lean * .85 - 11, h + 39), 0.6, warm)
-    band(0, lean, [(h + 48, 12, 10), (h + 53, 16, 12), (h + 56, 17, 12)], [dark, rust])
+    if not indoor:
+        for sign in [-1, 1]:
+            tube(
+                [
+                    ((sign * 6, 17, h), 1.2, 1.2),
+                    ((sign * 6, 18, h + 7), 1.2, 1.2),
+                    ((sign * 8, lean * 0.65 + 17, h + 35), 1.4, 1.4),
+                    ((sign * 16, lean + 12, h + 50), 4, 3.6),
+                    ((sign * 17, lean + 10, h + 53), 3, 2.5),
+                ],
+                [dark, seam, warm, coat],
+            )
+            # Fold the collar away from the thermal and pick out the pocket flap.
+            line((sign * 9, lean + 16, h + 35), (sign * 18, lean + 12, h + 48), 1.6, dark)
+            line((sign * 13, lean + 15, h + 32), (sign * 21, lean + 10, h + 33), 1.6, seam)
+            line((sign * 13, lean + 15, h + 33), (sign * 21, lean + 10, h + 34), 1.1, warm)
+            line((0, lean * .8 - 18, h + 35), (sign * 21, lean * .85 - 11, h + 38), 1.2, seam)
+            line((0, lean * .8 - 18, h + 36), (sign * 21, lean * .85 - 11, h + 39), 0.6, warm)
+        band(0, lean, [(h + 48, 12, 10), (h + 53, 16, 12), (h + 56, 17, 12)], [dark, rust])
     z = h + 72
     y = lean + 3 + 4 * crouch
     for j in range(7):
@@ -377,10 +379,12 @@ def draw(frame, d, entry=None):
     def tr(p):
         xx = p.y * cos(ang) - p.x * sin(ang)
         yy = -p.y * sin(ang) - p.x * cos(ang)
+        # Orthographic ground projection for chapter exploration at 50 degrees.
+        depth, height = (.766, .643) if high else (.436, .9)
         return (
             xx + offset.x + 200 * (colno + 0.5 - cols / 2),
-            yy * 0.9 - p.z * 0.436,
-            (yy - offset.y) * 0.436 + p.z * 0.9 + 250 * ((N - 1) / 2 - row) - 77,
+            yy * height - p.z * depth,
+            (yy - offset.y) * depth + p.z * height + 250 * ((N - 1) / 2 - row) - 77,
         )
 
     nx, _, nz = tr(V((0, lean + 1, h + 47)))
@@ -421,3 +425,20 @@ assert len(shadows) == N * cols * 51 * 4
 (root / "Shadows.bin").write_bytes(shadows)
 scene.render.filepath = str(root / "Jack.png")
 bpy.ops.render.render(write_still=True)
+
+# The entry descent and the standalone courtyard keep the original lens.
+# Reproject each walking pose from its geometry for the higher chapter view.
+high = True
+N = 8
+scene.render.resolution_y = N * 320
+for indoor in (False, True):
+    for obj in list(scene.objects):
+        if obj.type == "MESH":
+            bpy.data.objects.remove(obj, do_unlink=True)
+    if indoor:
+        dark, rust, coat, seam, warm = "88664f", "b78e68", "dbbd97", "9d7754", "ffdeb5"
+    for row in range(N):
+        for colno in range(cols):
+            draw(colno, row)
+    scene.render.filepath = str(root / ("Thermal.png" if indoor else "Overhead.png"))
+    bpy.ops.render.render(write_still=True)

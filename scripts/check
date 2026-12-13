@@ -9,3 +9,5 @@ trap 'rm -rf "$tmp"' EXIT
 "$tmp/listening"
 "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -ISource/Undercast tests/snow.cpp -o "$tmp/snow"
 "$tmp/snow"
+"${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -ISource/Undercast tests/night.cpp -o "$tmp/night"
+"$tmp/night"

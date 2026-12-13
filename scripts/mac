@@ -60,4 +60,8 @@ if [[ ${1:-} == --test ]]; then
   grep -F 'Portrait test passed' "$session/portrait.log"
   grep -F 'Apartment test passed' "$session/apartment.log"
   grep -F 'Rescue test passed' "$session/test.log"
+
+  "$app/Contents/MacOS/Undercast" -NightTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+    -NoSplash -NoSound -stdout > "$session/night.log" 2>&1
+  grep -F 'Night test passed' "$session/night.log"
 fi

@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
-#include "SnowRescue.h"
+#include "NightExercise.h"
 #include "SnowScene.generated.h"
 
 UCLASS()
@@ -15,15 +15,22 @@ public:
     void BeginPlay() override;
     void Tick(float Delta) override;
     SnowRescue Story;
+    QuietNight Night;
+    bool Chapter = false;
     TArray<FVector> Tracks;
     double Clock = 0;
     bool Pad = false;
     bool Painted = false;
 private:
+    UPROPERTY() TObjectPtr<class UAudioComponent> Disaster;
+    UPROPERTY() TObjectPtr<class UAudioComponent> Ambience;
+    UPROPERTY() TArray<TObjectPtr<class USoundWave>> Effects;
     UPROPERTY() TObjectPtr<class USoundWave> StepSound;
     UPROPERTY() TObjectPtr<class USoundWave> LandSound;
 #if !UE_BUILD_SHIPPING
     void Exercise(APlayerController& PC);
+    NightExercise Route;
+    int LastShot = -1;
     int Trial = -3;
     double Since = 0;
 #endif

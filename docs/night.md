@@ -1,0 +1,44 @@
+# The Last Quiet Night
+
+The default offline Mac game now runs from the apartment to the lift. Take a minute to explore the quiet room. The weather report, stalled clock and red toolbox are optional. The gold glint marks the next lead. Small white lights mark other interactions. Stay still for a few seconds if you need a more specific hint.
+
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Wake, interact, advance dialogue, coax and catch | E | Bottom face button |
+| Explore | WASD | Left stick |
+| Descend one flight | Hold S | Hold stick down |
+| Reach directly, skip the collapse, choose the second reply | F | Left face button |
+| Retry area, replay chapter at ending | R | Top face button |
+| Quit | Escape | |
+
+Approaching quickly can startle Duchess. Give her time or coax her closer. Watch her paws after the collapse. If she hides, stop by the bench and let her settle. The retry key preserves items and decisions in this session. During the collapse it returns to the rescue. Closing the app starts a fresh chapter next time.
+
+## Routes
+
+The woman by the fire needs help. Follow the pipe back to the missing apartment and copy the rhythm with high and low taps. A visual pattern accompanies the sound. Report back to receive a pass. You can also decline, speak to the driver and restore the lift using the old winch marks. Turn a dial with E and move to the next with F. The pocket tester shows the target beside each value. Either path ends before registration.
+
+## Packaged Mac captures
+
+[Watch the descent, camera cut and catch](night/Rescue.mp4). The silent 15.25-second excerpt uses 366 consecutive packaged frames at 1280 × 720 and 24 fps. The images below are untouched 1920 × 1080 screenshots from the packaged game.
+
+| [Apartment](night/Home.png) | [Courtyard](night/Tree.png) |
+| --- | --- |
+| ![Jack on the rug](night/Home.png) | ![Jack approaching the snowy branch](night/Tree.png) |
+| [Bus stop](night/Street.png) | [Freight lift](night/Lift.png) |
+| ![The tracks and two survivors](night/Street.png) | ![Open floor and winch](night/Lift.png) |
+
+All five packaged checks passed on 2026-12-13. At 24 steps per second the scripted routes took about three minutes with the errand and two minutes with the collapse skipped and a solo repair. They advance dialogue quickly and leave most optional objects alone. Five to eight minutes is a first-play target awaiting human playtesting. Physical controller input remains untested. The collapse uses a moving reveal between paintings, with visible seams in the dust. The survivors have little motion. Shadows receive on a flat plane, the shoulder view changes in discrete steps, and doors and obstacles use approximate screen-space boundaries. The character art and story beats are open for review.
+
+## Camera review
+
+The closer view holds for waking, the window jump, the stair walk and the skyline. Playable floors use separate high three-quarter paintings. The standing and walking body is projected in Blender at 50 degrees above horizontal, up from about 26 degrees. At this angle one unit of ground travel toward the top of the screen spans 0.766 of the equivalent lateral distance. The renderer uses the same projection for the right shoulder and foot contacts. The figure is smaller so there is more room ahead of the player. The head and cat still use painted turnarounds. This is a fixed view per room. The camera does not orbit.
+
+For review, try walking around the planter, returning to the empty foundation and approaching the lift from the side. Can you tell which side of an object Jack is on? Is Duchess still easy to see on his shoulder? The next useful test is a room with two moving threats and a dodge lane, before designing a whole floor around this angle.
+
+## Sources and recovery
+
+The paintings are original ImageGen work for this study. The visual brief uses hand-painted graphic novel shapes, violet snow shadows, amber windows and a cold cyan path underground. Use the existing courtyard, portrait and cat studies as continuity references. The warm couch close-up places Jack asleep under the cat at the snowy window. The wide room puts the television on the left, the window and exit on the right, and leaves the rug clear. The second plate removes the coat and clogs. The intact courtyard keeps the branch close to the sash. The ruined courtyard replaces the building with an exposed foundation, leaving the bench, scarf and fallen lamp. The street leads past a stranded bus and burning barrel to a rail arch. The lift has a coiled winch, brass doors and a separate control cabinet. These five playable sets use a steep, downward three-quarter composition without a horizon. The skyline pair keeps the same framing across the railway's disappearance. The transparent survivor sheet puts the woman and driver above their corresponding portraits.
+
+Restore the exact files from Git. Re-generating paintings can move interaction points. Run `shasum -a 256 -c docs/night/sources.sha256` at the repository root. A clean export on 2026-12-13 matched all ten new paintings and both generator scripts. Use the [Mac prerequisites](../M0.md#run-locally) and run `scripts/check` then `scripts/mac --test`. The [original bake](rescue.md#sources-and-recovery) now also projects two 16 by 8 sheets for the elevated view, with and without the coat. The editor imports seven mono cues made from tones, noise and envelopes, including separately timed impacts for the skyline, rail line and courtyard. The packaged game needs no network or creation tools.
+
+The portable tests exercise both routes at three timesteps and check gates, failure and retry. The packaged `-NightTest` feeds movement and actions through the chapter simulation and captures key frames on the helping route. It advances the simulation by 80 ms per rendered frame for a fast smoke test. Add `-RealTime` for normal speed or `-DumpMovie -UseFixedTimeStep -FPS=24` for frame output. The standalone `-SnowTest` drives the earlier rescue through the player controller. The original 3D courtyard and both apartment tests remain in the Mac suite.
