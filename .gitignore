@@ -2,3 +2,9 @@
 .env
 .env.*
 !.env.example
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+*.xcworkspace/
+*.xcodeproj/
