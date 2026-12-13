@@ -1,5 +1,7 @@
 # The Apartment · 2:17 a.m.
 
+This page records M1.1 at FLO-5161. For the current build and controls see the [M1.2 apartment review](environment.md).
+
 The first M1 build tests one detail from the opening. Can the player tell that someone lives here, that it is cold outside and that the TV is still running? Hold the camera still long enough to watch the light change. Judge this shot before expanding the room.
 
 ## Concept art · awaiting creative review
@@ -22,7 +24,7 @@ Keep the kitchen door as the warm source, the TV as moving fill and the snowy wi
 
 ## Packaged Mac study
 
-Run `scripts/try main` after merge or `scripts/mac --play` in this checkout. Space or the bottom face button cuts between the sill and clock. Escape quits. These are development inspection controls. Use `-Courtyard` to return to [M0](../../M0.md).
+Run `scripts/try 5` to reopen this study. Space or the bottom face button cuts between the sill and clock. Escape quits. These are development inspection controls. Use `-Courtyard` to return to [M0](../../M0.md).
 
 ![Packaged Unreal frame of the sill](sill.png)
 

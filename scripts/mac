@@ -14,6 +14,7 @@ mkdir -p "$project/Content"
 cp -R Source Config Undercast.uproject "$project/"
 file=$project/Undercast.uproject
 cp scripts/apartment-materials.py "$project/"
+cp -R Art/Apartment "$project/"
 # UBA compiles in parallel. UE 5.8.2 on macOS 27 can crash in libUbaHost
 # during linking and fail an Xcode scheme action even with -NoUBA.
 for target in UndercastEditor Undercast; do
