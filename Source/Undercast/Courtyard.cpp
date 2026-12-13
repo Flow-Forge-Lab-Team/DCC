@@ -1,4 +1,5 @@
 #include "Courtyard.h"
+#include "Apartment.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -64,8 +65,10 @@ void Light(UWorld& World, FVector P, FColor Color, float Power, float Radius)
 ACourtyardMode::ACourtyardMode()
 {
     PrimaryActorTick.bCanEverTick = true;
-    DefaultPawnClass = AWalker::StaticClass();
-    HUDClass = ACourtyardHUD::StaticClass();
+    const bool Courtyard = FParse::Param(FCommandLine::Get(), TEXT("Courtyard"))
+        || FParse::Param(FCommandLine::Get(), TEXT("RescueTest"));
+    DefaultPawnClass = Courtyard ? AWalker::StaticClass() : AApartment::StaticClass();
+    if (Courtyard) HUDClass = ACourtyardHUD::StaticClass();
 }
 
 void ACourtyardMode::Tick(float Delta)
@@ -81,11 +84,17 @@ void ACourtyardMode::Tick(float Delta)
 
 void ACourtyardMode::RestartPlayer(AController* Player)
 {
-    RestartPlayerAtTransform(Player, FTransform(View, Entrance));
+    RestartPlayerAtTransform(Player, DefaultPawnClass == AWalker::StaticClass()
+        ? FTransform(View, Entrance) : FTransform::Identity);
 }
 
 void ACourtyardMode::StartPlay()
 {
+    if (DefaultPawnClass == AApartment::StaticClass())
+    {
+        Super::StartPlay();
+        return;
+    }
     auto* Set = GetWorld()->SpawnActor<AActor>();
     auto* Root = NewObject<USceneComponent>(Set);
     Set->SetRootComponent(Root);
@@ -333,6 +342,8 @@ void AWalker::Exercise(APlayerController& PC)
     if (Time > 2) LastFrame = Time;
     if (Step == 0 && Time > 2)
     {
+        // A cold launch can deliver the cursor warp after the normal grace period.
+        PC.SetControlRotation(View);
         if (!FParse::Param(FCommandLine::Get(),TEXT("NoRescueShots"))) PC.ConsoleCommand(TEXT("Shot"));
         Key(EKeys::W,IE_Pressed);
         ++Step;

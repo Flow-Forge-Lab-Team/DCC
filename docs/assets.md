@@ -8,8 +8,10 @@ Add a row when selecting a source. Include approved concept references, audio an
 
 | Asset ID and category | Origin and version | License and credit obligations | Source location and changes | Unreal destination | Quality, cost and approval | Backup and restore check |
 | --- | --- | --- | --- | --- | --- | --- |
+| M1-cast, M1-room, M1-sleep and M1-listen · concept v1 | Built-in OpenAI ImageGen, [inputs](m1/prompts.md) | Original generated studies for project review, no third-party source images | [Cast](m1/cast.png) informed [room](m1/apartment.png), both informed [sleep](m1/jack.png) and [listening](m1/duchess.png). Unchanged PNGs | Reference only, excluded from cook | $0 additional, proposed | Git originals, [restore check](m1/README.md) |
+| M1-sill · insert v1 | Project geometry and shaders, UE 5.8.2 basic shapes and Procedural Mesh Component | Project source, engine components under the Unreal license, no separate asset pack | [Model and lights](../Source/Undercast/Apartment.cpp), [material recipe](../scripts/apartment-materials.py) | Runtime pawn, /Game/Apartment in staged project | $0 additional, [packaged review](m1/README.md) pending approval | Regenerate from Git with `scripts/mac --test` |
 
-The table starts empty. A planned character or candidate library is not an imported asset. For generated material, record the tool, repeatable inputs where permitted and source edits. Evaluate geometry, rig, materials, texture memory, distance behavior and frame cost as applicable. Verify usage rights before sharing files.
+A planned character or candidate library is not an imported asset. For generated material, record the tool, repeatable inputs where permitted and source edits. Evaluate geometry, rig, materials, texture memory, distance behavior and frame cost as applicable. Verify usage rights before sharing files.
 
 ## Storage rules
 

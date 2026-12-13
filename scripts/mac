@@ -13,6 +13,7 @@ project=$session/Undercast
 mkdir -p "$project/Content"
 cp -R Source Config Undercast.uproject "$project/"
 file=$project/Undercast.uproject
+cp scripts/apartment-materials.py "$project/"
 # UBA compiles in parallel. UE 5.8.2 on macOS 27 can crash in libUbaHost
 # during linking and fail an Xcode scheme action even with -NoUBA.
 for target in UndercastEditor Undercast; do
@@ -22,6 +23,9 @@ for target in UndercastEditor Undercast; do
   "${build[@]}" -WriteOutdatedActions="$session/$target.json"
   python3 scripts/native-actions.py "$session/$target.json"
 done
+"$engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$file" \
+  -run=pythonscript -script="$project/apartment-materials.py" -EnablePlugins=PythonScriptPlugin \
+  -unattended -NoSound -NoSplash -nullrhi -stdout -ZenDataPath="$session/Zen"
 "$engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
   -project="$file" -platform=Mac -clientconfig=Development -unattended -nop4 \
   -skipbuildeditor -skipbuild -cook -map=/Engine/Maps/Entry -stage -pak \
@@ -33,5 +37,8 @@ if [[ ${1:-} == --play ]]; then open "$app"; fi
 if [[ ${1:-} == --test ]]; then
   "$app/Contents/MacOS/Undercast" -RescueTest -unattended -windowed -ResX=1440 -ResY=900 \
     -NoSplash -NoSound -stdout > "$session/test.log" 2>&1
+  "$app/Contents/MacOS/Undercast" -ApartmentTest -unattended -windowed -ResX=1440 -ResY=900 \
+    -NoSplash -NoSound -stdout > "$session/apartment.log" 2>&1
+  grep -F 'Apartment test passed' "$session/apartment.log"
   grep -F 'Rescue test passed' "$session/test.log"
 fi
