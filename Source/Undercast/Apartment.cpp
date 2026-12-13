@@ -1,5 +1,11 @@
 #include "Apartment.h"
+#include "ApartmentSet.h"
+#include "RenderCounters.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWave.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Engine/StaticMesh.h"
@@ -10,96 +16,7 @@
 
 namespace
 {
-// The origin is on the sill, +X looks out into the street. All dimensions in cm.
-FLinearColor Color(uint32 RGB)
-{
-    return FLinearColor::FromSRGBColor(FColor(RGB >> 16, RGB >> 8, RGB));
-}
-
-struct FSet
-{
-    AActor& Owner;
-    UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Apartment/M_Finish.M_Finish"));
-    UMaterialInterface* Glass = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Apartment/M_Mist.M_Mist"));
-    UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-    UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-
-    UMaterialInterface* Finish(uint32 RGB, float Rough = .4, float Glow = 0, bool Wood = false)
-    {
-        auto* M = UMaterialInstanceDynamic::Create(Master, &Owner);
-        M->SetVectorParameterValue(TEXT("Tint"), Color(RGB));
-        M->SetVectorParameterValue(TEXT("Glow"), Color(RGB)*Glow);
-        M->SetScalarParameterValue(TEXT("Rough"), Rough);
-        M->SetScalarParameterValue(TEXT("Wood"), Wood);
-        return M;
-    }
-
-    UInstancedStaticMeshComponent* Batch(UStaticMesh* Mesh, UMaterialInterface* M, bool Shadow = false)
-    {
-        auto* Parts = NewObject<UInstancedStaticMeshComponent>(&Owner);
-        Parts->SetupAttachment(Owner.GetRootComponent());
-        Parts->SetStaticMesh(Mesh);
-        Parts->SetMaterial(0,M);
-        Parts->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Parts->SetCastShadow(Shadow);
-        Parts->RegisterComponent();
-        return Parts;
-    }
-
-    // Join successive rings of a surface, sharing normals across the seam.
-    void Surface(UMaterialInterface* M, int Sides, int Rows, TFunctionRef<FVector(int,int)> Point)
-    {
-        TArray<FVector> Vertices, Normals;
-        TArray<int32> Indices;
-        for (int J = 0; J <= Rows; ++J)
-        {
-            for (int I = 0; I < Sides; ++I)
-            {
-                const int Next = (I+1)%Sides;
-                const auto Along = Point(Next,J) - Point((I+Sides-1)%Sides,J);
-                const auto Across = Point(I,FMath::Min(J+1,Rows)) - Point(I,FMath::Max(J-1,0));
-                Normals.Add((Along ^ Across).GetSafeNormal());
-                const int A = Vertices.Add(Point(I,J)), B = J*Sides+Next;
-                if (J < Rows) Indices.Append({A,A+Sides,B, B,A+Sides,B+Sides});
-            }
-        }
-        auto* Part = NewObject<UProceduralMeshComponent>(&Owner);
-        Part->SetupAttachment(Owner.GetRootComponent());
-        Part->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,{},{},{},false);
-        Part->SetMaterial(0,M);
-        Part->RegisterComponent();
-    }
-
-    // Rounded rectangular section swept from the front to the back of the case.
-    void Case(UMaterialInterface* M, FVector Center, FVector Half, double Radius)
-    {
-        const double Edge = FMath::Min(.18,Half.X*.8);
-        auto Outline = [&](int I, double R) {
-            const double A = (I/9 + (I%9)/8.)*HALF_PI;
-            return FVector(0,
-                (I/9==0 || I/9==3 ? 1:-1)*(Half.Y-Radius)+R*FMath::Cos(A),
-                (I/9<2 ? 1:-1)*(Half.Z-Radius)+R*FMath::Sin(A));
-        };
-        Surface(M,36,7,[&](int I, int J) {
-            const double B = FMath::Min(J,7-J)*PI/6;
-            const double X = (J<4?-1:1)*(Half.X-Edge*(1-FMath::Cos(B)));
-            return Center + FVector(X,0,0) + Outline(I, Radius-Edge*(1-FMath::Sin(B)));
-        });
-        for (int Sign : {-1,1})
-        {
-            Surface(M,36,1,[&](int I,int J) {
-                const double Scale = (J == (Sign<0)) ? 1. : .0001;
-                return Center + FVector(Sign*Half.X,0,0) + Scale*Outline(I,Radius-Edge);
-            });
-        }
-    }
-};
-
-void Place(UInstancedStaticMeshComponent* Parts, FVector At, FVector Size, FRotator Angle = FRotator::ZeroRotator)
-{
-    Parts->AddInstance(FTransform(Angle, At, Size/100.));
-}
-
+using namespace Apartment;
 void Clock(FSet& Set)
 {
     auto* Rubber = Set.Finish(0x0f1013,.52);
@@ -107,7 +24,7 @@ void Clock(FSet& Set)
     Set.Case(Shell,{0,-6,4.8},{4.2,8.7,4.4},1.1);
     Set.Case(Set.Finish(0x735c49,.32),{-4.21,-6,4.8},{.08,8.21,3.96},.82);
     Set.Case(Rubber,{-4.3,-6,4.8},{.12,8.08,3.84},.7);
-    Set.Case(Set.Finish(0x100e11,.13),{-4.43,-6,4.8},{.05,7.73,3.5},.54);
+    Set.Case(Set.Finish(0x100e11,.36),{-4.43,-6,4.8},{.05,7.73,3.5},.54);
     auto* Trim = Set.Batch(Set.Cube,Rubber,true);
     for (int S : {-1,1})
     {
@@ -125,7 +42,7 @@ void Clock(FSet& Set)
     auto* Badge = Set.Batch(Set.Cube,Set.Finish(0x9b8e74,.26));
     for (int I=-2; I<=2; ++I)
         Place(Badge,{-4.5,-6+I*.18,2.35},{.04,.09,.13+.08*(2-FMath::Abs(I))});
-    auto* On = Set.Batch(Set.Cube,Set.Finish(0xff680b,.35,1.25));
+    auto* On = Set.Batch(Set.Cube,Set.Finish(0xff680b,.35,1.7));
     auto* Off = Set.Batch(Set.Cube,Set.Finish(0x261b1b,.28));
     Place(Set.Batch(Set.Sphere,Set.Finish(0xff5a0a,.3,.48)),{-4.51,-12.27,6.59},{.08,.14,.14});
     auto Digit = [&](double Y, int Mask) {
@@ -172,29 +89,37 @@ void Mug(FSet& Set)
 void Window(FSet& Set, FRandomStream& Random)
 {
     auto* Oak = Set.Batch(Set.Cube,Set.Finish(0x76523b,.46,0,true),true);
-    Place(Oak,{1,0,-2},{29,164,4});
-    Place(Oak,{1,0,-54},{25,164,100});
-    Place(Oak,{-13.4,0,-1.1},{.6,164,1.8});
-    Place(Oak,{15,0,2.45},{5,164,4.9});
-    Place(Oak,{12.4,0,3.85},{.7,164,1.4});
-    Place(Oak,{15,-24,73},{5,4,137});
-    Place(Oak,{15,0,69},{5,164,5});
-    Place(Set.Batch(Set.Cube,Set.Glass),{16,0,72},{.32,164,136});
+    Place(Oak,{1,-44,-2},{29,252,4});
+    Place(Oak,{15,-44,-51},{16,252,94});
+    Place(Oak,{-13.4,-44,-1.1},{.6,252,1.8});
+    Place(Oak,{15,-44,2.45},{5,252,4.9});
+    Place(Oak,{12.4,-44,3.85},{.7,252,1.4});
+    for (int Y : {-170,82})
+    {
+        Place(Oak,{10,Y,71},{13,7,146});
+        Place(Oak,{5,Y,71},{4,8,150});
+    }
+    for (int Y : {-107,-44,19}) Place(Oak,{15,Y,73},{5,3,137});
+    Place(Oak,{10,-44,140},{16,264,7});
+    Place(Oak,{5,-44,144},{4,278,5});
+    Place(Oak,{15,-44,66},{5,252,5});
+    Place(Set.Batch(Set.Cube,Set.Glass),{16,-44,72},{.32,252,136});
     auto* Frost = Set.Batch(Set.Sphere,Set.Finish(0x7795b2,.74,.038));
-    for (int I=0; I<80; ++I)
-        Place(Frost,{22,Random.FRandRange(-66,66),3},{11,Random.FRandRange(4,13),Random.FRandRange(3.7,5.2)});
+    for (int I=0; I<128; ++I)
+        Place(Frost,{22,Random.FRandRange(-167,79),3},{11,Random.FRandRange(4,13),Random.FRandRange(3.7,5.2)});
 
     // Distant apartments, streetlights and scattered reflections behind the snow.
     Place(Set.Batch(Set.Cube,Set.Finish(0x243453,.9,.21)),{960,0,0},{10,3300,2400});
-    auto* Tungsten = Set.Batch(Set.Cube,Set.Finish(0xffb469,.45,.29));
+    auto* Tungsten = Set.Batch(Set.Cube,Set.Finish(0xffb469,.45,.19));
     auto* Blue = Set.Batch(Set.Cube,Set.Finish(0x658ab0,.45,.08));
-    for (int I=-7; I<=4; ++I)
+    for (int I=-11; I<=9; ++I)
         for (int J=-2; J<=2; ++J)
             if (Random.FRand() < .62)
             {
-                auto* Pane = Random.FRand()<.35 ? Tungsten : Blue;
+                auto* Pane = Random.FRand()<.45 ? Tungsten : Blue;
                 for (int Side : {-1,1})
-                    Place(Pane,{915,I*167+Side*12,J*217+I*12+19},{5,17,Random.FRandRange(23,48)});
+                    for (int Row : {-1,1})
+                        Place(Pane,{915,I*167+Side*15,J*217+24+Row*18},{5,26,32});
             }
     auto* Haze = Set.Batch(Set.Sphere,Set.Finish(0xffb87a,.5,.56));
     for (int I=0; I<32; ++I)
@@ -202,9 +127,29 @@ void Window(FSet& Set, FRandomStream& Random)
         double D = Random.FRandRange(2,7);
         Place(Haze,{650,Random.FRandRange(-550,120),Random.FRandRange(-140,50)},{D,D,D});
     }
-    auto* Lamps = Set.Batch(Set.Sphere,Set.Finish(0xff9544,.3,3.2));
-    Place(Lamps,{358,-135,38},{11,11,8});
+    auto* Lamps = Set.Batch(Set.Sphere,Set.Finish(0xff9544,.3,7.2));
+    Place(Lamps,{358,-220,38},{11,11,8});
     Place(Lamps,{510,-30,51},{9,9,7});
+    Place(Lamps,{376,-131,44},{8,8,6});
+    auto* Iron = Set.Batch(Set.Cube,Set.Finish(0x414653,.6,.09));
+    for (FVector P : {FVector(358,-220,38), FVector(510,-30,51),FVector(376,-131,44)})
+    {
+        Place(Iron,P+FVector(0,22,-130),{4,4,274});
+        Place(Iron,P+FVector(0,11,6),{3,25,3});
+        Place(Iron,P+FVector(0,0,4),{15,15,3});
+    }
+    // Bare limbs on the route out. Keep the two macro sightlines clear.
+    auto* Bark = Set.Batch(Set.Cube,Set.Finish(0x413632,.8,.12));
+    TFunction<void(FVector,FVector,int)> Limb = [&](FVector P, FVector D, int Depth) {
+        const double R = .19*Depth*Depth;
+        Place(Bark,P+D*.5,{D.Size()+R,R,R},D.Rotation());
+        if (Depth>1)
+            for (int Sign : {-1,1})
+                Limb(P+D,D.RotateAngleAxis(Sign*Random.FRandRange(12,46),FVector::ForwardVector)
+                    *.71 + FVector(Random.FRandRange(-12,12),0,0),Depth-1);
+    };
+    Limb({173,-241,-174},{-5,31,123},7);
+    Limb({168,-210,-51},{-6,89,47},6);
 }
 }
 
@@ -216,34 +161,80 @@ AApartment::AApartment()
     Lens->SetupAttachment(RootComponent);
 }
 
-void AApartment::Frame(bool Detail)
+namespace
 {
-    Close = Detail;
-    const FVector Eye = Close ? FVector(-38,-21,10) : FVector(-68,24,13);
-    const FVector Aim = Close ? FVector(-4.5,-6,4.9) : FVector(0,0,6.8);
-    Lens->SetRelativeLocationAndRotation(Eye,(Aim-Eye).Rotation());
-    Lens->SetFieldOfView(Close ? 34 : 39);
+struct FFraming
+{
+    FVector Eye, Aim;
+    float Fov, Aperture;
+    const TCHAR* Name;
+};
+const FFraming Views[] = {
+    {{-339,117,6},{-88,-114,-9},64,1.45,TEXT("ApartmentWide")},
+    {{-68,24,13},{0,0,6.8},39,2.8,TEXT("Sill")},
+    {{-38,-21,10},{-4.5,-6,4.9},34,3.4,TEXT("Clock")},
+    {{-81,-410,38},{-126,-587,6},86,4,TEXT("Kitchen")},
+    {{-131,100,22},{-222,-103,-32},72,4,TEXT("Reverse")},
+    {{-284,184,53},{-309,365,-15},86,4,TEXT("Bedroom")},
+    {{-128,172,53},{-46,282,-9},85,4,TEXT("Bath")},
+};
+}
+
+void AApartment::Frame(int Index)
+{
+    View = Index;
+    const auto& V = Views[View];
+    Lens->SetRelativeLocationAndRotation(V.Eye,(V.Aim-V.Eye).Rotation());
+    Lens->SetFieldOfView(V.Fov);
     auto& Post = Lens->PostProcessSettings;
     Post.bOverride_DepthOfFieldEnabled = Post.DepthOfFieldEnabled = true;
     Post.bOverride_DepthOfFieldFocalDistance = Post.bOverride_DepthOfFieldFstop = true;
-    Post.DepthOfFieldFocalDistance = (Aim-Eye).Size();
-    Post.DepthOfFieldFstop = Close ? 3.4 : 2.8;
+    Post.DepthOfFieldFocalDistance = (V.Aim-V.Eye).Size();
+    Post.DepthOfFieldFstop = V.Aperture;
     Post.bOverride_VignetteIntensity = true;
-    Post.VignetteIntensity = .45;
+    Post.VignetteIntensity = .47;
+    Post.bOverride_ColorSaturation = true;
+    Post.ColorSaturation = FVector4(1,1,1,.85);
+    Post.bOverride_AmbientOcclusionRadiusInWS = Post.AmbientOcclusionRadiusInWS = true;
+    Post.bOverride_AmbientOcclusionIntensity = Post.bOverride_AmbientOcclusionRadius = true;
+    Post.AmbientOcclusionIntensity = 1.25;
+    Post.AmbientOcclusionRadius = 28;
 }
 
 void AApartment::BeginPlay()
 {
     Super::BeginPlay();
-    Frame(false);
+    Frame(0);
     FSet Set{*this};
     FRandomStream Random(217);
-    if (!Set.Master || !Set.Glass)
+    if (!Set.Master || !Set.Glass || !Furnish(Set))
     {
         UE_LOG(LogTemp,Error,TEXT("Missing apartment materials. Build the staged project with scripts/mac."));
         if (FParse::Param(FCommandLine::Get(),TEXT("ApartmentTest")))
             FPlatformMisc::RequestExitWithStatus(false,1);
         return;
+    }
+    auto Sound = [&](const TCHAR* Name, FVector P, float Volume) {
+        auto* Loop = LoadObject<USoundWave>(nullptr,*FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name));
+        if (!Loop || !Loop->bLooping) return false;
+        auto* Audio = NewObject<UAudioComponent>(this);
+        Audio->SetupAttachment(RootComponent);
+        Audio->SetRelativeLocation(P);
+        Audio->SetSound(Loop);
+        Audio->SetVolumeMultiplier(Volume);
+        FSoundAttenuationSettings Attenuation;
+        Attenuation.AttenuationShapeExtents = FVector(75);
+        Attenuation.FalloffDistance = 610;
+        Audio->SetAttenuationOverrides(Attenuation);
+        Audio->RegisterComponent();
+        Audio->Play();
+        return true;
+    };
+    if (!Sound(TEXT("Motor"),{-222,-465,-60},.085) || !Sound(TEXT("Street"),{49,-10,10},.17))
+    {
+        UE_LOG(LogTemp,Error,TEXT("Missing apartment room tone"));
+        if (FParse::Param(FCommandLine::Get(),TEXT("ApartmentTest")))
+            FPlatformMisc::RequestExitWithStatus(false,1);
     }
     Clock(Set);
     Mug(Set);
@@ -251,34 +242,52 @@ void AApartment::BeginPlay()
     auto* Flake = Set.Finish(0xc7e6ff,.7,.48);
     for (int I=0; I<2; ++I)
     {
-        auto* Layer = Set.Batch(Set.Sphere,Flake);
+        auto* Layer = Set.Batch(Set.Cube,Flake);
         for (int J=0; J<1800; ++J)
         {
             const double X = Random.FRandRange(24,250);
-            const double D = Random.FRandRange(.08,.36);
-            Place(Layer,{X,Random.FRandRange(-X,X*.6),Random.FRandRange(0,170)},{D,D,D*1.32});
+            const double D = Random.FRandRange(.10,.46);
+            Place(Layer,{X,Random.FRandRange(-178-X*1.3,90+X*.6),Random.FRandRange(0,170)},{D,D,D*1.17},FRotator(0,0,J*37));
         }
         Snow.Add(Layer);
     }
-    auto Light = [&](FVector P, uint32 RGB, float Power, float Width, float Height, bool Shadows) {
+    auto Light = [&](FVector P, FVector Aim, uint32 RGB, float Power, float Width, float Height, float Range, bool Shadows) {
         auto* L = NewObject<URectLightComponent>(this);
         L->SetupAttachment(RootComponent);
-        L->SetRelativeLocationAndRotation(P,(FVector(0,0,4)-P).Rotation());
+        L->SetRelativeLocationAndRotation(P,(Aim-P).Rotation());
         L->SetIntensityUnits(ELightUnits::Lumens);
         L->SetIntensity(Power);
         L->SetSourceWidth(Width);
         L->SetSourceHeight(Height);
         L->SetLightColor(Color(RGB));
+        L->SetAttenuationRadius(Range);
         L->SetCastShadows(Shadows);
+        if (!Shadows) L->SetSpecularScale(.15);
         L->RegisterComponent();
         return L;
     };
-    // Kitchen door and window cast shadows. Broad bounce and TV reflections fill the dark side.
-    Light({-21,-46,26},0xffbb76,.88,9,16,true);
-    Light({12,21,36},0xa0c3ff,.68,24,11,true);
-    Light({-36,-10,21},0xffdbb8,.21,40,27,false);
-    Light({-10,31,8},0xa5ceff,.085,3,13,false);
-    TV = Light({-30,33,10},0x8cc1ff,.39,14,8,false);
+    // Sources, then local bounce. Ranges keep the amber and blue pools separate.
+    Light({-101,-510,74},{-102,-399,-43},0xffb068,21,26,20,680,true);
+    Light({-88,-569,35},{-98,-649,-8},0xffbd73,5,93,21,209,true);
+    Light({-95,-463,42},{-171,-157,-67},0xffac61,13,66,139,530,true);
+    Light({10,-89,66},{-115,-85,-34},0xa2c8ff,10,117,62,450,true);
+    Light({-220,-93,143},{-180,-116,-87},0xead4c3,7.5,242,161,492,false);
+    Light({-386,70,47},{-70,-191,20},0x9eafcd,5.6,115,115,590,false);
+    Light({-354,-496,100},{-387,-565,-48},0xffc17f,14,46,46,284,false);
+    Light({-217,410,-4},{-315,383,-29},0xffbf81,4,22,18,357,true);
+    Light({-313,265,138},{-302,368,-57},0x92b2d2,11,93,103,367,false);
+    Light({-63,233,121},{-69,321,-45},0xbfd3ea,7,67,40,301,true);
+    Light({-21,-46,26},{0,0,4},0xffbb76,.74,9,16,83,true);
+    Light({-36,-10,21},{0,0,4},0xffdbb8,.18,40,27,78,false);
+    Light({-176,-577,114},{-156,-564,-69},0xffce9b,9,134,103,264,false);
+    Light({-213,-276,44},{-199,-376,36},0xffbd77,1.6,73,75,196,false);
+    Light({-130,-239,56},{-35,-242,49},0xffc383,2,66,83,205,false);
+    Light({12,21,36},{0,0,4},0xa0c3ff,.55,24,11,98,true);
+    Light({-335,-188,56},{-419,-86,-44},0x92a5c1,2,73,105,210,false);
+    Light({-137,-44,32},{-74,-62,-33},0xa2c8ff,1.3,66,57,155,false);
+    Light({-36,236,81},{-18,245,-34},0xffddac,3,51,19,196,false);
+    TV = Light({-258,-108,-6},{-70,-64,-24},0x84b7ff,8,85,48,460,true);
+    TV->SetSpecularScale(.055);
 #if !UE_BUILD_SHIPPING
     if (FParse::Param(FCommandLine::Get(),TEXT("ApartmentTest"))) Start = FPlatformTime::Seconds();
 #endif
@@ -292,21 +301,61 @@ void AApartment::Tick(float Delta)
     if (!TV) return;
     const double T = GetWorld()->GetTimeSeconds();
     for (int I=0; I<Snow.Num(); ++I)
-        Snow[I]->SetRelativeLocation({0,6*FMath::Sin(T*.8),110-FMath::Fmod(T*34+170*I,340.)});
-    TV->SetIntensity(.39+.15*FMath::Sin(T*2.4)+.09*FMath::Sin(T*5.9)+.03*FMath::Cos(T*14));
+        Snow[I]->SetRelativeLocation({0,8*FMath::Sin(T*.64+I),150-FMath::Fmod(T*23+170*I,340.)});
+    TV->SetIntensity(8+1.5*FMath::Sin(T*2.4)+.75*FMath::Sin(T*5.9)+.23*FMath::Cos(T*14));
 #if !UE_BUILD_SHIPPING
     if (!PC) return;
-    if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
-        Frame(!Close);
+    Inspect(*PC,Delta);
     if (Start > 0) Exercise(*PC);
 #endif
 }
 
 #if !UE_BUILD_SHIPPING
+void AApartment::Inspect(APlayerController& PC, float Delta)
+{
+    auto Press = [&](FKey K){ return PC.WasInputKeyJustPressed(K); };
+    if (Press(EKeys::SpaceBar) || Press(EKeys::Gamepad_FaceButton_Bottom) || Press(EKeys::R))
+    {
+        Flying = false;
+        Frame(Press(EKeys::R) ? 0 : (View+1)%UE_ARRAY_COUNT(Views));
+        return;
+    }
+    if (Press(EKeys::F) || Press(EKeys::Gamepad_FaceButton_Top))
+    {
+        Flying = !Flying;
+        if (!Flying) Frame(View);
+        else
+        {
+            Lens->PostProcessSettings.DepthOfFieldEnabled = false;
+            Lens->SetFieldOfView(74);
+        }
+        return;
+    }
+    if (!Flying) return;
+    auto Axis = [&](FKey K) { return PC.GetInputAnalogKeyState(K); };
+    auto Stick = [&](FKey K) { float V=Axis(K); return FMath::Abs(V)>.15f ? V : 0.f; };
+    auto Key = [&](FKey K){ return PC.IsInputKeyDown(K) ? 1. : 0.; };
+    FRotator R = Lens->GetRelativeRotation();
+    R.Yaw += Axis(EKeys::MouseX)*.13+Stick(EKeys::Gamepad_RightX)*108*Delta;
+    R.Pitch = FMath::Clamp(R.Pitch+Axis(EKeys::MouseY)*.13+Stick(EKeys::Gamepad_RightY)*84*Delta,-89.,89.);
+    const FVector Move = R.Vector()*(Key(EKeys::W)-Key(EKeys::S)+Stick(EKeys::Gamepad_LeftY))
+        + FRotationMatrix(R).GetUnitAxis(EAxis::Y)*(Key(EKeys::D)-Key(EKeys::A)+Stick(EKeys::Gamepad_LeftX))
+        + FVector::UpVector*(Key(EKeys::E)-Key(EKeys::Q)+Key(EKeys::Gamepad_RightShoulder)-Key(EKeys::Gamepad_LeftShoulder));
+    const float Speed = Key(EKeys::LeftShift) ? 270 : Key(EKeys::LeftControl) ? 18 : 105;
+    Lens->SetRelativeLocationAndRotation(Lens->GetRelativeLocation()+Move.GetClampedToMaxSize(1)*Speed*Delta,R);
+}
+
 void AApartment::Exercise(APlayerController& PC)
 {
     const double T = FPlatformTime::Seconds()-Start;
-    if (Last > 0) Samples.Add((T-Last)*1000);
+    if (Last > 0)
+    {
+        Samples.Add((T-Last)*1000);
+        Seconds += T-Last;
+        GameMs += FPlatformTime::ToMilliseconds(GGameThreadTime);
+        RenderMs += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+        GpuMs += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+    }
     if (T > 2) Last = T;
     if (!PendingShot.IsEmpty() && !FScreenshotRequest::IsScreenshotRequested())
     {
@@ -325,41 +374,84 @@ void AApartment::Exercise(APlayerController& PC)
             PendingShot = FScreenshotRequest::GetFilename();
         }
     };
-    auto Space = [&PC](EInputEvent Event) {
-        PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,EKeys::SpaceBar,Event,FPlatformTime::Cycles64()));
+    auto Key = [&PC](FKey K,EInputEvent Event) {
+        PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,K,Event,FPlatformTime::Cycles64()));
     };
-    if (T > 18)
+    if (T > 25)
     {
         UE_LOG(LogTemp,Error,TEXT("Apartment test timed out at step %d"),Step);
         FPlatformMisc::RequestExitWithStatus(false,1);
+        return;
     }
-    else if (Step == 0 && T > 2 && PC.GetViewTarget() == this)
+    if (!PendingShot.IsEmpty()) return;
+    if (Step == 0 && T > 2 && PC.GetViewTarget() == this)
     {
         InitialSnow = Snow[0]->GetRelativeLocation();
         InitialLight = TV->Intensity;
-        Shot(TEXT("Sill"));
+        Shot(Views[0].Name);
         ++Step;
     }
     else if (Step == 1 && T > 4 && !Snow[0]->GetRelativeLocation().Equals(InitialSnow,10)
-             && FMath::Abs(TV->Intensity-InitialLight) > .02)
+             && FMath::Abs(TV->Intensity-InitialLight) > .1)
     {
-        Shot(TEXT("Spill"));
+        Shot(TEXT("ApartmentSpill"));
         ++Step;
     }
-    else if (Step == 2 && T > 5) { Space(IE_Pressed); ++Step; }
-    else if (Step == 3 && Lens->FieldOfView == 34 && T > 6.5)
+    else if (Step == 2 && T > 4.4)
     {
-        Space(IE_Released);
-        Shot(TEXT("Clock"));
+        Key(EKeys::F,IE_Pressed);
         ++Step;
     }
-    else if (Step == 4 && T > 7.5) { Space(IE_Pressed); ++Step; }
-    else if (Step == 5 && Lens->FieldOfView == 39 && T > 9 && !FScreenshotRequest::IsScreenshotRequested())
+    else if (Step == 3 && Flying)
     {
-        Space(IE_Released);
+        Key(EKeys::F,IE_Released);
+        Key(EKeys::W,IE_Pressed);
+        PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX,IE_Axis,120.f,1));
+        ++Step;
+    }
+    else if (Step == 4 && FVector::Dist(Lens->GetRelativeLocation(),Views[0].Eye)>50
+             && !Lens->GetRelativeRotation().Equals((Views[0].Aim-Views[0].Eye).Rotation(),2))
+    {
+        Key(EKeys::W,IE_Released);
+        Shot(TEXT("FreeCamera"));
+        ++Step;
+    }
+    else if (Step == 5)
+    {
+        Key(EKeys::F,IE_Pressed);
+        ++Step;
+    }
+    else if (Step == 6 && !Flying && Lens->GetRelativeLocation().Equals(Views[0].Eye))
+    {
+        Key(EKeys::F,IE_Released);
+        Key(EKeys::SpaceBar,IE_Pressed);
+        ++Step;
+    }
+    // Step 7 waits for the first cut. Each release captures that framing,
+    // then a fresh Space press advances until the cycle returns to the wide.
+    else if (Step >= 7 && View == Step-6 && T > 5.5+View && Lens->FieldOfView == Views[View].Fov
+             && Lens->GetRelativeLocation().Equals(Views[View].Eye))
+    {
+        Key(EKeys::SpaceBar,IE_Released);
+        Shot(Views[View].Name);
+        ++Step;
+    }
+    else if (Step >= 8 && View == Step-7)
+    {
+        Key(EKeys::SpaceBar,IE_Pressed);
+    }
+    else if (View == 0 && Step == 6+UE_ARRAY_COUNT(Views) && T > 13)
+    {
+        Key(EKeys::SpaceBar,IE_Released);
         Samples.Sort();
+        int32 W,H;
+        PC.GetViewportSize(W,H);
+        const auto Internal = GPixelRenderCounters.GetRenderResolution();
+        const int Count = Samples.Num();
+        UE_LOG(LogTemp,Display,TEXT("Apartment viewport %dx%d render %dx%d mean game %.2f render %.2f GPU %.2f ms"),
+            W,H,Internal.X,Internal.Y,GameMs/Count,RenderMs/Count,GpuMs/Count);
         UE_LOG(LogTemp,Display,TEXT("Apartment test passed: %d frames in %.3f seconds, p95 %.2f ms, max %.2f ms"),
-            Samples.Num(),T-2,Samples[Samples.Num()*95/100],Samples.Last());
+            Count,Seconds,Samples[Count*95/100],Samples.Last());
         FPlatformMisc::RequestExit(false);
     }
 }

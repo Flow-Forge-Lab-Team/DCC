@@ -21,4 +21,4 @@ These documents describe the approved design. The [DCC project](https://linear.a
 
 ## Current build
 
-The [M1 Apartment study](docs/m1/README.md) opens on the window ledge at 2:17 a.m. Press Space or the bottom face button to compare the two framings. Launch with `-Courtyard` for the [M0 rescue](M0.md).
+The [M1.2 apartment](docs/m1/environment.md) opens on the living room at 2:17 a.m. Press **F** to fly, **WASD** to move, mouse to look and **Q/E** to descend or rise. Press **R** for the wide, **Space** for the next camera or **Escape** to quit. Launch with `-Courtyard` for [M0](M0.md). See the [M1.1 insert and concept studies](docs/m1/README.md) for the original benchmark.
