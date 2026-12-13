@@ -103,15 +103,15 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         Keys.Alt || PC.IsInputKeyDown(EKeys::F) || PC.IsInputKeyDown(EKeys::Gamepad_FaceButton_Left),
         Press(EKeys::SpaceBar)||Press(EKeys::Gamepad_FaceButton_Right),Keys.Use,
         Press(EKeys::Q)||Press(EKeys::Gamepad_LeftShoulder),Keys.Retry};
-    if (Test)
+    if (Test && (Input.X!=Expected.X || Input.Y!=Expected.Y || Input.Attack!=Expected.Attack ||
+        Input.Dodge!=Expected.Dodge || Input.Use!=Expected.Use || Input.Heal!=Expected.Heal ||
+        Input.Retry!=Expected.Retry))
     {
-        Input=PumpRoute.Next(Room,Dt);
-        if (Input.Retry || Keys.Retry)
-        {
-            PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,EKeys::R,
-                Keys.Retry ? IE_Released : IE_Pressed,FPlatformTime::Cycles64()));
-            Input.Retry=Keys.Retry;
-        }
+        UE_LOG(LogTemp,Error,TEXT("Pump input mismatch in wave %d at %.2f: %.2f %.2f %d%d%d%d%d"),
+            Room.Wave,Room.Time,Input.X,Input.Y,int(Input.Attack),int(Input.Dodge),
+            int(Input.Use),int(Input.Heal),int(Input.Retry));
+        FPlatformMisc::RequestExitWithStatus(false,1);
+        return true;
     }
     const auto Was=Room;
     Room.Advance(Dt,Input);
@@ -144,6 +144,37 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
 
     if (Test)
     {
+        // Queue real controller events for the next tick. Alternate devices
+        // by wave and use the eight keyboard directions on both.
+        Expected=PumpRoute.Next(Room,Dt);
+        auto Axis=[](double V){ return V>.38268 ? 1. : V<-.38268 ? -1. : 0.; };
+        Expected.X=Axis(Expected.X);
+        Expected.Y=Axis(Expected.Y);
+        bool Stick=Room.Wave%2==0;
+        auto Hold=[&](FKey K,bool Down){
+            if (PC.IsInputKeyDown(K)!=Down)
+                PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,K,
+                    Down ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
+        };
+        Hold(EKeys::R,Expected.Retry);
+        Hold(EKeys::W,!Stick && Expected.Y<0);
+        Hold(EKeys::S,!Stick && Expected.Y>0);
+        Hold(EKeys::A,!Stick && Expected.X<0);
+        Hold(EKeys::D,!Stick && Expected.X>0);
+        auto Tilt=[&](FKey K,float V){
+            PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,K,Stick ? V : 0.f,
+                float(Dt),1,FPlatformTime::Cycles64()));
+        };
+        Tilt(EKeys::Gamepad_LeftX,Expected.X);
+        Tilt(EKeys::Gamepad_LeftY,-Expected.Y);
+        auto Action=[&](FKey Keyboard,FKey Button,bool Active){
+            Hold(Keyboard,!Stick && Active);
+            Hold(Button,Stick && Active);
+        };
+        Action(EKeys::F,EKeys::Gamepad_FaceButton_Left,Expected.Attack);
+        Action(EKeys::SpaceBar,EKeys::Gamepad_FaceButton_Right,Expected.Dodge);
+        Action(EKeys::Q,EKeys::Gamepad_LeftShoulder,Expected.Heal);
+        Action(EKeys::E,EKeys::Gamepad_FaceButton_Bottom,Expected.Use);
         auto Shot=[&](int Id,const TCHAR* Name) {
             if (!Film && PumpShot<Id) { PumpShot=Id; FScreenshotRequest::RequestScreenshot(Name,false,true); }
         };

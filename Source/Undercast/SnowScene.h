@@ -36,6 +36,7 @@ private:
 #if !UE_BUILD_SHIPPING
     bool PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
     PumpExercise PumpRoute;
+    PumpRoom::Input Expected;
     double TrialTime = 0, ChapterTime = 0, WinTime = 0;
     int MenuStep = 0;
     int PumpShot = -1;
