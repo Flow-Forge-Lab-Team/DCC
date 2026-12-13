@@ -1,8 +1,9 @@
-"""Render a 16 x 8 orthographic pose atlas for SnowScene.cpp, in centimetres.
+"""Render a 16 x 11 orthographic pose atlas for SnowScene.cpp, in centimetres.
 
-Each row turns 45 degrees clockwise from screen right. Columns are rest,
+Each of the first eight rows turns 45 degrees clockwise from screen right. Columns are rest,
 ten stride phases, three reach poses and two crouches. The contact point
-is pixel (128, 259) in each 256 x 320 cell.
+is pixel (128, 259) in each 256 x 320 cell. The last three rows contain
+the alternating stair stride and the four steps onto level snow.
 """
 
 import math
@@ -16,7 +17,7 @@ from mathutils import Vector as V
 root = Path(sys.argv[-1])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-N = 8
+N = 11
 cols = 16
 scene.render.engine = "CYCLES"
 scene.cycles.samples = 16
@@ -135,7 +136,50 @@ def portrait(x, z, d, reach):
 shadows = bytearray()
 
 
-def draw(frame, d):
+# World-space displacement between the painted treads. In the orthographic
+# camera these project to (24, 37.5) px, followed by (32, 108) across the snow.
+run = 24 / 1.28
+rise = (37.5 / 1.28 - run * .436) / .9
+stair = V((run, run, -rise))
+snow = V((32 / 1.28, 108 / (.436 * 1.28), 0)) / 3
+
+
+def contact(step):
+    return stair * (step - 12) if step <= 12 else snow * min(step - 12, 3)
+
+
+def descend(step, u):
+    # Build ankle targets in the courtyard first. Only the free foot travels.
+    # Preserve the planted foot as the torso swivels at the bottom.
+    direction = math.atan2(snow.y, snow.x)
+    angle = pi/4 + (direction - pi/4) * min(1, max(0, step + u - 12))
+    across = V((-sin(angle), cos(angle), 0))
+    along = V((cos(angle), sin(angle), 0))
+    origin = contact(step).lerp(contact(step + 1), u)
+    center = contact(step-1).lerp(contact(step), .55).lerp(contact(step).lerp(contact(step+1), .55), u)
+    center.z = origin.z
+    support = 1 if step % 2 else -1
+    center += across * (support * 2.4 * sin(pi*u))
+
+    def plant(index):
+        a = pi/4 if index <= 12 else direction
+        return contact(index) + V((-sin(a), cos(a), 0)) * (9 if index % 2 else -9)
+
+    foot = plant(step-1).lerp(plant(step+1), u*u*(3-2*u))
+    if step < 12:
+        # Clear the upper lip before lowering the toe to the next tread.
+        lower = max(0, (u-.29)/.71)
+        foot.z = plant(step-1).z - 2*rise*lower*lower*(3-2*lower)
+    foot.z += (5 if step < 12 else 10) * sin(pi*u)
+    targets = {support: plant(step), -support: foot}
+    ankles = {}
+    for sign, target in targets.items():
+        delta = target - center
+        ankles[sign] = (delta.dot(across), delta.dot(along), delta.z)
+    return angle, center - origin, ankles
+
+
+def draw(frame, d, entry=None):
     global v, faces, colors
     v = []
     faces = []
@@ -144,10 +188,19 @@ def draw(frame, d):
     # onto the snow from any lamp direction. One unsigned byte per component.
     ang = d * pi / 4
 
+    offset = V((0, 0, 0))
+    if entry is not None:
+        step = entry // 8
+        if step >= 2:
+            step += 10
+        u = (entry % 8) / 8
+        ang, offset, ankles = descend(step, u)
+
     def cast(p, radius):
         xx = p.y * cos(ang) - p.x * sin(ang)
         yy = -p.y * sin(ang) - p.x * cos(ang)
-        shadows.extend((128 + round(xx), 128 - round(yy), round(p.z), radius))
+        shadows.extend((128 + round(xx + offset.x), 128 + round(offset.y - yy),
+                        round(p.z) + (32 if entry is not None else 0), radius))
 
     a = 2 * pi * (frame - 1) / 10
     walk = 1 <= frame <= 10
@@ -158,12 +211,17 @@ def draw(frame, d):
     bob = 2.6 * abs(sin(a)) if walk else 0
     h = 94 + bob - 28 * crouch + reach
     lean = 9 * crouch + 4 * reach + (3 if walk else 0)
+    if entry is not None:
+        h = 90 + 2.8 * sin(2*pi*u) + (4*u if step == 15 else 0)
+        lean = 5 - 4 * u if step == 15 else 5
     for sign in (-1, 1):
         phase = (a + (pi if sign < 0 else 0)) % (2 * pi)
         dy = (31 * (1 - 2 * phase / pi) if phase < pi else 31 * cos(phase)) if walk else sign * (5 if d in (3, 7) else -5)
         lift = max(0, -sin(phase)) * 15 if walk else 0
         # Solve the knee between the planted ankle and moving hip.
         x = sign * (11 if walk else 13)
+        if entry is not None:
+            x, dy, lift = ankles[sign]
         ankle = V((x, dy, 10 + lift))
         hip = V((sign * 10, 0, h))
         axis = (ankle - hip).normalized()
@@ -180,8 +238,8 @@ def draw(frame, d):
             ],
             skin,
         )
-        for offset in (-3, 5, 13):
-            cast(V((x, dy + offset, lift)), 8)
+        for sole in (-3, 5, 13):
+            cast(V((x, dy + sole, lift)), 8)
         for j in range(5):
             cast(ankle.lerp(knee, j / 5), 7)
             cast(knee.lerp(hip, j / 5), 10)
@@ -229,6 +287,10 @@ def draw(frame, d):
             t = V((11.4 * sin(j), 11.8 * cos(j), 0))
             line(bottom + t, hip + t, 0.46, "755675")
         swing = -dy * 0.81 if walk else 1
+        if entry is not None:
+            swing = sign * 15 * cos(pi*(step+u))
+            if step == 15:
+                swing *= 1-u
         shoulder = V((sign * 23, lean, h + 47))
         elbow = shoulder + V((sign * 6, swing * 0.53, -28 + abs(swing) * 0.19))
         hand = elbow + V((sign * 1, 6 + swing * 0.6, -25 + abs(swing) * 0.19))
@@ -316,9 +378,9 @@ def draw(frame, d):
         xx = p.y * cos(ang) - p.x * sin(ang)
         yy = -p.y * sin(ang) - p.x * cos(ang)
         return (
-            xx + 200 * (colno + 0.5 - cols / 2),
+            xx + offset.x + 200 * (colno + 0.5 - cols / 2),
             yy * 0.9 - p.z * 0.436,
-            yy * 0.436 + p.z * 0.9 + 250 * ((N - 1) / 2 - row) - 77,
+            (yy - offset.y) * 0.436 + p.z * 0.9 + 250 * ((N - 1) / 2 - row) - 77,
         )
 
     nx, _, nz = tr(V((0, lean + 1, h + 47)))
@@ -350,7 +412,11 @@ def draw(frame, d):
 
 for row in range(N):
     for colno in range(cols):
-        draw(colno, row)
+        if row < 8:
+            draw(colno, row)
+        else:
+            entry = (row - 8)*cols + colno
+            draw(0, 1 if entry < 21 else 2, entry)
 assert len(shadows) == N * cols * 51 * 4
 (root / "Shadows.bin").write_bytes(shadows)
 scene.render.filepath = str(root / "Jack.png")

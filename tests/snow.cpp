@@ -11,7 +11,26 @@ int main()
     r.Advance(.01,0,0,true,true);
     assert(r.Opening);
     auto intro = r;
-    for (int i=0; i<240; ++i) intro.Advance(1./60,0,0,false,false);
+    int contacts = 0;
+    while (intro.Opening)
+    {
+        int before = intro.EntryFrame();
+        intro.Advance(1./60,0,0,false,false);
+        int frame = intro.EntryFrame();
+        auto pose = intro.Descent();
+        assert(frame >= before && pose.Index >= 0 && pose.Index < 176);
+        if (frame/8 != before/8)
+        {
+            ++contacts;
+            if (contacts <= 12)
+            {
+                assert(pose.X == -36+24*contacts);
+                assert(pose.Y == 150+37.5*contacts);
+            }
+        }
+        assert(intro.Time < 7);
+    }
+    assert(contacts == 16 && intro.Descent().X == intro.X && intro.Descent().Y == intro.Y);
     assert(!intro.Opening && intro.Stage == Beat::Search && intro.Distance == 0);
     move(0,-1,120);
     assert(!r.Opening);

@@ -57,9 +57,12 @@ void ASnowWalker::Tick(float Delta)
             Press(EKeys::F)||Press(EKeys::Gamepad_FaceButton_Left));
         if (Before.Stage == FBeat::Jump && Story.Stage == FBeat::Safe)
             UGameplayStatics::PlaySound2D(this,LandSound,.62f);
-        if (Story.Opening && Story.Time > SnowRescue::Stairs &&
-            int((Story.Time-SnowRescue::Stairs)*4) > int((Before.Time-SnowRescue::Stairs)*4))
-            UGameplayStatics::PlaySound2D(this,StepSound,.32f,.89f);
+        if (Story.Opening && Story.EntryFrame()/8 > Before.EntryFrame()/8)
+        {
+            const int Contact = Story.EntryFrame()/8;
+            UGameplayStatics::PlaySound2D(this,StepSound,Contact < 12 ? .32f : .42f,
+                (Contact < 12 ? .87f : 1.f) + (Contact%2)*.08f);
+        }
         int Step = int(Story.Distance/76);
         if (Step > int(Before.Distance/76))
         {
@@ -100,7 +103,7 @@ void ASnowWalker::Exercise(APlayerController& PC)
         if (Story.Time < 1.13) return;
         Shot(TEXT("EscapeLeap")); break;
     case -1:
-        if (Story.Time < 2.79) return;
+        if (Story.EntryFrame() < 64) return;
         Shot(TEXT("Stairs")); break;
     case 0:
         if (!Painted || Story.Opening || Story.Time < .55) return;
@@ -131,8 +134,17 @@ void ASnowWalker::Exercise(APlayerController& PC)
         Shot(TEXT("Shoulder")); Key(EKeys::A,true); break;
     case 9:
         if (Story.X > 495 || Story.Stage != FBeat::Safe) return;
-        Key(EKeys::A,false); Key(EKeys::R,true); break;
+        Key(EKeys::A,false); Key(EKeys::S,true); break;
     case 10:
+        if (Story.Y < 665 || Story.Stage != FBeat::Safe) return;
+        Key(EKeys::S,false); break;
+    case 11:
+        if (T < .55) return;
+        Shot(TEXT("CarryFront")); Key(EKeys::D,true); break;
+    case 12:
+        if (Story.X < 672 || Story.Stage != FBeat::Safe) return;
+        Shot(TEXT("CarrySide")); Key(EKeys::D,false); Key(EKeys::R,true); break;
+    case 13:
         if (Story.Stage != FBeat::Search || Story.Distance || Tracks.Num()) return;
         Key(EKeys::R,false);
         UE_LOG(LogTemp,Display,TEXT("Snow test passed"));
@@ -150,15 +162,15 @@ void ASnowHUD::BeginPlay()
 {
     Super::BeginPlay();
     const FString Folder = FPaths::ProjectContentDir()/TEXT("Cast/Rescue");
-    if (!FFileHelper::LoadFileToArray(Shadows,*(Folder/TEXT("Shadows.bin"))) || Shadows.Num()!=128*ShadowStride)
+    if (!FFileHelper::LoadFileToArray(Shadows,*(Folder/TEXT("Shadows.bin"))) || Shadows.Num()!=176*ShadowStride)
         UE_LOG(LogTemp,Fatal,TEXT("Missing or invalid rescue shadow poses"));
-    for (auto Name : {TEXT("Court"), TEXT("Jack"), TEXT("Duchess"), TEXT("Voice"), TEXT("Soft"), TEXT("Lines")})
+    for (auto Name : {TEXT("Court"), TEXT("Jack"), TEXT("Duchess"), TEXT("Voice"), TEXT("Soft"), TEXT("Lines"), TEXT("Ride")})
     {
         const FString File = Folder/(FString(Name)+TEXT(".png"));
         FImage Image;
         if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing illustration %s"),Name);
         // Filter fine ink and whiskers before drawing the cat at 70–112 pixels.
-        if (FString(Name) == TEXT("Duchess")) FImageCore::ResizeImageInPlace(Image,288,288);
+        if (FString(Name) == TEXT("Duchess") || FString(Name) == TEXT("Ride")) FImageCore::ResizeImageInPlace(Image,288,288);
         if (FString(Name) == TEXT("Voice")) FImageCore::ResizeImageInPlace(Image,640,640);
         auto* T = FImageUtils::CreateTexture2DFromImage(Image);
         if (!T) UE_LOG(LogTemp,Fatal,TEXT("Missing painted asset %s"),Name);
@@ -170,7 +182,7 @@ void ASnowHUD::DrawHUD()
 {
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
-    if (!P || !Canvas || Art.Num() != 6) return;
+    if (!P || !Canvas || Art.Num() != 7) return;
     const auto& R = P->Story;
     const double T = P->Clock;
     const auto Stage = R.Stage;
@@ -212,10 +224,9 @@ void ASnowHUD::DrawHUD()
         Soft(Mark.X,Mark.Y,36,17,{.065,.038,.13,.72},Mark.Z);
     }
     // The opening is skippable. Keep the actual spawn on the playable snow.
-    const double Entry = FMath::Clamp((R.Time-R.Stairs)/(R.Arrival-R.Stairs),0.,1.);
-    const float X = R.Opening ? -46+330*Entry : R.X;
-    const float Y = R.Opening ? 145+563*Entry : R.Y;
-    const int Facing = R.Opening ? 1 : R.Facing;
+    const auto Entry = R.Descent();
+    const float X = R.Opening ? Entry.X : R.X;
+    const float Y = R.Opening ? Entry.Y : R.Y;
     if (!R.Opening && R.Free() && !Safe && !R.CanCatch())
     {
         float GX = R.Branch()-66;
@@ -227,11 +238,29 @@ void ASnowHUD::DrawHUD()
     }
     // The atlas contains a full stride, a raised hand and two stages of crouch.
     int Cell = R.Moving ? 1+int(R.Distance*10/152)%10 : 0;
-    if (R.Opening) Cell = 1+int(Entry*38)%10;
     if (Calling) Cell = R.Time < .14 || R.Time > 1.42 ? 14 : 15;
     if (Reaching) Cell = R.Time < .12 ? 0 : 11+FMath::Min(2,int((R.Time-.12)*6));
     if (Jump) Cell = R.Time < .27 ? 13 : (R.Time < .39 ? 12 : (R.Time < .49 ? 11 : 0));
     float Breath = R.Opening || R.Moving || !R.Free() ? 0 : 1.4f*sin(2.6*T);
+    const int Index = R.Opening ? Entry.Index : R.Facing*16+Cell;
+    const uint8* PoseData = Shadows.GetData()+Index*ShadowStride;
+    const bool Riding = Safe || (Jump && R.Time > .57);
+    const bool Behind = R.Facing >= 3 && R.Facing <= 5;
+    // The first sample of the second arm is the right shoulder. Attach the
+    // chest there, letting the paws overlap the sleeve and the tail hang free.
+    const uint8* Joint = PoseData+34*4;
+    const float ShoulderX = X+1.28f*(Joint[0]-128);
+    const float ShoulderY = Y+.558f*(Joint[1]-128)-1.152f*Joint[2]-Breath;
+    auto Carry = [&]() {
+        const int View[] = {1,0,0,0,1,2,3,2};
+        int V = View[R.Facing];
+        bool Left = Behind;
+        float Settle = Safe ? 4*FMath::Exp(-10*R.Time)*sin(19*R.Time) : 0;
+        float Anchor = ShoulderX + (R.Facing == 4 ? 22 : R.Facing == 0 ? -4 : 0);
+        float Rest = ShoulderY + (R.Facing == 0 ? 2 : -4) + Settle;
+        Soft(ShoulderX,Rest+6,48,16,{.015,.008,.034,.74});
+        Tile(6,Anchor-34,Rest-34,68,68,White,(V%2+int(Left))*.5f,V/2*.5f,Left ? -.5f : .5f,.5);
+    };
     if (!R.Opening || R.Time >= R.Stairs)
     {
         // Project from the warm lamp. Broaden the penumbra with height and
@@ -240,18 +269,47 @@ void ASnowHUD::DrawHUD()
         const float Range = FMath::Sqrt(DX*DX+4*DY*DY);
         const float CastScale = 1.45f/FMath::Max(300.f,Range);
         float Strength = FMath::Clamp(1.3f-Range/860.f,.23f,1.f);
-        if (R.Opening) Strength *= FMath::Clamp((Y-565)/95.f,0.f,1.f);
-        Soft(X,Y+2,123,33,{.032,.018,.08,.46});
-        const uint8* PoseData = Shadows.GetData()+(16*Facing+Cell)*ShadowStride;
+        const bool OnStairs = Index >= 128 && Index < 144;
+        if (!OnStairs) Soft(X,Y+2,123,33,{.032,.018,.08,.46});
         for (int I=0; I<ShadowStride; I+=4)
         {
-            float H = PoseData[I+2], D = 3.2f*PoseData[I+3]+H*.18f;
+            float H = int(PoseData[I+2])-(Index>=128 ? 32 : 0);
+            if (OnStairs)
+            {
+                // Two individual treads receive the shoes at different elevations.
+                if (I < 12 || (I >= 84 && I < 96))
+                {
+                    bool Planted = (I < 12) == (Index < 136);
+                    float Weight = Planted ? .72f : .60f*FMath::Max(0.f,1.f-(Index%8)*.42f);
+                    Soft(X+1.28f*(PoseData[I]-128),Y+.558f*(PoseData[I+1]-128)-1.152f*H,24,10,
+                        {.018,.007,.052,Weight});
+                }
+                continue;
+            }
+            float D = 3.2f*PoseData[I+3]+H*.18f;
             float SX = X+1.28f*(PoseData[I]-128)+DX*CastScale*H;
             float SY = Y+.558f*(PoseData[I+1]-128)+DY*CastScale*H;
             float Alpha = H==0 ? .68f : Strength*(.30f-.00115f*H);
             Soft(SX,SY,D,D*.46f,{.026,.015,.085,Alpha});
         }
-        Tile(1,X-128,Y-259-Breath,256,320,White,Cell/16.f,Facing/8.f,1/16.f,1/8.f);
+        if (Riding && Behind) Carry();
+        Tile(1,X-128,Y-259-Breath,256,320,White,Index%16/16.f,Index/16/11.f,1/16.f,1/11.f);
+    }
+
+    if (R.Opening && X < 224 && R.Time >= R.Stairs)
+    {
+        // Restore the near balusters and sloped handrail from the painting
+        // over the silhouette, leaving the gaps between the bars transparent.
+        auto Rail = [&](float U, float V, float W, float H) {
+            Tile(0,U,V,W,H,White,U/1672,V/941,W/1672,H/941);
+        };
+        for (int Post : {6,21,36,49,65,82,97,111,126,141,159})
+        {
+            float Width = Post==159 ? 9 : 4;
+            Rail(Post-Width/2,232+1.6f*Post,Width,105);
+        }
+        for (int U=FMath::Max(0,int(X)-82); U<FMath::Min(160,int(X)+55); ++U)
+            Rail(U,218+1.63f*U,1,18);
     }
 
     // A seated height of 56 pixels from paws to ears against about 220 for Jack.
@@ -275,19 +333,12 @@ void ASnowHUD::DrawHUD()
     }
     else if (Safe || Jump)
     {
-        float Shoulder = X + (R.Facing>=2 && R.Facing<=5 ? 30 : -30);
-        float Bob = R.Moving ? 2.5f*FMath::Abs(sin((Cell-1)*PI/5)) : Breath;
-        CX += (Shoulder-CX)*A;
-        CY += (Y-169-Bob-CY)*A-145*A*(1-A);
+        // The jump starts while the arm is still lifted. Aim at its resting
+        // position, then follow the live shoulder once the paws touch.
+        CX += (X+21-CX)*A;
+        CY += (Y-160-CY)*A-82*A*(1-A);
         Pose = 2;
-        Size = 109;
-        if (Safe || A > .91)
-        {
-            CX = Shoulder;
-            CY = Y-169-Bob;
-            Pose = 3;
-            Size = 70;
-        }
+        Size = 102;
     }
     else
     {
@@ -299,13 +350,19 @@ void ASnowHUD::DrawHUD()
             CY -= 22*sin(PI*Hop);
         }
     }
-    if (Pose == 3) Soft(CX,CY+13,60,23,{.025,.01,.06,.78});
-    // Pivot on paws, then the chest in flight, then the shoulder.
-    const float PivotX[] = {.49f,.48f,.38f,.49f};
-    const float PivotY[] = {.714f,.69f,.45f,.58f};
-    float Anchor = Outward ? 1-PivotX[Pose] : PivotX[Pose];
-    Tile(2,CX-Anchor*Size,CY-PivotY[Pose]*Size,Size,Size,White,
-        (Pose%2+int(Outward))*.5f,Pose/2*.5f,Outward ? -.5f : .5f,.5);
+    if (Riding)
+    {
+        if (!Behind) Carry();
+    }
+    else
+    {
+        // Pivot on paws, then the chest in flight.
+        const float PivotX[] = {.49f,.48f,.38f};
+        const float PivotY[] = {.714f,.69f,.45f};
+        float Anchor = Outward ? 1-PivotX[Pose] : PivotX[Pose];
+        Tile(2,CX-Anchor*Size,CY-PivotY[Pose]*Size,Size,Size,White,
+            (Pose%2+int(Outward))*.5f,Pose/2*.5f,Outward ? -.5f : .5f,.5);
+    }
 
     for (int I=1; I<=155; ++I)
     {

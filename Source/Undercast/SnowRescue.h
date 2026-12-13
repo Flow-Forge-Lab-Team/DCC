@@ -10,8 +10,30 @@ struct SnowRescue
     double X = 284, Y = 708, Time = 0, Distance = 0;
     int Facing = 7;
     bool Moving = false;
-    static constexpr double Stairs = 1.75, Arrival = 3.65;
+    static constexpr double Stairs = 1.75, StepSeconds = 7./24;
+    static constexpr double Arrival = Stairs + 16*StepSeconds + .27;
     bool Opening = true;
+
+    // The bake holds the support foot still relative to this moving origin.
+    // Quantize both position and pose together, even between render frames.
+    int EntryFrame() const
+    {
+        return Opening ? std::clamp(int((Time-Stairs)*8/StepSeconds), 0, 128) : 128;
+    }
+    struct EntryPose { double X, Y; int Index; };
+    EntryPose Descent() const
+    {
+        int Frame = EntryFrame();
+        if (Frame < 96)
+            return {-36 + 24*(Frame/8.), 150 + 37.5*(Frame/8.), 128 + Frame%16};
+        if (Frame < 128)
+        {
+            double Progress = std::min(1., (Frame-96)/24.);
+            return {252+32*Progress, 600+108*Progress, 144+Frame-96};
+        }
+        int Turn = std::clamp(int((Arrival-Time)/.09), 0, 2);
+        return {X, Y, Turn*16};
+    }
 
     static double Ease(double T)
     {
