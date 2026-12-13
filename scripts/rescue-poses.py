@@ -6,7 +6,6 @@ is pixel (128, 259) in each 256 x 320 cell.
 """
 
 import math
-import random
 import sys
 from math import cos, pi, sin
 from pathlib import Path
@@ -20,7 +19,7 @@ scene = bpy.context.scene
 N = 8
 cols = 16
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 8
+scene.cycles.samples = 16
 scene.cycles.use_denoising = False
 scene.cycles.max_bounces = 0
 scene.view_settings.view_transform = "Standard"
@@ -33,6 +32,7 @@ bpy.ops.object.camera_add(location=(0, -1000, 0), rotation=(pi / 2, 0, 0))
 cam = bpy.context.object
 scene.camera = cam
 cam.data.type = "ORTHO"
+cam.data.clip_end = 1600  # The far knee can extend behind the atlas origin.
 cam.data.ortho_scale = 200 * cols
 mat = bpy.data.materials.new("Paint")
 nodes = mat.node_tree.nodes
@@ -48,16 +48,14 @@ def col(hex):
     return tuple((int(hex[i : i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4))
 
 
-coat = "c95524"
+coat = "be4921"
 rust = "913018"
 dark = "461f26"
-warm = "f28c36"
+warm = "e37432"
 seam = "602324"
 skin = "d68a60"
 shade = "955039"
 ink = "1a1321"
-hair = "37212a"
-high = "5c342b"
 sock = "ffe3b1"
 navy = "23213b"
 
@@ -101,6 +99,39 @@ def blob(p, r, c, n=10):
     band(x, y, [(z + h * sin(a), w * cos(a), d * cos(a)) for a in (-1.42, -0.73, 0, 0.73, 1.42)], c, n)
 
 
+# Use the portrait turnaround on a camera-facing card at the animated neck.
+# Bake into the same pose atlas as the body, with no runtime face texture.
+face = bpy.data.materials.new("Portrait")
+nodes = face.node_tree.nodes
+links = face.node_tree.links
+image = nodes.new("ShaderNodeTexImage")
+image.image = bpy.data.images.load(str(Path(__file__).resolve().parents[1] / "Art/Characters/JackTurn.png"))
+emit = nodes.new("ShaderNodeEmission")
+mix = nodes.new("ShaderNodeMixShader")
+links.new(image.outputs["Color"], emit.inputs["Color"])
+links.new(image.outputs["Alpha"], mix.inputs[0])
+links.new(nodes.new("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
+links.new(emit.outputs[0], mix.inputs[2])
+links.new(mix.outputs[0], nodes.get("Material Output").inputs[0])
+
+
+def portrait(x, z, d, reach):
+    cell = (2, 1, 0, 1, 2, 3, 4, 3)[d]
+    if d == 7 and reach >= 0.5:
+        cell = 5
+    # The profile's neck is behind the centre of the face.
+    mirror = d in (3, 4, 5)
+    x += (1 if not mirror else -1) * (0, 0, 2, -1, 0, 4)[cell]
+    quad = bpy.data.meshes.new("neck")
+    corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    quad.from_pydata([(x + (u - .5)*47, -160, z + v*47 - 5) for u, v in corners], [], [(0, 1, 2, 3)])
+    layer = quad.uv_layers.new()
+    for index, (u, v) in enumerate(corners):
+        layer.data[index].uv = ((cell % 3 + (1-u if mirror else u))/3, (1-cell//3 + v)/2)
+    quad.materials.append(face)
+    scene.collection.objects.link(bpy.data.objects.new("portrait", quad))
+
+
 shadows = bytearray()
 
 
@@ -118,7 +149,6 @@ def draw(frame, d):
         yy = -p.y * sin(ang) - p.x * cos(ang)
         shadows.extend((128 + round(xx), 128 - round(yy), round(p.z), radius))
 
-    rng = random.Random(132)
     a = 2 * pi * (frame - 1) / 10
     walk = 1 <= frame <= 10
     reach = max(0, min(1, (frame - 10) / 3))
@@ -244,14 +274,14 @@ def draw(frame, d):
         [dark, rust, coat, rust, coat, coat, rust],
         16,
     )
-    line((0, -16.4, h + 30), (0, lean - 17.2, h + 31), 0.6, seam)
     for sign in [-1, 1]:
         line((sign * 19, lean - 10, h + 33), (sign * 11, lean - 13, h + 36), 0.65, rust)
         line((sign * 18, 11, h + 12), (sign * 15, lean * 0.6 + 13, h + 23), 1, dark)
     tube(
         [
-            ((0, 15, h + 1), 6, 2),
-            ((0, lean * 0.7 + 16, h + 33), 7, 2.1),
+            ((0, 17, h), 6, 2),
+            ((0, 18.2, h + 7), 6, 2),
+            ((0, lean * 0.7 + 17, h + 33), 8, 2.1),
             ((0, lean + 14, h + 48), 12, 2.7),
             ((0, lean + 9, h + 52), 9, 2.5),
         ],
@@ -260,58 +290,27 @@ def draw(frame, d):
     for sign in [-1, 1]:
         tube(
             [
-                ((sign * 6, 15, h + 1), 1, 1),
-                ((sign * 7, lean * 0.65 + 16, h + 35), 1.4, 1.4),
+                ((sign * 6, 17, h), 1.2, 1.2),
+                ((sign * 6, 18, h + 7), 1.2, 1.2),
+                ((sign * 8, lean * 0.65 + 17, h + 35), 1.4, 1.4),
                 ((sign * 16, lean + 12, h + 50), 4, 3.6),
-                ((sign * 17, lean + 10, h + 57), 4, 3.5),
+                ((sign * 17, lean + 10, h + 53), 3, 2.5),
             ],
-            [dark, warm, coat],
+            [dark, seam, warm, coat],
         )
-    band(0, lean, [(h + 49, 16, 13), (h + 54, 19, 16), (h + 59, 20.6, 17), (h + 60, 20.8, 17)], [rust, coat, warm])
-    band(0, lean, [(h + 52, 9, 9), (h + 66, 9, 9)], shade)
-    # Head tilted toward the branch
+        # Fold the collar away from the thermal and pick out the pocket flap.
+        line((sign * 9, lean + 16, h + 35), (sign * 18, lean + 12, h + 48), 1.6, dark)
+        line((sign * 13, lean + 15, h + 32), (sign * 21, lean + 10, h + 33), 1.6, seam)
+        line((sign * 13, lean + 15, h + 33), (sign * 21, lean + 10, h + 34), 1.1, warm)
+        line((0, lean * .8 - 18, h + 35), (sign * 21, lean * .85 - 11, h + 38), 1.2, seam)
+        line((0, lean * .8 - 18, h + 36), (sign * 21, lean * .85 - 11, h + 39), 0.6, warm)
+    band(0, lean, [(h + 48, 12, 10), (h + 53, 16, 12), (h + 56, 17, 12)], [dark, rust])
     z = h + 72
     y = lean + 3 + 4 * crouch
     for j in range(7):
         cast(V((0, lean * j / 6, h + j * 8)), 22)
     cast(V((0, y, z)), 17)
     cast(V((0, y, z + 8)), 14)
-    start = len(v)
-    tube(
-        [
-            ((0, y + 4, z - 15), 6, 7),
-            ((0, y + 2, z - 11), 11, 11),
-            ((0, y, z), 13.8, 14),
-            ((0, y, z + 10), 13, 13),
-            ((0, y, z + 15), 8, 9),
-        ],
-        ["734038", skin, skin, shade],
-        14,
-    )
-    blob((0, y + 13.8, z - 0.7), (2.35, 3.7, 3.4), skin)
-    for sign in [-1, 1]:
-        blob((sign * 13, y + 1, z - 1), (2.2, 3, 4), skin)
-        blob((sign * 5.8, y + 12.9, z + 2), (3, 1, 1.3), sock)
-        blob((sign * 5.7, y + 13.7, z + 2), (1.5, 0.9, 1.55), ink)
-        line((sign * 2.3, y + 14, z + 4), (sign * 10, y + 11, z + 6), 1.34, ink, 0.8)
-        line((sign * 11.5, y + 6, z - 6), (sign * 5, y + 11, z - 13), 2.5, hair)
-        line((0, y + 15, z - 6), (sign * 5, y + 13, z - 7), 1.6, hair, 0.9)
-    blob((0, y + 12, z - 12), (6, 2, 3), hair)
-    blob((0, y - 3, z + 9), (15.9, 16, 13), hair, 14)
-    blob((0, y - 9, z + 2), (14, 10, 12), ink)
-    for j in range(34):
-        angle = j * 2.4
-        r = rng.uniform(0.45, 1)
-        p = V((r * 14 * sin(angle), y - 3 + r * 14 * cos(angle), z + 16 - 8 * r * r))
-        d1 = V((rng.uniform(-6, 2), -3, 5))
-        tip = p + V((rng.uniform(-11, 6) + sin(angle) * 5, cos(angle) * 9 - 3, rng.uniform(-5, 7)))
-        tube([(p, 5, 5), (p + d1, 4, 4), (tip, 0.15, 0.15)], rng.choice([ink, hair, hair, high]), 6)
-    for p in v[start:]:
-        angle = reach * 0.46 + 0.14 * crouch
-        p.y, p.z = (
-            y + (p.y - y) * cos(angle) - (p.z - z) * sin(angle),
-            z + (p.z - z) * cos(angle) + (p.y - y) * sin(angle),
-        )
 
     def tr(p):
         xx = p.y * cos(ang) - p.x * sin(ang)
@@ -322,6 +321,8 @@ def draw(frame, d):
             yy * 0.436 + p.z * 0.9 + 250 * ((N - 1) / 2 - row) - 77,
         )
 
+    nx, _, nz = tr(V((0, lean + 1, h + 47)))
+    portrait(nx, nz, d, reach)
     mesh = bpy.data.meshes.new("cell")
     mesh.from_pydata([tr(p) for p in v], [], faces)
     mesh.update()
