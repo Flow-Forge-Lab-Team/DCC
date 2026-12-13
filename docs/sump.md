@@ -1,0 +1,53 @@
+# The Sump
+
+Open the development menu with **Tab** during The Last Quiet Night. Press **E** to play. The story waits where you left it, including during the collapse. To go back, press **Tab** then **F**. The room has no effect on registration, inventory or the lift ending.
+
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Open or dismiss the development menu | Tab | Menu |
+| Enter or restart from the menu, operate pump, open chest | E | Bottom face (A) |
+| Return to story from the menu | F | Left face (X) |
+| Run | WASD | Left stick |
+| Strike the nearest creature in reach | Hold F | Hold X |
+| Dodge in the direction of travel or facing | Space | Right face (B) |
+| Drink a tonic | Q | Left shoulder (LB) |
+| Retry immediately, including after victory or defeat | R | Top face (Y) |
+| Quit | Escape | |
+
+Watch the floor. A **Cindermaw** charges along the orange arrows. Step aside or put a pump between you and the creature. A **Bellcap** fixes its spores on a patch of floor. Leave before the white ring meets the violet edge. Dodge gives a short window of protection. After a hit you have just over a second to recover. A tonic restores up to 45 health.
+
+Duchess picks a nearby pursuer and draws it away. The blue marks show which creature has taken the bait. In a quiet room she investigates dropped loot. Walk over the brass rings and glowing crosses for scrap and tonics. When the valves light up, approach **one** and press E to start the next wave.
+
+| Pump | Effect |
+| --- | --- |
+| West | Shorter delay between strikes for the next wave |
+| South | Duchess can distract again after five seconds instead of nine for the next wave |
+| East | One extra tonic to use during this run |
+
+After the sixth wave, open the north chest for ten more scrap. A clean sweep is 35. Try another starting formation with R. The room resets every run.
+
+## Packaged Mac playtest
+
+[Watch a fight in the packaged game](sump/Sump.mp4). The silent 22-second clip uses 528 consecutive 1280 × 720 frames at 24 fps. Watch the end of wave two, the south pump choice and the start of wave three. The recording predates a controller-only label change from Menu to Pause. It shows keyboard prompts throughout. These are separate, unedited 1920 × 1080 game captures.
+
+| [Two threats](sump/First.png) | [Close combat](sump/Attack.png) |
+| --- | --- |
+| ![Jack and Duchess on the pump floor](sump/First.png) | ![Jack strikes in the third wave](sump/Attack.png) |
+| [Pump choice](sump/Choice.png) | [Chest](sump/Reward.png) |
+| ![Choose the next bonus](sump/Choice.png) | ![Claim the north chest](sump/Reward.png) |
+
+[Development menu](sump/Menu.png) · [Defeat](sump/Loss.png) · [Victory](sump/Win.png)
+
+The Mac check uses a development build on Apple M5 Max with 36 GB of memory. Run `scripts/check` for the portable rules and `scripts/mac --test` for the packaged room and five earlier routes. The `-PumpTest` exercise opens the menu, lets Jack fall, retries, plays six waves, takes the chest, returns to the same chapter time and wakes Jack. It sends keyboard and gamepad events through the player controller on alternating waves and checks the resulting movement and actions each tick. The recorded run used the earlier analog simulation driver. The smoke test advances the room by 80 ms per frame. Add `-RealTime` for regular timing or `-DumpMovie -UseFixedTimeStep -FPS=24` for frame output.
+
+The app also completed the route with sound enabled. CoreAudio warned while querying the sample rate and then initialized the mixer. Listening quality remains unverified. One extra standalone rescue launch crashed before gameplay. The stack in Unreal memory tracking and LaunchServices matches two earlier startup reports on this Mac. The cause remains unresolved.
+
+The smoke test took 133 seconds of simulated play to win with analog movement and 146 seconds with alternating devices. Five minutes including learning, exploring and replay is a target awaiting hands-on review. The physical controller, character performance and pacing still need player feedback. The room uses a flat painted floor, circular collisions, projected contact shadows and depth-sorted sprites. Enemies use a single illustration each and the cat bounds between poses. Bodies can still overlap in a crowd. The chest reward is a one-time score and end card, with no lid animation or carryover.
+
+## Sources and recovery
+
+The two new original ImageGen studies are [Sump.png](../Art/Rescue/Sump.png) and [Works.png](../Art/Rescue/Works.png). The first is a steep downward view of a flooded brass pump station with an open slate floor, center drain, fan gate, culverts, lanterns, copper pipes and luminous fungi. The transparent sheet puts the orange armored scavenger and violet rooted mushroom above the red valve and locked chest. Restore the Git originals to preserve the cutout boundaries. The painting maps to 2400 × 1500 floor coordinates. Pump collision radii, attack ranges and strides use the same 0.766 depth factor as the 50-degree Blender view.
+
+The [existing cast](rescue.md#sources-and-recovery) supplies the portraits, head views and cat poses. The [Blender script](../scripts/rescue-poses.py) generates Fight.png with eight directions, eight run frames, five strike frames and three dodge frames per direction. Each cell has 51 ground samples in Fight.bin. Rebuild them together. The [audio recipe](../scripts/apartment-materials.py) adds a piston loop, rush, clank, impact and two attack cues from original tones and noise. The game runs offline without Blender or the editor.
+
+From a clean checkout, verify `shasum -a 256 -c docs/sump/sources.sha256`, then follow the [Mac prerequisites](../M0.md#run-locally) and run the checks above. A fresh export on 2026-12-13 matched all nine sources.

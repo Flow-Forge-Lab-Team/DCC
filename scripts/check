@@ -11,3 +11,5 @@ trap 'rm -rf "$tmp"' EXIT
 "$tmp/snow"
 "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -ISource/Undercast tests/night.cpp -o "$tmp/night"
 "$tmp/night"
+"${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -ISource/Undercast tests/pump.cpp -o "$tmp/pump"
+"$tmp/pump"

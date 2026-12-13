@@ -4,6 +4,7 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
 #include "NightExercise.h"
+#include "PumpExercise.h"
 #include "SnowScene.generated.h"
 
 UCLASS()
@@ -21,13 +22,24 @@ public:
     double Clock = 0;
     bool Pad = false;
     bool Painted = false;
+    PumpRoom Room;
+    bool InRoom = false, Menu = false;
+    double FocusX = 1200, FocusY = 680, Zoom = 1;
 private:
+    UPROPERTY() TObjectPtr<class UAudioComponent> Machinery;
+    UPROPERTY() TArray<TObjectPtr<class USoundWave>> PumpEffects;
     UPROPERTY() TObjectPtr<class UAudioComponent> Disaster;
     UPROPERTY() TObjectPtr<class UAudioComponent> Ambience;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> Effects;
     UPROPERTY() TObjectPtr<class USoundWave> StepSound;
     UPROPERTY() TObjectPtr<class USoundWave> LandSound;
 #if !UE_BUILD_SHIPPING
+    bool PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
+    PumpExercise PumpRoute;
+    PumpRoom::Input Expected;
+    double TrialTime = 0, ChapterTime = 0, WinTime = 0;
+    int MenuStep = 0;
+    int PumpShot = -1;
     void Exercise(APlayerController& PC);
     NightExercise Route;
     int LastShot = -1;
@@ -44,6 +56,9 @@ public:
     void BeginPlay() override;
     void DrawHUD() override;
 private:
+    void DrawPump(const ASnowWalker& Walker);
+    void LoadIllustration(const TCHAR* Name,int Size=0);
+    TArray<uint8> FightShadows;
     TArray<uint8> Shadows;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> Art;
 };

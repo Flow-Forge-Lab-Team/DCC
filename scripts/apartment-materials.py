@@ -476,7 +476,7 @@ snow_cue("SnowStep", False)
 snow_cue("SnowLand", True)
 
 
-def chapter_cue(name, seconds, voice):
+def chapter_cue(name, seconds, voice, loop=False):
     rng = random.Random(218)
     samples = array("h")
     wind = 0.
@@ -489,7 +489,10 @@ def chapter_cue(name, seconds, voice):
     with wave.open(str(path), "wb") as stream:
         stream.setparams((1, 2, 24000, 0, "NONE", "PCM"))
         stream.writeframes(samples.tobytes())
-    if not ue.EditorAssetLibrary.save_loaded_asset(import_source(path)):
+    sound = import_source(path)
+    if loop:
+        sound.set_editor_property("looping", True)
+    if not ue.EditorAssetLibrary.save_loaded_asset(sound):
         raise RuntimeError("Cannot save " + name)
 
 
@@ -513,3 +516,18 @@ chapter_cue("TapHigh", .6, lambda t, w: (.42*sin(tau*628*t)+w)*exp(-9*t))
 chapter_cue("Miss", .5, lambda t, w: .25*sin(tau*(270-110*t)*t)*exp(-5*t))
 chapter_cue("Answer", 2., lambda t, w: sum(.18*sin(tau*hz*t)*exp(-2*t) for hz in (330,494,659)))
 chapter_cue("CityFall", 14.5, collapse)
+
+# A piston stroke and its exhaust, a distant water return, and metal transients.
+def pump(t, wind):
+    beat = t % 1.5
+    thud = sin(tau * (69*beat + .8*sin(beat*17))) * exp(-beat * 5)
+    return (.17*sin(tau*48*t) + .11*sin(tau*73*t) + .34*thud +
+            wind * (.49 + .58*sin(tau*t/3)**6))
+
+chapter_cue("Piston", 6, pump, loop=True)
+chapter_cue("Rush", .29, lambda t,w: w * 2.7 * sin(t*10)**2)
+chapter_cue("Clank", .55, lambda t,w: (w + .36*sin(tau*122*t))*exp(-19*t) +
+            .13*(sin(tau*791*t)+sin(tau*1181*t))*exp(-10*t))
+chapter_cue("Bruise", .57, lambda t,w: (.59*sin(tau*(121-92*t)*t)+2*w)*exp(-9*t))
+chapter_cue("Chitter", .75, lambda t,w: (.18*sin(tau*(138+159*t)*t)+w)*sin(23*t)**2)
+chapter_cue("Bloom", 1.1, lambda t,w: (.25*sin(tau*(350+200*t)*t)+.1*w)*sin(2.85*t)**2)
