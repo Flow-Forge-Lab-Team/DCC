@@ -15,11 +15,23 @@ Follow the gold ring under the branch. Coaxing draws Duchess toward its tip. Ste
 
 ## Review in motion
 
+[Watch the rescue](rescue/Rescue.mp4) from the open window through the landing, walk and replay. This silent 15.75-second clip uses the packaged Mac game’s fixed-step frame output at 1280 × 720 and 24 fps. The separate, unedited 1920 × 1080 captures below come from the same build running `-SnowTest`.
+
+| [Sill](rescue/Sill.png) | [Jump from the window](rescue/EscapeLeap.png) | [Stair descent](rescue/Stairs.png) |
+| --- | --- | --- |
+| ![Duchess on the upstairs sill](rescue/Sill.png) | ![The gap above the branch](rescue/EscapeLeap.png) | ![Jack hurrying downstairs](rescue/Stairs.png) |
+
+![Jack looking up at Duchess alongside his dialogue portrait](rescue/Reaching.png)
+
+[View the shoulder landing](rescue/Shoulder.png). The jacket and fingers are simpler than the head artwork. Duchess briefly crosses Jack’s hair before settling on his shoulder. Physical gamepad input remains unverified.
+
 Watch where Jack plants his feet and how Duchess shifts her weight. Can you tell when she is ready to jump without reading the hint? Does she look like a large house cat both on the branch and on the shoulder?
 
 The scene uses a fixed, elevated illustration with screen-space movement, sprite animation and moving cast shadows. The tree and stairs have walkable limits. There is no free orbit, depth simulation or dynamic cloth. Jack’s shadow follows the streetlamp and the pose of each foot, limb and torso. The snow acts as a single flat receiver, so the shadow can spill across a painted object near the edges. Duchess has contact shading on the branch and shoulder. The paw-to-ear height on the branch is about one quarter of Jack’s standing height. The tail hangs below the branch. The earlier 3D environments remain separate launch modes.
 
 ## Sources and recovery
+
+The 2026-12-13 clean export matched the six illustration files and pose generator in revision `919c315`. It rebuilt the atlas and shadow samples in Blender and loaded them in the packaged scene. The first apartment check crashed during startup. The complete four-mode test sequence passed on rerun with the same executable. The cause remains unresolved.
 
 Use the [Mac prerequisites](../M0.md#run-locally) and run `scripts/check` and `scripts/mac --test` from a clean checkout. The Mac build stages the PNGs and regenerates the player atlas and audio. The packaged game needs no editor, Blender, accounts or network. The test drives movement, coaxing, catch, landing, carrying and reset through the player controller. It also runs the earlier courtyard and apartment checks.
 
