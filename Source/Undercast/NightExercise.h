@@ -43,6 +43,7 @@ struct NightExercise
             // Round the planter on the south side, pass east of the bench.
             if (N.Scene==Q::Ash)
             {
+                if (P.Id==Q::Bench) P.X=Q::BenchX; // Walk directly in front of Duchess.
                 if (P.Id==Q::Fence && R.X<540) return {1,0};
                 if (P.Id==Q::Pipe && R.X>1360 && R.Y<590)
                 {

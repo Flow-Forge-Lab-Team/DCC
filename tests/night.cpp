@@ -29,8 +29,44 @@ static void play(bool help,double dt)
     assert(false);
 }
 
+static void aftermath()
+{
+    Q n;
+    SnowRescue r;
+    n.Go(r,Q::Tree,820,554);
+    assert(!n.ShowRuins());
+    n.Go(r,Q::Collapse,820,554);
+    n.Time=11.35;
+    assert(!n.ShowRuins());
+    do
+    {
+        n.Advance(r,.05,{});
+        assert(n.ShowRuins());
+        if (n.Scene==Q::Collapse) assert(!n.BenchCatBehind(r.Y));
+    } while (n.Scene==Q::Collapse);
+
+    n.Advance(r,.05,{0,0,true}); // Dismiss the first line in the ruins.
+    r.X=1460;
+    r.Y=695;
+    assert(!n.BenchCatBehind(510));
+    for (int i=0; i<12; ++i)
+    {
+        n.Advance(r,.05,{0,-1});
+        assert(n.BenchCatBehind(r.Y));
+    }
+    assert(n.Nearby(r)==Q::Bench);
+    for (int i=0; i<28; ++i) n.Advance(r,.05,{});
+    n.Advance(r,.05,{0,0,true});
+    assert(n.Reunion>0 && n.BenchCatBehind(r.Y));
+    for (int i=0; i<8; ++i) n.Advance(r,.05,{});
+    assert(n.Reunion>0 && !n.BenchCatBehind(r.Y));
+    for (int i=0; i<8; ++i) n.Advance(r,.05,{});
+    assert(n.Carry() && !n.Reunion && !n.BenchCatBehind(r.Y));
+}
+
 int main()
 {
+    aftermath();
     for (double dt : {.08,1./24,1./60})
     {
         play(true,dt);

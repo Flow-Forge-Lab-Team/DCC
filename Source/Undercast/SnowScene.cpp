@@ -97,18 +97,20 @@ void ASnowWalker::Tick(float Delta)
                 case FNight::Collapse:
                     if (Night.Time>1.4) Shot(6,TEXT("NightCity"));
                     if (Night.Time>7) Shot(7,TEXT("NightWave"));
+                    if (Night.Time>12) Shot(8,TEXT("NightImpact"));
                     break;
                 case FNight::Ash:
-                    if (!Night.Talking()) Shot(8,TEXT("NightAsh"));
-                    if (Night.Found && !Night.Reunion) Shot(9,TEXT("NightFound"));
-                    if (Night.Screen==FNight::Echo) Shot(12,TEXT("NightEcho"));
+                    if (!Night.Talking()) Shot(9,TEXT("NightAsh"));
+                    if (!Night.Found && Night.Still>.5) Shot(10,TEXT("NightBench"));
+                    if (Night.Found && !Night.Reunion) Shot(11,TEXT("NightFound"));
+                    if (Night.Screen==FNight::Echo) Shot(14,TEXT("NightEcho"));
                     break;
                 case FNight::Crossing:
-                    if (Story.X>360) Shot(10,TEXT("NightStreet"));
-                    if (Night.Talking()) Shot(11,TEXT("NightTalk"));
+                    if (Story.X>360) Shot(12,TEXT("NightStreet"));
+                    if (Night.Talking()) Shot(13,TEXT("NightTalk"));
                     break;
-                case FNight::Station: if (Story.X>665) Shot(13,TEXT("NightLift")); break;
-                case FNight::End: if (Night.Time>3) Shot(14,TEXT("NightEnd")); break;
+                case FNight::Station: if (Story.X>665) Shot(15,TEXT("NightLift")); break;
+                case FNight::End: if (Night.Time>3) Shot(16,TEXT("NightEnd")); break;
                 default: break;
                 }
             }
@@ -330,7 +332,7 @@ void ASnowHUD::DrawHUD()
         Hint(P->Pad ? TEXT("A    Wake up") : TEXT("E    Wake up"),1450,846);
         return;
     }
-    if (Falling && N.Time<11.4)
+    if (Falling && !N.ShowRuins())
     {
         // Break the skyline first, then bring the moving front over the railway.
         double U=N.Time;
@@ -360,7 +362,7 @@ void ASnowHUD::DrawHUD()
     }
     int Background=High ? 18 : 0;
     if (Indoor) Background=N.Dressed ? 9 : 8;
-    if (Chapter && Scene==FNight::Ash) Background=12;
+    if (Chapter && N.ShowRuins()) Background=12;
     if (Chapter && Scene==FNight::Crossing) Background=13;
     if (Chapter && Scene>=FNight::Station) Background=14;
     Tile(Background,0,0,1672,941,White);
@@ -448,6 +450,13 @@ void ASnowHUD::DrawHUD()
         Soft(ShoulderX,Rest+6,48,16,{.015,.008,.034,.74});
         Tile(6,Anchor-34*Scale,Rest-34*Scale,68*Scale,68*Scale,White,(V%2+int(Left))*.5f,V/2*.5f,Left ? -.5f : .5f,.5);
     };
+    const bool BenchBehind=Chapter && N.BenchCatBehind(R.Y);
+    auto DrawJack = [&]() {
+        float Rows=High || Indoor ? 8.f : 11.f;
+        int Sheet=Indoor && !N.Dressed ? 16 : High || Indoor ? 17 : 1;
+        Tile(Sheet,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
+             Index%16/16.f,Index/16/Rows,1/16.f,1/Rows);
+    };
     if (!R.Opening || R.Time >= R.Stairs)
     {
         // Project from the warm lamp. Broaden the penumbra with height and
@@ -489,10 +498,7 @@ void ASnowHUD::DrawHUD()
             Soft(SX,SY,D,D*(High ? .68f : .46f),{.026,.015,.085,Alpha});
         }
         if (Riding && Behind) Carry();
-        float Rows=High || Indoor ? 8.f : 11.f;
-        int Sheet=Indoor && !N.Dressed ? 16 : High || Indoor ? 17 : 1;
-        Tile(Sheet,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
-             Index%16/16.f,Index/16/Rows,1/16.f,1/Rows);
+        if (!BenchBehind) DrawJack();
     }
 
     if (R.Opening && X < 224 && R.Time >= R.Stairs)
@@ -523,12 +529,12 @@ void ASnowHUD::DrawHUD()
     bool Hidden=Chapter && Scene==FNight::Ash && !N.Found;
     if (Hidden || N.Reunion)
     {
-        float Arc=N.Reunion ? 1-N.Reunion/.68 : 0;
-        CX=1460+(ShoulderX-1460)*Arc;
-        CY=543+(ShoulderY-543)*Arc-245*Arc*(1-Arc);
+        float Arc=N.Reunion ? 1-N.Reunion/FNight::LeapSeconds : 0;
+        CX=FNight::BenchX+(ShoulderX-FNight::BenchX)*Arc;
+        CY=FNight::BenchY+(ShoulderY-FNight::BenchY)*Arc-245*Arc*(1-Arc);
         Pose=Hidden ? 1 : 2;
         Size=Hidden ? 74 : 81;
-        Soft(1460,543,56,15,{.018,.007,.052,.8});
+        Soft(FNight::BenchX,FNight::BenchY,56,15,{.018,.007,.052,.8});
     }
     else if (Outward)
     {
@@ -574,6 +580,7 @@ void ASnowHUD::DrawHUD()
             (Pose%2+int(Outward))*.5f,Pose/2*.5f,Outward ? -.5f : .5f,.5);
     }
 
+    if (BenchBehind) DrawJack();
     People(true);
     int Flakes=Indoor || Background==14 ? 0 : 155;
     for (int I=1; I<=Flakes; ++I)

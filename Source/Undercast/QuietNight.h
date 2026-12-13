@@ -31,6 +31,13 @@ struct QuietNight
     static constexpr int Pattern[] = {1,0,0,1};
     static constexpr int Targets[] = {2,1,3};
     static constexpr double Shock = 17;
+    static constexpr double BenchX = 1460, BenchY = 543, LeapSeconds = .68;
+    bool ShowRuins() const { return Scene==Ash || (Scene==Collapse && Time>=11.4); }
+    bool BenchCatBehind(double FeetY) const
+    {
+        // Sort on the ground until the leap crests, then land on the shoulder.
+        return Scene==Ash && FeetY>=BenchY && (!Found || Reunion>LeapSeconds/2);
+    }
     bool Talking() const { return !Speech.empty(); }
     bool Carry() const { return Found || Scene==Collapse; }
     void Say(Speaker Who, const char* Words) { Speech.push_back({Who,Words}); }
@@ -190,7 +197,7 @@ struct QuietNight
             }
             else
             {
-                Found=true; Still=0; Reunion=.68; Sound=Chord;
+                Found=true; Still=0; Reunion=LeapSeconds; Sound=Chord;
                 Say(Jack,"Hey. You're all right. I've got you.");
                 Say(Jack,"Don't look behind us, okay?");
                 Say(Service,"Good morning. Your residential district has been retired.");
