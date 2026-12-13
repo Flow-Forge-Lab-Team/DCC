@@ -1,5 +1,6 @@
 #include "Courtyard.h"
 #include "Apartment.h"
+#include "SnowScene.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -65,10 +66,25 @@ void Light(UWorld& World, FVector P, FColor Color, float Power, float Radius)
 ACourtyardMode::ACourtyardMode()
 {
     PrimaryActorTick.bCanEverTick = true;
+    int32 CourtyardView = 0;
     const bool Courtyard = FParse::Param(FCommandLine::Get(), TEXT("Courtyard"))
         || FParse::Param(FCommandLine::Get(), TEXT("RescueTest"));
-    DefaultPawnClass = Courtyard ? AWalker::StaticClass() : AApartment::StaticClass();
-    if (Courtyard) HUDClass = ACourtyardHUD::StaticClass();
+    if (Courtyard)
+    {
+        DefaultPawnClass = AWalker::StaticClass();
+        HUDClass = ACourtyardHUD::StaticClass();
+    }
+    else if (FParse::Param(FCommandLine::Get(), TEXT("Apartment")) ||
+             FParse::Param(FCommandLine::Get(), TEXT("ApartmentTest")) ||
+             FParse::Param(FCommandLine::Get(), TEXT("PortraitTest")) ||
+             FParse::Param(FCommandLine::Get(), TEXT("FreeCamera")) ||
+             FParse::Value(FCommandLine::Get(), TEXT("Portrait="), CourtyardView))
+        DefaultPawnClass = AApartment::StaticClass();
+    else
+    {
+        DefaultPawnClass = ASnowWalker::StaticClass();
+        HUDClass = ASnowHUD::StaticClass();
+    }
 }
 
 void ACourtyardMode::Tick(float Delta)
@@ -90,7 +106,7 @@ void ACourtyardMode::RestartPlayer(AController* Player)
 
 void ACourtyardMode::StartPlay()
 {
-    if (DefaultPawnClass == AApartment::StaticClass())
+    if (DefaultPawnClass != AWalker::StaticClass())
     {
         Super::StartPlay();
         return;

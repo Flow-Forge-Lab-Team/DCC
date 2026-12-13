@@ -1,0 +1,356 @@
+"""Render a 16 x 8 orthographic pose atlas for SnowScene.cpp, in centimetres.
+
+Each row turns 45 degrees clockwise from screen right. Columns are rest,
+ten stride phases, three reach poses and two crouches. The contact point
+is pixel (128, 259) in each 256 x 320 cell.
+"""
+
+import math
+import random
+import sys
+from math import cos, pi, sin
+from pathlib import Path
+
+import bpy
+from mathutils import Vector as V
+
+root = Path(sys.argv[-1])
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+N = 8
+cols = 16
+scene.render.engine = "CYCLES"
+scene.cycles.samples = 8
+scene.cycles.use_denoising = False
+scene.cycles.max_bounces = 0
+scene.view_settings.view_transform = "Standard"
+scene.render.resolution_x = cols * 256
+scene.render.resolution_y = N * 320
+scene.render.resolution_percentage = 100
+scene.render.film_transparent = True
+scene.render.image_settings.file_format = "PNG"
+bpy.ops.object.camera_add(location=(0, -1000, 0), rotation=(pi / 2, 0, 0))
+cam = bpy.context.object
+scene.camera = cam
+cam.data.type = "ORTHO"
+cam.data.ortho_scale = 200 * cols
+mat = bpy.data.materials.new("Paint")
+nodes = mat.node_tree.nodes
+links = mat.node_tree.links
+em = nodes.new("ShaderNodeEmission")
+vc = nodes.new("ShaderNodeVertexColor")
+vc.layer_name = "ink"
+links.new(vc.outputs[0], em.inputs[0])
+links.new(em.outputs[0], nodes.get("Material Output").inputs[0])
+
+
+def col(hex):
+    return tuple((int(hex[i : i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4))
+
+
+coat = "c95524"
+rust = "913018"
+dark = "461f26"
+warm = "f28c36"
+seam = "602324"
+skin = "d68a60"
+shade = "955039"
+ink = "1a1321"
+hair = "37212a"
+high = "5c342b"
+sock = "ffe3b1"
+navy = "23213b"
+
+
+def tube(path, c, n=10):
+    start = len(v)
+    for i, (p, rx, ry) in enumerate(path):
+        tangent = V(path[min(i + 1, len(path) - 1)][0]) - V(path[max(i - 1, 0)][0])
+        tangent.normalize()
+        ax = V((0, 1, 0)).cross(tangent)
+        if ax.length < 0.15:
+            ax = V((1, 0, 0)).cross(tangent)
+        ax.normalize()
+        ay = tangent.cross(ax)
+        for k in range(n):
+            a = 2 * pi * k / n
+            v.append(V(p) + ax * (rx * cos(a)) + ay * (ry * sin(a)))
+        if i:
+            j = start + n * i
+            for k in range(n):
+                a = j + k
+                b = j + (k + 1) % n
+                faces.append((a - n, b - n, b, a))
+                colors.append(c if type(c) == str else c[i - 1])
+    for cap, rev in [(start, -1), (len(v) - n, 1)]:
+        faces.append(tuple(range(cap, cap + n))[::rev])
+        colors.append(c if type(c) == str else (c[0] if rev < 0 else c[-1]))
+
+
+def band(x, y, rows, c, n=12):
+    tube([((x, y, z), w, d) for z, w, d in rows], c, n)
+
+
+def line(a, b, r, c, end=None):
+    tube([(a, r, r), (b, r if end is None else end, r if end is None else end)], c, 7)
+
+
+def blob(p, r, c, n=10):
+    x, y, z = p
+    w, d, h = r
+    band(x, y, [(z + h * sin(a), w * cos(a), d * cos(a)) for a in (-1.42, -0.73, 0, 0.73, 1.42)], c, n)
+
+
+shadows = bytearray()
+
+
+def draw(frame, d):
+    global v, faces, colors
+    v = []
+    faces = []
+    colors = []
+    # Sample each limb in centimetres so the game can project the active pose
+    # onto the snow from any lamp direction. One unsigned byte per component.
+    ang = d * pi / 4
+
+    def cast(p, radius):
+        xx = p.y * cos(ang) - p.x * sin(ang)
+        yy = -p.y * sin(ang) - p.x * cos(ang)
+        shadows.extend((128 + round(xx), 128 - round(yy), round(p.z), radius))
+
+    rng = random.Random(132)
+    a = 2 * pi * (frame - 1) / 10
+    walk = 1 <= frame <= 10
+    reach = max(0, min(1, (frame - 10) / 3))
+    crouch = max(0, (frame - 13) / 2)
+    if crouch:
+        reach = 0
+    bob = 2.6 * abs(sin(a)) if walk else 0
+    h = 94 + bob - 28 * crouch + reach
+    lean = 9 * crouch + 4 * reach + (3 if walk else 0)
+    for sign in (-1, 1):
+        phase = (a + (pi if sign < 0 else 0)) % (2 * pi)
+        dy = (31 * (1 - 2 * phase / pi) if phase < pi else 31 * cos(phase)) if walk else sign * (5 if d in (3, 7) else -5)
+        lift = max(0, -sin(phase)) * 15 if walk else 0
+        # Solve the knee between the planted ankle and moving hip.
+        x = sign * (11 if walk else 13)
+        ankle = V((x, dy, 10 + lift))
+        hip = V((sign * 10, 0, h))
+        axis = (ankle - hip).normalized()
+        knee = (ankle + hip) * 0.5 + V((0, -axis.z, axis.y)) * math.sqrt(
+            max(2, 42.25**2 - ((hip - ankle).length * 0.5) ** 2)
+        )
+        tube(
+            [
+                (ankle, 4.5, 4.5),
+                (ankle.lerp(knee, 0.63), 6.7, 6),
+                (knee, 6.4, 6.1),
+                (knee.lerp(hip, 0.43), 8.3, 8.7),
+                (hip, 9, 9),
+            ],
+            skin,
+        )
+        for offset in (-3, 5, 13):
+            cast(V((x, dy + offset, lift)), 8)
+        for j in range(5):
+            cast(ankle.lerp(knee, j / 5), 7)
+            cast(knee.lerp(hip, j / 5), 10)
+        blob(knee + V((0, 2, 0)), (6, 5, 6.3), skin)
+        if sign == 1:
+            s = ankle.lerp(knee, 0.54)
+            tube(
+                [
+                    (ankle, 5.4, 5.2),
+                    (ankle.lerp(s, 0.64), 6.7, 6.6),
+                    (s, 7.6, 7),
+                    (s + axis * -1.3, 7.2, 7),
+                    (s - axis * 3, 7.5, 7.4),
+                ],
+                [sock, sock, shade, sock],
+            )
+        band(
+            x,
+            dy + 5,
+            [
+                (lift + 0.2, 6.8, 13),
+                (lift + 2, 7.5, 14),
+                (lift + 4, 7.4, 14),
+                (lift + 9, 7.1, 13),
+                (lift + 11, 6.1, 9),
+            ],
+            [ink, "605269", navy, "44374b"],
+        )
+        for u in [-2, 2]:
+            blob((x + u, dy + 13, lift + 9.75), (0.85, 1.4, 0.5), ink, 6)
+        bottom = knee.lerp(hip, 0.37)
+        tube(
+            [
+                (bottom, 11, 11),
+                (bottom.lerp(hip, 0.11), 11.5, 11.6),
+                (hip, 10.8, 13.7),
+                (hip + V((0, 0, 5)), 10, 11),
+            ],
+            ["575071", navy, navy],
+        )
+        for j in [0.21, 0.54]:
+            p = bottom.lerp(hip, j)
+            tube([(p, 11.7, 12.6), (p + V((0, 0, 1.05)), 11.7, 12.6)], "695578")
+        for j in [-0.8, 0, 0.8, 1.6, 2.4, 3.2, 4]:
+            t = V((11.4 * sin(j), 11.8 * cos(j), 0))
+            line(bottom + t, hip + t, 0.46, "755675")
+        swing = -dy * 0.81 if walk else 1
+        shoulder = V((sign * 23, lean, h + 47))
+        elbow = shoulder + V((sign * 6, swing * 0.53, -28 + abs(swing) * 0.19))
+        hand = elbow + V((sign * 1, 6 + swing * 0.6, -25 + abs(swing) * 0.19))
+        if sign == 1:
+            elbow = elbow.lerp(shoulder + V((13, 22, 15)), reach)
+            hand = hand.lerp(shoulder + V((17, 40, 39)), reach)
+        elbow = elbow.lerp(shoulder + V((sign * 9, 5, -26)), crouch)
+        hand = hand.lerp(shoulder + V((sign * 1, 30, -29)), crouch)
+        for j in range(4):
+            cast(shoulder.lerp(elbow, j / 4), 10)
+            cast(elbow.lerp(hand, (j + 1) / 4), 8)
+        arm = (hand - elbow).normalized()
+        tube(
+            [
+                (shoulder + V((0, 0, 5)), 6, 7),
+                (shoulder, 10, 11),
+                (shoulder.lerp(elbow, 0.72), 9.2, 9.2),
+                (elbow, 8.7, 9.5),
+                (elbow + arm * 3, 9.3, 9.6),
+                (hand - arm * 6, 7.7, 7.8),
+                (hand - arm * 5, 6.7, 6.4),
+                (hand, 6, 6),
+            ],
+            [coat, coat, coat, rust, coat, seam, rust],
+        )
+        blob(hand + arm * 6, (4.8, 4, 6) if arm.z < 0 else (4.5, 5.1, 5), skin)
+        blob(hand + arm * 4 + V((-sign * 3, 3, 0)), (2, 2.6, 3), skin)
+        if reach and sign == 1:
+            for j in range(4):
+                p = hand + arm * 8 + V(((j - 1.5) * 2, 0, 0))
+                line(p, p + arm * (5 - abs(j - 1.5)) + V((j - 1, 0, 1)), 1.15, skin, 0.84)
+    tube(
+        [
+            ((0, 0, h - 3), 21, 15),
+            ((0, 0, h + 1), 22, 16),
+            ((0, 0, h + 4), 23, 17),
+            ((0, 0, h + 7), 24, 18),
+            ((0, lean * 0.46, h + 22), 21, 16),
+            ((0, lean, h + 44), 27, 17),
+            ((0, lean, h + 51), 23, 15),
+            ((0, lean, h + 54), 14, 11),
+        ],
+        [dark, rust, coat, rust, coat, coat, rust],
+        16,
+    )
+    line((0, -16.4, h + 30), (0, lean - 17.2, h + 31), 0.6, seam)
+    for sign in [-1, 1]:
+        line((sign * 19, lean - 10, h + 33), (sign * 11, lean - 13, h + 36), 0.65, rust)
+        line((sign * 18, 11, h + 12), (sign * 15, lean * 0.6 + 13, h + 23), 1, dark)
+    tube(
+        [
+            ((0, 15, h + 1), 6, 2),
+            ((0, lean * 0.7 + 16, h + 33), 7, 2.1),
+            ((0, lean + 14, h + 48), 12, 2.7),
+            ((0, lean + 9, h + 52), 9, 2.5),
+        ],
+        sock,
+    )
+    for sign in [-1, 1]:
+        tube(
+            [
+                ((sign * 6, 15, h + 1), 1, 1),
+                ((sign * 7, lean * 0.65 + 16, h + 35), 1.4, 1.4),
+                ((sign * 16, lean + 12, h + 50), 4, 3.6),
+                ((sign * 17, lean + 10, h + 57), 4, 3.5),
+            ],
+            [dark, warm, coat],
+        )
+    band(0, lean, [(h + 49, 16, 13), (h + 54, 19, 16), (h + 59, 20.6, 17), (h + 60, 20.8, 17)], [rust, coat, warm])
+    band(0, lean, [(h + 52, 9, 9), (h + 66, 9, 9)], shade)
+    # Head tilted toward the branch
+    z = h + 72
+    y = lean + 3 + 4 * crouch
+    for j in range(7):
+        cast(V((0, lean * j / 6, h + j * 8)), 22)
+    cast(V((0, y, z)), 17)
+    cast(V((0, y, z + 8)), 14)
+    start = len(v)
+    tube(
+        [
+            ((0, y + 4, z - 15), 6, 7),
+            ((0, y + 2, z - 11), 11, 11),
+            ((0, y, z), 13.8, 14),
+            ((0, y, z + 10), 13, 13),
+            ((0, y, z + 15), 8, 9),
+        ],
+        ["734038", skin, skin, shade],
+        14,
+    )
+    blob((0, y + 13.8, z - 0.7), (2.35, 3.7, 3.4), skin)
+    for sign in [-1, 1]:
+        blob((sign * 13, y + 1, z - 1), (2.2, 3, 4), skin)
+        blob((sign * 5.8, y + 12.9, z + 2), (3, 1, 1.3), sock)
+        blob((sign * 5.7, y + 13.7, z + 2), (1.5, 0.9, 1.55), ink)
+        line((sign * 2.3, y + 14, z + 4), (sign * 10, y + 11, z + 6), 1.34, ink, 0.8)
+        line((sign * 11.5, y + 6, z - 6), (sign * 5, y + 11, z - 13), 2.5, hair)
+        line((0, y + 15, z - 6), (sign * 5, y + 13, z - 7), 1.6, hair, 0.9)
+    blob((0, y + 12, z - 12), (6, 2, 3), hair)
+    blob((0, y - 3, z + 9), (15.9, 16, 13), hair, 14)
+    blob((0, y - 9, z + 2), (14, 10, 12), ink)
+    for j in range(34):
+        angle = j * 2.4
+        r = rng.uniform(0.45, 1)
+        p = V((r * 14 * sin(angle), y - 3 + r * 14 * cos(angle), z + 16 - 8 * r * r))
+        d1 = V((rng.uniform(-6, 2), -3, 5))
+        tip = p + V((rng.uniform(-11, 6) + sin(angle) * 5, cos(angle) * 9 - 3, rng.uniform(-5, 7)))
+        tube([(p, 5, 5), (p + d1, 4, 4), (tip, 0.15, 0.15)], rng.choice([ink, hair, hair, high]), 6)
+    for p in v[start:]:
+        angle = reach * 0.46 + 0.14 * crouch
+        p.y, p.z = (
+            y + (p.y - y) * cos(angle) - (p.z - z) * sin(angle),
+            z + (p.z - z) * cos(angle) + (p.y - y) * sin(angle),
+        )
+
+    def tr(p):
+        xx = p.y * cos(ang) - p.x * sin(ang)
+        yy = -p.y * sin(ang) - p.x * cos(ang)
+        return (
+            xx + 200 * (colno + 0.5 - cols / 2),
+            yy * 0.9 - p.z * 0.436,
+            yy * 0.436 + p.z * 0.9 + 250 * ((N - 1) / 2 - row) - 77,
+        )
+
+    mesh = bpy.data.meshes.new("cell")
+    mesh.from_pydata([tr(p) for p in v], [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new("cell", mesh)
+    scene.collection.objects.link(obj)
+    mesh.materials.append(mat)
+    att = mesh.color_attributes.new(name="ink", type="FLOAT_COLOR", domain="CORNER")
+    values = []
+    for poly, c in zip(mesh.polygons, colors):
+        x, y, z = poly.normal
+        # Quantize the studio key, cool rim and edge ink into face colors.
+        k = -0.58 * x - 0.36 * y + 0.72 * z
+        rim = max(0, x * 0.74 + y * 0.35 + z * 0.55) ** 6
+        edge = 0.24 if abs(y) < 0.17 else 1
+        light = 1.23 if k > 0.64 else 0.9 if k > 0.22 else 0.55 if k > -0.14 else 0.29
+        rgb = col(c)
+        paint = [
+            (rgb[i] * light * [1.18, 0.98, 0.84][i] + [0.009, 0.009, 0.026][i] + rim * [0.12, 0.18, 0.41][i])
+            * edge
+            for i in range(3)
+        ] + [1]
+        values += paint * len(poly.vertices)
+    att.data.foreach_set("color", values)
+
+
+for row in range(N):
+    for colno in range(cols):
+        draw(colno, row)
+assert len(shadows) == N * cols * 51 * 4
+(root / "Shadows.bin").write_bytes(shadows)
+scene.render.filepath = str(root / "Jack.png")
+bpy.ops.render.render(write_still=True)
