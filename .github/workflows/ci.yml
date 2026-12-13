@@ -1,0 +1,131 @@
+name: ci
+
+# Pull requests run here once marked ready; main runs once more after merge to
+# catch a red main, skipping each job its PR already passed on the same tree.
+# A draft starts the workflow with every job skipped, so after ready the review
+# gate waits for the ready-time run.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A draft run has its own group, so it never cancels the ready-time run.
+concurrency:
+  group: ci-${{ github.event.pull_request.draft && format('draft-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Runners: tiny jobs use the cheapest GitHub-hosted one. The repository
+# variable CI_RUNNER names another runner label for the heavy jobs; unset, they
+# run on GitHub-hosted runners. Choose a runner only after a week of normal work
+# on lean triggers and fast tests, by a one-PR trial on the same head (see
+# new-project's SKILL.md). Each timeout is about twice the job's usual run:
+# raise it when runs pass half of it. A heavy job (stack, integration) copies
+# check's `if` and `runs-on`, with its own name and
+# `&& needs.changes.outputs.heavy == 'true'` added.
+jobs:
+  changes:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    # Only this job, which runs no PR code, may post the ci-tree status.
+    permissions:
+      contents: read
+      statuses: write
+      actions: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      heavy: ${{ steps.filter.outputs.heavy }}
+      passed: ${{ steps.filter.outputs.passed }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: filter
+        # Agent paths come from agent-skills skills/start-work/references/agent-files.txt.
+        # Light paths are ones no heavy job builds, mounts or imports: docs and
+        # unit tests. Name this repo's unit-test paths there.
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          code=true
+          heavy=true
+          passed=
+          # PR: HEAD^1..HEAD is the whole PR. Push: only a single squash commit.
+          single=false
+          if [ "$EVENT" = pull_request ] || [ "$BEFORE" = "$(git rev-parse HEAD^1)" ]; then
+            single=true
+          fi
+          if [ "$EVENT" = pull_request ]; then
+            code=false
+            while IFS= read -r f; do
+              case "$f" in
+                AGENTS.md|CLAUDE.md|.agents/*|.claude/*|.devin/*|.agent/*|.github/workflows/claude.yml|.github/workflows/review-gate.yml) ;;
+                *) code=true ;;
+              esac
+            done <<< "$files"
+          fi
+          if [ "$single" = true ]; then
+            heavy=false
+            while IFS= read -r f; do
+              case "$f" in
+                AGENTS.md|CLAUDE.md|.agents/*|.claude/*|.devin/*|.agent/*|.github/workflows/claude.yml|.github/workflows/review-gate.yml) ;;
+                docs/*|README.md|tests/unit/*) ;;
+                *) heavy=true ;;
+              esac
+            done <<< "$files"
+          fi
+          tree=$(git rev-parse 'HEAD^{tree}')
+          repo=repos/$GITHUB_REPOSITORY
+          if [ "$EVENT" = pull_request ]; then
+            # Main reads this to skip a tree this run tests.
+            gh api --method POST "$repo/statuses/$HEAD_SHA" -f context=ci-tree -f state=success \
+              -f description="$tree" -f target_url="$RUN_URL" > /dev/null ||
+              echo "::warning::no ci-tree status; main will run every job"
+          elif [ "$single" = true ]; then
+            # The merged PR's run on this tree. An API error runs every job.
+            if head=$(gh api "$repo/commits/$GITHUB_SHA/pulls" \
+                --jq '[.[] | select(.merged_at != null)][0].head.sha // empty') &&
+              run=$(if [ -n "$head" ]; then gh api "$repo/commits/$head/statuses" --jq "[.[] |
+                  select(.context == \"ci-tree\" and .creator.login == \"github-actions[bot]\"
+                  and .description == \"$tree\")][0].target_url // \"\" |
+                  capture(\"/actions/runs/(?<id>[0-9]+)$\").id"; fi) &&
+              same=$(if [ -n "$run" ]; then gh api "$repo/actions/runs/$run" --jq "select(.name ==
+                  \"$GITHUB_WORKFLOW\" and .event == \"pull_request\" and .head_sha == \"$head\") | .id"; fi); then
+              if [ -n "$run" ] && [ "$same" = "$run" ]; then
+                passed=$(gh api "$repo/actions/runs/$run/jobs" \
+                  --jq '[.jobs[] | select(.conclusion == "success") | .name] | join(" ")') ||
+                  { heavy=true; passed=; }
+              fi
+            else
+              heavy=true
+            fi
+          fi
+          {
+            echo "code=$code"
+            echo "heavy=$heavy"
+            echo "passed=$passed"
+          } >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && !contains(format(' {0} ', needs.changes.outputs.passed), ' check ')
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # A new repo starts with a placeholder check here. The PR that adds its
+      # first stack replaces it with that stack's fast check, as AGENTS.md names
+      # it, and adds the setup steps it needs (runtime, dependency install).
+      - run: |
+          git diff --check 4b825dc642cb6eb9a060e54bf8d69288fbee4904

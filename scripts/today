@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# What merged today, what's open, and how to try each. Owner-run, read-only.
+# usage: scripts/today [--since YYYY-MM-DD]
+set -euo pipefail
+# GitHub reads a bare date as a UTC day, so "today" is sent as local midnight
+# with its UTC offset.
+offset=$(date +%z)
+day=$(date +%Y-%m-%d)
+since=${day}T00:00:00${offset:0:3}:${offset:3:2}
+if [ "${1:-}" = --since ]; then
+  day=${2:?usage: scripts/today [--since YYYY-MM-DD]}
+  since=$day
+fi
+cd "$(dirname "$0")/.."
+echo "Merged since $day (try: scripts/try main):"
+gh pr list --state merged --search "merged:>=$since" --limit 100 --json number,title \
+  --jq '.[] | "  #\(.number) \(.title)"'
+echo
+echo "Open:"
+gh pr list --state open --limit 100 --json number,title,isDraft \
+  --jq '.[] | "  #\(.number) \(.title)\(if .isDraft then " (draft)" else "" end)\n    try: scripts/try \(.number)"'
