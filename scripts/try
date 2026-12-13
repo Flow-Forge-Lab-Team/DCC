@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Run main, a PR or a branch locally, with no production access. Owner-run.
+# usage: scripts/try <main|PR number|branch>; all digits means a PR number
+# The checkout below is generic; how the project runs is this repo's to fill in.
+set -euo pipefail
+ref=${1:?usage: scripts/try <main|PR number|branch>; all digits means a PR number}
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+dir=${TRY_DIR:-${TMPDIR:-/tmp}/try-$(basename "$root")}
+rev=FETCH_HEAD
+case $ref in
+  main) git -C "$root" fetch -q origin main ;;
+  *[!0-9]*)
+    # A branch on origin wins; one that exists only here is tried from here.
+    if ! git -C "$root" fetch -q origin "$ref" 2> /dev/null; then
+      rev=$(git -C "$root" rev-parse -q --verify "refs/heads/$ref^{commit}") || {
+        echo "scripts/try: no branch $ref on origin or here" >&2
+        exit 1
+      }
+    fi ;;
+  *) git -C "$root" fetch -q origin "pull/$ref/head" ;;
+esac
+# Never force: a try folder with changes in it is left alone.
+if [ ! -e "$dir" ]; then
+  git -C "$root" worktree remove "$dir" 2> /dev/null || true # deleted but still registered
+elif ! git -C "$root" worktree remove "$dir" 2> /dev/null; then
+  echo "scripts/try: $dir has changes or isn't a try checkout; save or move them, then run it again" >&2
+  exit 1
+fi
+git -C "$root" worktree add -q --detach "$dir" "$rev"
+echo "try: $ref at $(git -C "$dir" rev-parse --short HEAD) in $dir"
+# Fill in: start the project from "$dir" with local stand-ins only, never a
+# production secret or host, then print where to open it.
+echo "scripts/try: this project doesn't say how it runs yet; fill in scripts/try" >&2
+exit 2
