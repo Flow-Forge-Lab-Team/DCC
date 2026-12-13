@@ -180,7 +180,35 @@ def descend(step, u):
     return angle, center - origin, ankles
 
 
-def draw(frame, d, entry=None):
+def fight_pose(frame, sign):
+    # Hip height, torso lean, ankle target, elbow and hand relative to shoulder.
+    # Keep each toe inside the 61px floor margin of the 50 degree projection.
+    if frame < 8:
+        # Three intervals of stance, one of flight. Travel 22cm per frame.
+        i = (frame + (4 if sign < 0 else 0)) % 8
+        y = (33, 11, -11, -33, -47, -40, -9, 23)[i]
+        lift = (0, 0, 0, 0, 14, 35, 32, 16)[i]
+        swing = -cos((i - .5)*pi/4)
+        return ((86, 82, 83, 87)[i % 4], 12, (sign*10, y, lift),
+                (sign*6, 17*swing-8, -22), (sign*2, 25*swing+14, -20+17*swing))
+    if frame < 13:
+        # Brace, draw back, extend, follow through and gather.
+        i = frame - 8
+        drive = (0, -.25, 1, .72, .18)[i]
+        y = (14, 16, 33, 33, 20)[i]
+        if sign > 0:
+            elbow, hand = (9, 40*drive-14, -17), (-6, 44*drive+11, -2-19*drive)
+        else:
+            elbow, hand = (-7, 14-25*drive, -20), (3, 34-24*drive, -4-18*drive)
+        return ((86, 81, 79, 78, 84)[i], 5+14*drive, (sign*16, -sign*y, 0), elbow, hand)
+    # A low lateral bound. Both shoes clear the floor through the middle.
+    i = frame - 13
+    fore = sign * (18, 38, 32)[i]
+    return ((72, 82, 68)[i], (16, 28, 19)[i], (sign*13, fore, (0, 17, 0)[i]),
+            (sign*13, -fore*.55, -18), (sign*16, 12-fore, -28))
+
+
+def draw(frame, d, entry=None, fight=False):
     global v, faces, colors
     v = []
     faces = []
@@ -204,9 +232,11 @@ def draw(frame, d, entry=None):
                         round(p.z) + (32 if entry is not None else 0), radius))
 
     a = 2 * pi * (frame - 1) / 10
-    walk = 1 <= frame <= 10
+    walk = 1 <= frame <= 10 and not fight
     reach = max(0, min(1, (frame - 10) / 3))
     crouch = max(0, (frame - 13) / 2)
+    if fight:
+        reach = crouch = 0
     if crouch:
         reach = 0
     bob = 2.6 * abs(sin(a)) if walk else 0
@@ -223,6 +253,8 @@ def draw(frame, d, entry=None):
         x = sign * (11 if walk else 13)
         if entry is not None:
             x, dy, lift = ankles[sign]
+        if fight:
+            h, lean, (x, dy, lift), bend, fist = fight_pose(frame, sign)
         ankle = V((x, dy, 10 + lift))
         hip = V((sign * 10, 0, h))
         axis = (ankle - hip).normalized()
@@ -300,6 +332,8 @@ def draw(frame, d, entry=None):
             hand = hand.lerp(shoulder + V((17, 40, 39)), reach)
         elbow = elbow.lerp(shoulder + V((sign * 9, 5, -26)), crouch)
         hand = hand.lerp(shoulder + V((sign * 1, 30, -29)), crouch)
+        if fight:
+            elbow, hand = shoulder + V(bend), shoulder + V(fist)
         for j in range(4):
             cast(shoulder.lerp(elbow, j / 4), 10)
             cast(elbow.lerp(hand, (j + 1) / 4), 8)
@@ -431,14 +465,22 @@ bpy.ops.render.render(write_still=True)
 high = True
 N = 8
 scene.render.resolution_y = N * 320
-for indoor in (False, True):
+for sheet in ("Overhead", "Thermal", "Fight"):
+    indoor = sheet == "Thermal"
+    shadows.clear()
     for obj in list(scene.objects):
         if obj.type == "MESH":
             bpy.data.objects.remove(obj, do_unlink=True)
     if indoor:
+        jacket = dark, rust, coat, seam, warm
         dark, rust, coat, seam, warm = "88664f", "b78e68", "dbbd97", "9d7754", "ffdeb5"
     for row in range(N):
         for colno in range(cols):
-            draw(colno, row)
-    scene.render.filepath = str(root / ("Thermal.png" if indoor else "Overhead.png"))
+            draw(colno, row, fight=sheet == "Fight")
+    scene.render.filepath = str(root / (sheet + ".png"))
     bpy.ops.render.render(write_still=True)
+    if indoor:
+        dark, rust, coat, seam, warm = jacket
+    if sheet == "Fight":
+        assert len(shadows) == N * cols * 51 * 4
+        (root / "Fight.bin").write_bytes(shadows)

@@ -46,7 +46,6 @@ void ASnowWalker::Tick(float Delta)
     auto* PC = Cast<APlayerController>(Controller);
     if (!PC) return;
     const double Dt = FMath::Min(Delta,.08f);
-    Clock += Dt;
     auto Press = [PC](FKey K){ return PC->WasInputKeyJustPressed(K); };
     auto Down = [PC](FKey K){ return double(PC->IsInputKeyDown(K)); };
     auto Stick = [PC](FKey K){
@@ -61,6 +60,10 @@ void ASnowWalker::Tick(float Delta)
         Press(EKeys::E)||Press(EKeys::Gamepad_FaceButton_Bottom),
         Press(EKeys::F)||Press(EKeys::Gamepad_FaceButton_Left),
         Press(EKeys::R)||Press(EKeys::Gamepad_FaceButton_Top)};
+#if !UE_BUILD_SHIPPING
+    if (Chapter && PumpTick(*PC,Dt,I)) return;
+#endif
+    Clock += Dt;
     const auto Before = Story;
     auto Previous = Night.Scene;
     if (Chapter)
@@ -248,24 +251,34 @@ void ASnowHUD::BeginPlay()
     for (auto Name : {TEXT("Court"), TEXT("Jack"), TEXT("Duchess"), TEXT("Voice"), TEXT("Soft"), TEXT("Lines"), TEXT("Ride"),
                       TEXT("Sleep"), TEXT("Room"), TEXT("Hooks"), TEXT("Sky"), TEXT("Silence"), TEXT("Ruin"),
                       TEXT("Crossing"), TEXT("Lift"), TEXT("Neighbors"), TEXT("Thermal"), TEXT("Overhead"), TEXT("Branch")})
-    {
-        const FString File = Folder/(FString(Name)+TEXT(".png"));
-        FImage Image;
-        if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing illustration %s"),Name);
-        // Filter fine ink and whiskers before drawing the cat at 70–112 pixels.
-        if (FString(Name) == TEXT("Duchess") || FString(Name) == TEXT("Ride")) FImageCore::ResizeImageInPlace(Image,288,288);
-        if (FString(Name) == TEXT("Voice")) FImageCore::ResizeImageInPlace(Image,640,640);
-        auto* T = FImageUtils::CreateTexture2DFromImage(Image);
-        if (!T) UE_LOG(LogTemp,Fatal,TEXT("Missing painted asset %s"),Name);
-        Art.Add(T);
-    }
+        LoadIllustration(Name);
+}
+
+void ASnowHUD::LoadIllustration(const TCHAR* Name,int Size)
+{
+    const FString Folder = FPaths::ProjectContentDir()/TEXT("Cast/Rescue");
+    const FString File = Folder/(FString(Name)+TEXT(".png"));
+    FImage Image;
+    if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing illustration %s"),Name);
+    // Filter fine ink and whiskers before drawing the cat at 70–112 pixels.
+    if (Size) FImageCore::ResizeImageInPlace(Image,Size,Size);
+    else if (FString(Name) == TEXT("Duchess") || FString(Name) == TEXT("Ride")) FImageCore::ResizeImageInPlace(Image,288,288);
+    else if (FString(Name) == TEXT("Voice")) FImageCore::ResizeImageInPlace(Image,640,640);
+    auto* T = FImageUtils::CreateTexture2DFromImage(Image);
+    if (!T) UE_LOG(LogTemp,Fatal,TEXT("Missing painted asset %s"),Name);
+    Art.Add(T);
 }
 
 void ASnowHUD::DrawHUD()
 {
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
-    if (!P || !Canvas || Art.Num() != 19) return;
+    if (!P || !Canvas || Art.Num() < 19) return;
+    if (P->Menu || P->InRoom)
+    {
+        DrawPump(*P);
+        return;
+    }
     const auto& R = P->Story;
     const double T = P->Clock;
     const auto Stage = R.Stage;

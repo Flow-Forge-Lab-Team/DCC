@@ -1,0 +1,329 @@
+#include "SnowScene.h"
+#include "Components/AudioComponent.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/FileHelper.h"
+#include "Sound/SoundWave.h"
+#include "UnrealClient.h"
+
+#if !UE_BUILD_SHIPPING
+bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys)
+{
+    auto Press=[&](FKey K){ return PC.WasInputKeyJustPressed(K); };
+    bool Toggle=Press(EKeys::Tab) || Press(EKeys::Gamepad_Special_Right);
+    const bool Test=FParse::Param(FCommandLine::Get(),TEXT("PumpTest"));
+    const bool Film=Test && FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
+    if (Test)
+    {
+        if (!Film && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) Dt=.08;
+        TrialTime+=Dt;
+        if (TrialTime>480 || (MenuStep<4 && TrialTime>5) || (MenuStep>=5 && WinTime>2))
+        {
+            UE_LOG(LogTemp,Error,TEXT("Pump test timeout in wave %d"),Room.Wave);
+            FPlatformMisc::RequestExitWithStatus(false,1);
+        }
+        // Drive the menu through the player controller. Check that the same
+        // chapter frame comes back after a loss, a retry and a successful run.
+        auto Key=[&](FKey K,bool Held) {
+            PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,K,
+                Held ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
+            ++MenuStep;
+        };
+        if (MenuStep>=5) WinTime+=Dt;
+        switch (MenuStep)
+        {
+        case 0: if (TrialTime>.45) Key(EKeys::Tab,true); break;
+        case 1:
+            ChapterTime=Night.Time;
+            Key(EKeys::Tab,false);
+            break;
+        case 2: if (Menu && TrialTime>1.2) Key(EKeys::Gamepad_FaceButton_Bottom,true); break;
+        case 3: Key(EKeys::Gamepad_FaceButton_Bottom,false); break;
+        case 4:
+            if (Room.State==PumpRoom::Won && (WinTime+=Dt)>1.5) Key(EKeys::Gamepad_Special_Right,true);
+            break;
+        case 5: Key(EKeys::Gamepad_Special_Right,false); break;
+        case 6: if (Menu) Key(EKeys::F,true); break;
+        case 7: Key(EKeys::F,false); break;
+        case 8:
+            if (!InRoom && !Menu && Night.Scene==QuietNight::Prologue && Night.Time==ChapterTime)
+                Key(EKeys::E,true);
+            break;
+        case 9: Key(EKeys::E,false); break;
+        case 10:
+            if (Night.Scene==QuietNight::Escape && Painted && PumpRoute.Retried)
+            {
+                UE_LOG(LogTemp,Display,TEXT("Pump test passed"));
+                FPlatformMisc::RequestExit(false);
+            }
+            break;
+        }
+    }
+    if (!Toggle && !Menu && !InRoom) return false;
+    if (Press(EKeys::Gamepad_Special_Right) || Press(EKeys::Gamepad_FaceButton_Right) ||
+        Press(EKeys::Gamepad_LeftShoulder)) Pad=true;
+    if (Press(EKeys::Tab) || Press(EKeys::SpaceBar) || Press(EKeys::Q)) Pad=false;
+    if (Toggle || Menu)
+    {
+        if (Toggle) Menu=!Menu;
+        else if (Keys.Alt || Keys.Use)
+        {
+            Menu=false;
+            InRoom=Keys.Use;
+            if (InRoom)
+            {
+                Room=PumpRoom();
+                FocusX=1200; FocusY=680; Zoom=1;
+                if (!PumpEffects.Num())
+                {
+                    for (auto Name : {TEXT("Piston"),TEXT("Rush"),TEXT("Clank"),TEXT("Bruise"),TEXT("Chitter"),TEXT("Bloom")})
+                    {
+                        auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
+                        PumpEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
+                        if (!PumpEffects.Last()) UE_LOG(LogTemp,Fatal,TEXT("Missing sound %s"),Name);
+                    }
+                    Machinery=UGameplayStatics::SpawnSound2D(this,PumpEffects[0],.42f);
+                }
+            }
+        }
+        if (Ambience) Ambience->SetPaused(Menu || InRoom);
+        if (Disaster) Disaster->SetPaused(Menu || InRoom);
+        if (Machinery) Machinery->SetPaused(Menu || !InRoom);
+        if (Test && Menu && TrialTime>.9 && PumpShot<0 && !Film)
+        {
+            FScreenshotRequest::RequestScreenshot(TEXT("PumpMenu"),false,true);
+            PumpShot=0;
+        }
+        return true;
+    }
+
+    PumpRoom::Input Input{Keys.X,Keys.Y,
+        Keys.Alt || PC.IsInputKeyDown(EKeys::F) || PC.IsInputKeyDown(EKeys::Gamepad_FaceButton_Left),
+        Press(EKeys::SpaceBar)||Press(EKeys::Gamepad_FaceButton_Right),Keys.Use,
+        Press(EKeys::Q)||Press(EKeys::Gamepad_LeftShoulder),Keys.Retry};
+    if (Test)
+    {
+        Input=PumpRoute.Next(Room,Dt);
+        if (Input.Retry || Keys.Retry)
+        {
+            PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,EKeys::R,
+                Keys.Retry ? IE_Released : IE_Pressed,FPlatformTime::Cycles64()));
+            Input.Retry=Keys.Retry;
+        }
+    }
+    const auto Was=Room;
+    Room.Advance(Dt,Input);
+
+    // Ease towards the player while leaving room for the approach from the far lane.
+    double Follow=Input.Retry ? 1. : 1-exp(-5.8*Dt);
+    FocusX+=(Room.Jack.X-FocusX)*Follow;
+    FocusY+=(Room.Jack.Y-42-FocusY)*Follow;
+    Zoom+=((Room.Alive()>=3 ? .89 : Room.Alive() ? .94 : 1.01)-Zoom)*(1-exp(-1.9*Dt));
+
+    auto Sound=[&](USoundWave* Clip,float Volume,float Pitch=1){
+        UGameplayStatics::PlaySound2D(this,Clip,Volume,Pitch);
+    };
+    if (Room.Dodge>Was.Dodge || Room.Strike>Was.Strike) Sound(PumpEffects[1],.48f,Room.Dodge>0 ? .76f : 1.18f);
+    if (Room.Hurt>Was.Hurt) Sound(PumpEffects[3],.95f);
+    if (Room.Healing>Was.Healing) Sound(Effects[QuietNight::High],.6f);
+    if (Room.Pickup>Was.Pickup) Sound(Effects[QuietNight::High],.52f,1.4f);
+    if (Room.Lure>Was.Lure) Sound(Effects[QuietNight::Cry],.83f);
+    if (Room.Wave>Was.Wave) Sound(PumpEffects[2],.88f,.57f);
+    if (Room.State!=Was.State && Room.State!=PumpRoom::Playing)
+        Sound(Effects[Room.State==PumpRoom::Won ? QuietNight::Chord : QuietNight::Wrong],1);
+    for (int J=0; J<int(Room.Enemies.size()); ++J)
+    {
+        const auto& E=Room.Enemies[J];
+        const auto& Old=Was.Enemies[J];
+        if (E.HP<Old.HP && E.Flash>0) Sound(PumpEffects[2],.51f,E.HP ? 1.f : .7f);
+        if (E.Action==PumpRoom::Warn && Old.Action!=E.Action)
+            Sound(PumpEffects[E.Type==PumpRoom::Cindermaw ? 4 : 5],.56f);
+    }
+
+    if (Test)
+    {
+        auto Shot=[&](int Id,const TCHAR* Name) {
+            if (!Film && PumpShot<Id) { PumpShot=Id; FScreenshotRequest::RequestScreenshot(Name,false,true); }
+        };
+        if (Room.State!=Was.State || Input.Retry || Was.Wave!=Room.Wave)
+            UE_LOG(LogTemp,Display,TEXT("Sump t=%.1f wave=%d hp=%d scrap=%d retry=%d state=%d"),
+                Room.Time,Room.Wave,Room.Health,Room.Scrap,int(Input.Retry),int(Room.State));
+        if (Room.Time>1.3) Shot(1,TEXT("PumpFirst"));
+        if (Room.State==PumpRoom::Lost) Shot(2,TEXT("PumpLoss"));
+        if (PumpRoute.Retried && Room.Run>0)
+        {
+            if (Room.Dodge>0) Shot(3,TEXT("PumpDodge"));
+            if (!Room.Alive() && Room.Wave==1) Shot(4,TEXT("PumpChoice"));
+            if (Room.Wave>=2 && Room.Lure>0) Shot(5,TEXT("PumpCat"));
+            if (Room.Wave>=3 && Was.Strike>.22 && Room.Strike<=.22 && Room.Strike>0) Shot(6,TEXT("PumpAttack"));
+            if (Room.Wave>=4 && Room.Hurt>.9) Shot(7,TEXT("PumpHit"));
+            if (Room.Nearby()==3) Shot(8,TEXT("PumpReward"));
+            if (Room.State==PumpRoom::Won) Shot(9,TEXT("PumpWin"));
+        }
+    }
+    return true;
+}
+#endif
+
+void ASnowHUD::DrawPump(const ASnowWalker& Walker)
+{
+    constexpr int ShadowStride=51*4;
+    if (Art.Num()==19)
+    {
+        const FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Fight.bin");
+        if (!FFileHelper::LoadFileToArray(FightShadows,*File) || FightShadows.Num()!=128*ShadowStride)
+            UE_LOG(LogTemp,Fatal,TEXT("Missing or invalid run poses"));
+        LoadIllustration(TEXT("Fight"));
+        LoadIllustration(TEXT("Sump"));
+        LoadIllustration(TEXT("Works"),520);
+        LoadIllustration(TEXT("Duchess"),824);
+        LoadIllustration(TEXT("Voice"),144);
+    }
+    const auto& G=Walker.Room;
+    const bool Menu=Walker.Menu, Pad=Walker.Pad, InRoom=Walker.InRoom;
+    const double T=G.Time;
+    const FLinearColor White=FLinearColor::White, Ink(.006,.005,.018,.96), Gold(1,.48,.11), Ice(.25,.94,1);
+    const float Safe=FMath::Min(Canvas->SizeX/1672.f,Canvas->SizeY/941.f);
+    float S=FMath::Max(Safe*float(Menu ? .77 : Walker.Zoom),
+                       FMath::Max(Canvas->SizeX/2400.f,Canvas->SizeY/1500.f));
+    float X0=FMath::Clamp(Canvas->SizeX*.5f-S*float(Menu ? 1200 : Walker.FocusX),Canvas->SizeX-2400*S,0.f);
+    float Y0=FMath::Clamp(Canvas->SizeY*.5f-S*float(Menu ? 600 : Walker.FocusY),Canvas->SizeY-1500*S,0.f);
+    auto Tile=[&](int Index,float X,float Y,float W,float H,FLinearColor Color,
+                  float U=0,float V=0,float DU=1,float DV=1,float Angle=0) {
+        DrawTexture(Art[Index],X0+S*X,Y0+S*Y,S*W,S*H,U,V,DU,DV,Color,BLEND_Translucent,
+            1,false,Angle,FVector2D(.5,.5));
+    };
+    auto Box=[&](float X,float Y,float W,float H,FLinearColor C) {
+        DrawRect(C,X0+S*X,Y0+S*Y,S*W,S*H);
+    };
+    auto Soft=[&](float X,float Y,float W,float H,FLinearColor C) {
+        Tile(4,X-W/2,Y-H/2,W,H,C);
+    };
+    auto Line=[&](float X,float Y,float X2,float Y2,float Width,FLinearColor C) {
+        DrawLine(X0+S*X,Y0+S*Y,X0+S*X2,Y0+S*Y2,C,S*Width);
+    };
+    auto Piece=[&](int Id,float X,float Y,float W,float H,bool Mirror=false,
+                   FLinearColor C=FLinearColor::White,float Angle=0) {
+        // Keep the paws, base ring and chest registered at the bottom of each cutout.
+        const float Bounds[][4]={{10,3,610,600},{659,3,586,614},{10,627,598,626},{638,704,605,450}};
+        const float* B=Bounds[Id];
+        Tile(21,X-W/2,Y-H,W,H,C,(B[0]+Mirror*B[2])/1254,B[1]/1254,
+            (Mirror ? -1 : 1)*B[2]/1254,B[3]/1254,Angle);
+    };
+    Tile(20,0,0,2400,1500,White);
+    for (int Side : {-1,1})
+    {
+        Soft(1200+Side*353,86,266,350,{1,.39,.03,float(.31+.06*sin(6*T+Side))});
+        Soft(1200+Side*655,238,243,242,{.07,.91,1,float(.25+.05*sin(4*T))});
+        for (int J=0;J<44;++J)
+        {
+            double Age=fmod(J*.173+T*.76,1.);
+            Soft(1200+Side*(654+60*sin(J*331.)+Age*12),252-56*Age*(1-Age),6,10,
+                {.64,1,1,float(1-Age)});
+        }
+    }
+    const bool Clear=!G.Alive(), Last=G.Wave==G.Waves;
+    auto DrawPumpBase=[&](int Id) {
+        const auto [X,Y]=G.Pumps[Id];
+        Soft(X+28,Y+20,409,268,{.002,.001,.015,.95});
+        Soft(X,Y,340,212,{.005,.001,.016,1});
+        auto Behind=[&](PumpRoom::Point A) {
+            return A.Y<Y && A.Y>Y-198 && FMath::Abs(A.X-X)<167;
+        };
+        bool Hidden=Behind(G.Jack) || Behind(G.Cat);
+        for (const auto& E:G.Enemies) Hidden|=E.HP && Behind(E.Pos);
+        Piece(2,X,Y+83,271,261,false,{1,1,1,!Menu && Hidden ? .45f : 1.f});
+        if (Clear && !Last && !Menu)
+        {
+            Soft(X,Y-121,228,159,{1,.45,.015,float(.58+.18*sin(5*T))});
+            Soft(X,Y-121,35,25,White);
+        }
+        for (int J=0; J<9; ++J)
+        {
+            float Age=fmod(.32*T+J*.13,1.);
+            Soft(X+93+16*sin(J+Age*4),Y-115-124*Age,24+78*Age,30+65*Age,
+                 {.58,.88,1,.11f*(1-Age)});
+        }
+    };
+    auto Chest=[&] {
+        const auto [X,Y]=G.Chest;
+        const bool Ready=Clear && Last;
+        Soft(X,Y,241,76,{.008,.005,.018,1});
+        if (Ready) Soft(X,Y-55,326,212,Gold);
+        Piece(3,X,Y+15,144,106,false,Ready ? White : FLinearColor(.67,.7,.73));
+        if (Ready)
+        {
+            Soft(X,Y-35,90,90,Gold);
+            for (int J=0; J<20; ++J)
+                Soft(X+60*sin(J*34.),Y-63-135*fmod(.5*T+J*.11,1.),12,17,White);
+        }
+    };
+    if (!Menu)
+    {
+#include "PumpActors.inl"
+
+        for (const auto& D:G.Loot)
+        {
+            if (!D.Active) continue;
+            const auto [X,Y]=D.Pos;
+            float H=Y-25+4*sin(T*4+X);
+            Soft(X,Y,57,29,Shade);
+            Soft(X,H,89,89,D.Tonic ? Ice : Gold);
+            if (D.Tonic)
+            {
+                Box(X-14,H-4,28,9,White);
+                Box(X-4,H-14,9,29,White);
+            }
+            else
+            {
+                Arc(X,H,14,0,2*PI,8,Ink);
+                Arc(X,H,14,0,2*PI,5,Gold);
+                Arc(X,H,14,PI,PI,3,White);
+            }
+        }
+
+        // Sort every grounded sprite together. The cat crosses behind Jack
+        // on the upper half of a pass, including when he is crouching.
+        enum Layer { Pump, Cache, Player, Duchess, Creature };
+        struct Item { double Feet; Layer Kind; int Id; };
+        TArray<Item,TInlineAllocator<16>> Order;
+        for (int J=0;J<3;++J) Order.Add(Item{G.Pumps[J].Y,Pump,J});
+        Order.Add(Item{G.Chest.Y,Cache,0});
+        Order.Add(Item{G.Cat.Y,Duchess,0});
+        Order.Add(Item{G.Jack.Y,Player,0});
+        for (int J=0;J<int(G.Enemies.size());++J)
+            if (G.Enemies[J].HP || G.Enemies[J].Flash) Order.Add(Item{G.Enemies[J].Pos.Y,Creature,J});
+        Order.Sort([](const Item& A,const Item& B){ return A.Feet<B.Feet; });
+        for (auto It:Order)
+        {
+            switch (It.Kind)
+            {
+                case Pump: DrawPumpBase(It.Id); break;
+                case Cache: Chest(); break;
+                case Player: DrawJack(); break;
+                case Duchess: DrawCat(); break;
+                case Creature: DrawEnemy(G.Enemies[It.Id]); break;
+            }
+        }
+    }
+    else
+    {
+        for (int J=0;J<3;++J) DrawPumpBase(J);
+        Chest();
+    }
+
+    S=Safe;
+    X0=(Canvas->SizeX-1672*S)/2;
+    Y0=(Canvas->SizeY-941*S)/2;
+    auto Label=[&](FString Text,float Left,float Top,float Size,float Limit,FLinearColor C,bool Center=false){
+        auto* Font=GEngine->GetLargeFont();
+        float W,H;
+        GetTextSize(Text,W,H,Font,1);
+        float K=FMath::Min(Size/FMath::Max(H,1.f),Limit/FMath::Max(W,1.f));
+        DrawText(Text,C,X0+S*(Left-(Center ? K*W/2 : 0)),Y0+S*Top,Font,K*S);
+    };
+    auto Veil=[&](float Alpha){ DrawRect({.002,.003,.011,Alpha},0,0,Canvas->SizeX,Canvas->SizeY); };
+#include "PumpHUD.inl"
+}
