@@ -13,6 +13,7 @@ struct SnowRescue
     static constexpr double Stairs = 1.75, StepSeconds = 7./24;
     static constexpr double Arrival = Stairs + 16*StepSeconds + .27;
     bool Opening = true;
+    double Depth = .58;
 
     // The bake holds the support foot still relative to this moving origin.
     // Quantize both position and pose together, even between render frames.
@@ -46,7 +47,7 @@ struct SnowRescue
         if (Stage == Beat::Calling) return 984 - 98*Ease((Time-.55)/.92);
         return Called ? 886 : 984;
     }
-    double Gap() const { return std::hypot(X-(Branch()-66), (Y-554)/.58); }
+    double Gap() const { return std::hypot(X-(Branch()-66), (Y-554)/Depth); }
     bool Near() const { return Gap() <= 230; }
     bool CanCatch() const { return Gap() <= 83; }
     bool Called = false;
@@ -65,7 +66,7 @@ struct SnowRescue
         {
             const double Speed = 265*Dt/std::max(1., std::hypot(Right, Down));
             const double TX = std::clamp(X+Right*Speed, 170., 1500.);
-            const double TY = std::clamp(Y+Down*Speed*.58, 420., 818.);
+            const double TY = std::clamp(Y+Down*Speed*Depth, 420., 818.);
             // Slide around the lamp, raised planter and bench, even on diagonals.
             auto Clear = [](double A, double B) {
                 if ((A < 410 && B < 622) || (A < 795 && B < 450)) return false;
@@ -75,7 +76,7 @@ struct SnowRescue
             const double OldX = X, OldY = Y;
             if (Clear(TX,Y)) X = TX;
             if (Clear(X,TY)) Y = TY;
-            double DX = X-OldX, DY = (Y-OldY)/.58;
+            double DX = X-OldX, DY = (Y-OldY)/Depth;
             Moving = DX != 0 || DY != 0;
             Distance += std::hypot(DX,DY);
             if (Moving) Facing = (8+int(std::round(std::atan2(DY,DX)*4/3.14159265)))%8;

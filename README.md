@@ -21,6 +21,6 @@ These documents describe the approved design. The [DCC project](https://linear.a
 
 ## Current build
 
-Run `scripts/try main` after merge. The [illustrated rescue](docs/rescue.md) opens in the snowy courtyard. Walk toward the light beneath Duchess with WASD or the left stick. Coax her with E or the bottom face button, then press again under her to catch her. Alternatively, get close and reach with F or the left face button. Walk with her on your shoulder, replay with R or the top face button, or exit with Escape.
+Run `scripts/try main` after merge. [The Last Quiet Night](docs/night.md) opens at 2:17 a.m. Wake Jack with E, investigate the open window, collect his jacket and clogs and follow Duchess. Hold S to come down the stairs. Explore with WASD, interact with E, use F for the alternate action and R to retry the current area. Escape quits. On a controller use the left stick and the bottom, left and top face buttons respectively.
 
-Use `-Apartment` for the [sleep study](docs/m1/sleep.md) and its development cameras. Press F for free flight, Space for the inspection views and R for the wide. The [original courtyard](M0.md) is available with `-Courtyard`. See the [original concepts](docs/m1/README.md) and the [apartment](docs/m1/environment.md) for earlier visual studies.
+Use `-Rescue` for the [standalone illustrated courtyard](docs/rescue.md) with its original framing. Use `-Apartment` for the [sleep study](docs/m1/sleep.md) and its development cameras. Press F for free flight, Space for the inspection views and R for the wide. The [original courtyard](M0.md) is available with `-Courtyard`. See the [original concepts](docs/m1/README.md) and the [apartment](docs/m1/environment.md) for earlier visual studies.

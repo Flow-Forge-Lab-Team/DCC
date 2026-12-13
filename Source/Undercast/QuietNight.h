@@ -1,0 +1,415 @@
+#pragma once
+
+#include "SnowRescue.h"
+#include <array>
+#include <vector>
+
+// Portable chapter rules. Positions use the same painted floor as SnowRescue.
+struct QuietNight
+{
+    enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End };
+    enum Action { None, Forecast, Clock, Tools, Window, Clothes, Door, Lamp, Scarf, Bench,
+                  Fence, Return, Neighbor, Driver, Shelter, Bus, Tunnel, Pipe, Back, Motor, Panel, Lift };
+    enum Speaker { Jack, Woman, Operator, Service, Radio };
+    enum Route { Unknown, Searching, Replied, Together, Alone };
+    enum Mode { Walk, Decide, Echo, Balance };
+    enum Cue { Silent, Cry, Latch, Low, High, Wrong, Chord, Impact };
+    struct Line { Speaker Who; const char* Words; };
+    struct Spot { Action Id; double X, Y; const char* Name; };
+    struct Input { double X=0, Y=0; bool Use=false, Alt=false, Retry=false; };
+
+    Place Scene = Prologue;
+    Mode Screen = Walk;
+    Route Choice = Unknown;
+    Cue Sound = Silent;
+    double Reunion = 0, Time = 0, Idle = 0, Still = 0, Fade = 0, PuzzleTime = 0, Fright = 0;
+    bool Seen = false, Dressed = false, Tester = false, Found = false, Print = false;
+    bool Met = false, Diagram = false, Powered = false;
+    int EchoIndex = 0, Dial = 0, Misses = 0;
+    std::array<int,3> Wheels{0,0,0};
+    std::vector<Line> Speech;
+    static constexpr int Pattern[] = {1,0,0,1};
+    static constexpr int Targets[] = {2,1,3};
+    static constexpr double Shock = 17;
+    bool Talking() const { return !Speech.empty(); }
+    bool Carry() const { return Found || Scene==Collapse; }
+    void Say(Speaker Who, const char* Words) { Speech.push_back({Who,Words}); }
+    void Go(SnowRescue& R, Place To, double X, double Y, int Direction=1)
+    {
+        Scene = To;
+        Time = Idle = Still = Fright = Reunion = 0;
+        Fade = .38;
+        Screen = Walk;
+        Speech.clear();
+        R = {};
+        R.Depth = .766;
+        R.Opening = To==Stairs || To==Escape;
+        R.X = X; R.Y = Y; R.Facing = Direction;
+        if (To==Stairs) R.Time = R.Stairs;
+        if (To==Ash && !Found) Say(Jack,"...Duchess? I had you. You were right here.");
+    }
+
+    // Each destination is also a checkpoint. Keep choices and collected items.
+    void Retry(SnowRescue& R)
+    {
+        switch (Scene)
+        {
+        case Prologue: case Escape: case End: *this = {}; R = {}; break;
+        case Home: Go(R,Home,665,520); break;
+        case Stairs: Go(R,Stairs,284,708); break;
+        case Tree: case Collapse: Go(R,Tree,284,708,7); break;
+        case Ash: Go(R,Ash,800,650,7); break;
+        case Crossing: Go(R,Crossing,145,665); break;
+        case Station: Go(R,Station,164,649); break;
+        }
+    }
+
+    std::vector<Spot> Spots() const
+    {
+        switch (Scene)
+        {
+        case Home: return {{Forecast,331,452,"Listen to the forecast"}, {Clock,535,363,"Check the clock"},
+            {Tools,321,691,Tester?"Toolbox":"Take the pocket tester"}, {Window,1155,383,"Look out the window"},
+            {Clothes,1350,447,Dressed?"Check pockets":"Grab jacket and clogs"}, {Door,1498,485,"Go downstairs"}};
+        case Ash: return {{Lamp,454,613,"Inspect the fallen lamp"}, {Scarf,978,751,"Examine the scarf"},
+            {Bench,1410,610,Found?"Look beneath the bench":"Call softly"}, {Fence,1492,272,"Through the fence"},
+            {Pipe,360,468,Choice==Searching?"Listen at the pipe":"Look at the foundation"}};
+        case Crossing: return {{Return,85,665,"Back to the courtyard"},{Neighbor,526,510,"Talk to the woman"},
+            {Shelter,212,548,"Inspect the shelter"}, {Bus,809,396,"Search the bus"},
+            {Driver,1070,435,"Talk to the driver"}, {Tunnel,1470,348,"Follow the tracks"}};
+        case Station: return {{Back,98,646,"Back to the bus"}, {Motor,484,636,"Inspect the winch"},
+            {Panel,1356,586,"Open the control box"}, {Lift,1102,422,"Call the lift"}};
+        default: return {};
+        }
+    }
+    Action Nearby(const SnowRescue& R) const
+    {
+        Action Id = None;
+        double Best = 157;
+        for (auto P : Spots())
+        {
+            double D = std::hypot(R.X-P.X,(R.Y-P.Y)/.72);
+            if (D<Best) { Best=D; Id=P.Id; }
+        }
+        return Id;
+    }
+    Action Goal() const
+    {
+        switch (Scene)
+        {
+        case Home: return !Seen ? Window : !Dressed ? Clothes : Door;
+        case Ash: return !Found ? (Print?Bench:Scarf) : Choice==Searching ? Pipe : Fence;
+        case Crossing: return Choice==Unknown || Choice==Replied ? Neighbor :
+            Choice==Searching ? Return : !Met ? Driver : Tunnel;
+        case Station: return Powered || Choice==Together ? Lift : !Diagram ? Motor : Panel;
+        default: return None;
+        }
+    }
+    const char* Objective() const
+    {
+        switch (Goal())
+        {
+        case Window: return "Find out where Duchess went";
+        case Clothes: return "Get dressed by the door";
+        case Door: return "Catch up with Duchess";
+        case Scarf: return "Search the snow under the tree";
+        case Bench: return "Follow the paw prints to the bench";
+        case Fence: return "Find a way through the fence";
+        case Neighbor: return Choice==Replied ? "Tell the woman what you heard" : "Check on the woman by the fire";
+        case Driver: return "Speak to the driver";
+        case Return: return "Go back through the gap on the left";
+        case Pipe: return "Listen by the empty foundation";
+        case Tunnel: return "Follow the blue light under the railway";
+        case Motor: return "Read the old winch";
+        case Panel: return "Balance the lift at the control box";
+        case Lift: return "Call the lift";
+        default: return "";
+        }
+    }
+    void Interact(SnowRescue& R, Action Id)
+    {
+        switch (Id)
+        {
+        case Forecast:
+            Say(Radio,"...final service on the river line is running twelve minutes late.");
+            Say(Radio,"If you're already home, stay there. Temperatures are still falling.");
+            Say(Jack,"Wish somebody would tell the cat."); break;
+        case Clock:
+            Say(Jack,"Two seventeen. That's what it said when I put the kettle on.");
+            Say(Jack,"The second hand on my watch isn't moving either."); break;
+        case Tools:
+            if (!Tester)
+            {
+                Tester=true; Sound=Latch;
+                Say(Jack,"Pocket tester. Only thing in this box I bought new.");
+                Say(Jack,"Hold it over a live panel and it'll show you what each contact feeds.");
+            }
+            else Say(Jack,"There goes my plan to sleep in tomorrow.");
+            break;
+        case Window:
+            Seen=true; Sound=Cry;
+            Say(Jack,"Oh, perfect. You can make the jump out, but you can't make the jump back.");
+            Say(Jack,"Stay where you are. I'll come around."); break;
+        case Clothes:
+            if (!Dressed)
+            {
+                Dressed=true; Sound=Latch;
+                Say(Jack,"My boots are downstairs. Of course they are.");
+                Say(Jack,"Two clogs. One sock. Good enough.");
+            }
+            else Say(Jack,"Keys. Loose change. A receipt for a bag of cat food."); break;
+        case Door:
+            if (!Seen) Say(Jack,"That came from the window.");
+            else if (!Dressed) Say(Jack,"It's below zero. At least grab the jacket.");
+            else { Sound=Latch; Go(R,Stairs,284,708); }
+            break;
+        case Lamp:
+            Say(Jack,"The bulb's still hot. The wire ends halfway through the brick.");
+            Say(Jack,"Looks like somebody sliced it with a razor."); break;
+        case Pipe:
+            if (Choice==Searching)
+            {
+                Screen=Echo; EchoIndex=0; PuzzleTime=0; Sound=High;
+            }
+            else
+            {
+                Say(Jack,"That corner was my living room. The neighbors downstairs had a piano.");
+                Say(Jack,"There should be something left. A key. A string. Anything.");
+            }
+            break;
+        case Scarf:
+            Print=true; Sound=Cry;
+            Say(Jack,"Little prints. One paw dragging a bit. They go around the planter."); break;
+        case Bench:
+            if (Found) Say(Jack,"You found the only dry spot on the block.");
+            else if (Still < 1.25)
+            {
+                Sound=Cry; Print=true;
+                Say(Jack,"She's shaking. I'll stay still and let her come to me.");
+            }
+            else
+            {
+                Found=true; Still=0; Reunion=.68; Sound=Chord;
+                Say(Jack,"Hey. You're all right. I've got you.");
+                Say(Jack,"Don't look behind us, okay?");
+                Say(Service,"Good morning. Your residential district has been retired.");
+                Say(Service,"Local temperature is unsuitable for your current clothing. Please proceed underground.");
+                Say(Service,"One unregistered companion detected.");
+                Say(Jack,"Who the hell said that?");
+            }
+            break;
+        case Fence:
+            if (!Found) Say(Jack,"I'm not leaving without her.");
+            else Go(R,Crossing,145,665);
+            break;
+        case Return: Go(R,Ash,1492,330,3); break;
+        case Shelter:
+            Say(Jack,"Somebody scraped the frost off the timetable. Every stop is crossed out.");
+            Say(Service,"Replacement transport has been arranged. Thank you for your patience."); break;
+        case Bus:
+            Say(Jack,"A paper cup still rolling up and down the aisle.");
+            Say(Radio,"...any operator receiving this, leave your lights on. We're counting the lights.");
+            Say(Jack,"The whole radio's gone dark."); break;
+        case Neighbor:
+            if (Choice==Unknown)
+            {
+                Say(Woman,"Did you hear the voice too? My brother was fixing a leak in the pump room.");
+                Say(Woman,"I heard him tapping through the pipes. Nobody believes me.");
+                Say(Jack,"The supply line comes up by my building. I can try there.");
+                Say(Woman,"Tap his rhythm back. That's how we used to talk through the wall.");
+                Screen=Decide;
+            }
+            else if (Choice==Searching)
+            {
+                Say(Woman,"It's coming from that pipe by the old foundation. Please hurry.");
+                Screen=Decide;
+            }
+            else if (Choice==Replied)
+            {
+                Choice=Together;
+                Say(Jack,"He's there. He answered me. I heard him moving toward the grate.");
+                Say(Woman,"I knew it. The driver has a bar in the luggage bay. We can get him out.");
+                Say(Woman,"Here, my staff pass. It'll get you through the public gate. Leave it open for us.");
+            }
+            else if (Choice==Alone) Say(Woman,"I'm staying. He'd stay for me.");
+            else Say(Woman,"Go on. We'll follow the light.");
+            break;
+        case Driver:
+            Met=true;
+            Say(Operator,"Train was right above us. One second I could see people in the windows.");
+            Say(Operator,"Then I could see the mountains through them.");
+            Say(Jack,"The blue light in the tunnel. Was that there before?");
+            Say(Operator,"No. But the rails used to run to a freight lift.");
+            if (Choice==Together) Say(Operator,"I'll help her with the grate. Get the lift running.");
+            else Say(Operator,"The woman by the fire won't go. I can't leave her alone here.");
+            break;
+        case Tunnel:
+            if (Choice==Unknown || Choice==Replied) Say(Jack,"I should speak to the woman by the fire first.");
+            else if (Choice==Searching) Say(Jack,"I promised I'd check the pipe. I can tell her if I've changed my mind.");
+            else if (!Met) Say(Jack,"Maybe the driver knows where those tracks lead.");
+            else Go(R,Station,164,649);
+            break;
+        case Back: Go(R,Crossing,1365,457,3); break;
+        case Motor:
+            Diagram=true;
+            Say(Jack,"I serviced this winch in October. It used to go up to the loading dock.");
+            Say(Jack,"That's my punch mark. Two on the left. One in the middle. Three on the right.");
+            Say(Jack,"Something's pulling the cables down. Way down."); break;
+        case Panel:
+            if (Powered) Say(Jack,"The car's here. Better get in.");
+            else if (!Diagram) Say(Jack,"No wiring diagram. Check the punch marks on the winch.");
+            else { Screen=Balance; Sound=Latch; }
+            break;
+        case Lift:
+            if (Powered || Choice==Together)
+            {
+                Sound=Chord; Go(R,End,1102,422,6);
+            }
+            else Say(Jack,"Dead call button. I'll have to bring the car up myself.");
+            break;
+        default: break;
+        }
+    }
+
+    int Note() const { return int(std::floor(PuzzleTime/.68)); }
+    void Advance(SnowRescue& R, double Dt, Input I)
+    {
+        Sound=Silent;
+        if (I.Retry) { Retry(R); return; }
+        double Previous=Time;
+        Time+=Dt;
+        Fade=std::max(0.,Fade-Dt);
+        Reunion=std::max(0.,Reunion-Dt);
+        R.Moving=false;
+        if (Talking())
+        {
+            if (I.Use && !Reunion) Speech.erase(Speech.begin());
+            return;
+        }
+        if (Screen==Decide)
+        {
+            if (I.Use || I.Alt)
+            {
+                Choice=I.Use ? Searching : Alone;
+                Screen=Walk;
+                Say(Jack,I.Use ? "Keep the fire going. I'll be back." : "I'm sorry. I've got to get her out of the cold.");
+            }
+            return;
+        }
+        if (Screen==Echo)
+        {
+            int Last=Note();
+            PuzzleTime+=Dt;
+            if (Last<4)
+            {
+                if (Last!=Note() && Note()>=0 && Note()<4) Sound=Pattern[Note()]?High:Low;
+            }
+            else if (I.Use || I.Alt)
+            {
+                if (int(I.Use)!=Pattern[EchoIndex])
+                {
+                    Sound=Wrong; ++Misses; EchoIndex=0; PuzzleTime=-.65;
+                }
+                else
+                {
+                    Sound=I.Use?High:Low;
+                    if (++EchoIndex==4)
+                    {
+                        Choice=Replied; Screen=Walk;
+                        Say(Jack,"There. Four back. Then three more, farther down the line.");
+                        Say(Jack,"He's moving. I need to tell her.");
+                    }
+                }
+            }
+            return;
+        }
+        if (Screen==Balance)
+        {
+            if (I.Alt) Dial=(Dial+1)%3;
+            if (I.Use) Wheels[Dial]=(Wheels[Dial]+1)%4;
+            if (I.Use || I.Alt) Sound=Low;
+            Powered=std::equal(Wheels.begin(),Wheels.end(),Targets);
+            if (Powered)
+            {
+                Screen=Walk; Sound=Chord;
+                Say(Jack,"Feel that? The cable's taking the weight.");
+                Say(Service,"Thank you for restoring public access. Your labor has been recorded.");
+            }
+            return;
+        }
+        switch (Scene)
+        {
+        case Prologue:
+            if (I.Use) { Go(R,Escape,284,708); Sound=Cry; }
+            return;
+        case Escape:
+            R.Time=Time;
+            if (Time>=1.72)
+            {
+                Go(R,Home,665,520);
+                Say(Jack,"Duchess? What did you knock over this time?");
+            }
+            return;
+        case Stairs:
+            if (I.Y>.15)
+            {
+                R.Advance(Dt,0,0,false,false);
+                if (!R.Opening) Go(R,Tree,284,708,7);
+            }
+            return;
+        case Tree:
+        {
+            using Beat = SnowRescue::Beat;
+            bool Rush=R.Stage==Beat::Search && R.CanCatch() && std::hypot(I.X,I.Y)>.75;
+            if (Rush && !Fright) Sound=Cry;
+            Fright=Rush ? 1.05 : std::max(0.,Fright-Dt);
+            auto Before=R.Stage;
+            R.Advance(Dt,I.X,I.Y,I.Use,I.Alt && !Fright);
+            if (Before==Beat::Search && R.Stage==Beat::Calling) { Sound=Cry; Fright=0; }
+            if (R.Stage==Beat::Safe && R.Time>=2.6) Go(R,Collapse,R.X,R.Y,R.Facing);
+            return;
+        }
+        case Collapse:
+            if (I.Alt || Time>=Shock) Go(R,Ash,800,650,7);
+            else if (Previous<2.5 && Time>=2.5) Sound=Impact;
+            return;
+        case End: return;
+        default: break;
+        }
+        const double Speed=185*Dt/std::max(1.,std::hypot(I.X,I.Y));
+        auto Clear=[this](double X,double Y) {
+            if (Scene==Ash)
+            {
+                if (Y<335 && X<1340) return false;
+                if (X<720 && Y<465-std::abs(X-275)*.32) return false;
+                if (X<465 && Y>510 && Y<685) return false;
+                if (X>992 && X<1345 && Y>395 && Y<711) return false;
+                if (X>1415 && X<1520 && Y>430 && Y<580) return false;
+                return X<1599 || Y<765;
+            }
+            if (Scene==Home) return X>134 && X<1555 && !(X<308 && Y>681) && !(X>1320 && Y>690)
+                && Y>std::max(333.,std::abs(X-803)*.22+251);
+            if (Scene==Crossing) return Y>319 && (X>436 || Y>540) && (X<799 || X>1028 || Y>382)
+                && (X<1520 || Y<680);
+            return Y>std::max(315.,.37*X-15) && (X>703 || Y>606) && (X>322 || Y<710)
+                && (X<1368 || (Y>592 && Y<735)) && X<1520;
+        };
+        double X=R.X,Y=R.Y;
+        double TX=std::clamp(X+I.X*Speed,64.,1608.);
+        double TY=std::clamp(Y+I.Y*Speed*.766,246.,789.);
+        if (Clear(TX,Y)) R.X=TX;
+        if (Clear(R.X,TY)) R.Y=TY;
+        double DX=R.X-X,DY=(R.Y-Y)/.766;
+        R.Time+=Dt;
+        R.Moving=DX!=0 || DY!=0;
+        if (R.Moving)
+        {
+            R.Distance+=std::hypot(DX,DY);
+            R.Facing=(8+int(std::round(std::atan2(DY,DX)*4/3.14159265)))%8;
+        }
+        Action Id=Nearby(R);
+        Still=Id==Bench && !R.Moving ? Still+Dt : 0;
+        Idle=I.Use || R.Moving ? 0 : Idle+Dt;
+        if (I.Use && Id!=None) { R.Moving=false; Interact(R,Id); }
+    }
+};

@@ -1,4 +1,5 @@
 #include "SnowScene.h"
+#include "Components/AudioComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
@@ -9,6 +10,7 @@
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 
+using FNight = QuietNight;
 using FBeat = SnowRescue::Beat;
 
 ASnowWalker::ASnowWalker()
@@ -24,7 +26,18 @@ void ASnowWalker::BeginPlay()
     LandSound = LoadObject<USoundWave>(nullptr,TEXT("/Game/Apartment/Surfaces/SnowLand.SnowLand"));
     auto* Road = LoadObject<USoundWave>(nullptr,TEXT("/Game/Apartment/Surfaces/Street.Street"));
     if (!StepSound || !LandSound || !Road) UE_LOG(LogTemp,Fatal,TEXT("Missing courtyard audio"));
-    UGameplayStatics::PlaySound2D(this,Road,.3f);
+    Chapter = !FParse::Param(FCommandLine::Get(),TEXT("SnowTest")) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("Rescue"));
+    Ambience = UGameplayStatics::SpawnSound2D(this,Road,Chapter ? .08f : .3f);
+    if (!Chapter) return;
+    Effects.Add(nullptr);
+    for (auto Name : {TEXT("CatCall"),TEXT("Slide"),TEXT("TapLow"),TEXT("TapHigh"),
+                      TEXT("Miss"),TEXT("Answer"),TEXT("CityFall")})
+    {
+        auto Path = FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
+        Effects.Add(LoadObject<USoundWave>(nullptr,*Path));
+        if (!Effects.Last()) UE_LOG(LogTemp,Fatal,TEXT("Missing sound %s"),Name);
+    }
 }
 
 void ASnowWalker::Tick(float Delta)
@@ -41,20 +54,86 @@ void ASnowWalker::Tick(float Delta)
         return FMath::Abs(V) > .2 ? V : 0.;
     };
     double SX = Stick(EKeys::Gamepad_LeftX), SY = Stick(EKeys::Gamepad_LeftY);
-    if (SX || SY || Press(EKeys::Gamepad_FaceButton_Bottom) || Press(EKeys::Gamepad_FaceButton_Left)) Pad = true;
-    if (Down(EKeys::W) || Down(EKeys::S) || Down(EKeys::A) || Down(EKeys::D) || Press(EKeys::E) || Press(EKeys::F)) Pad = false;
+    if (SX || SY || Press(EKeys::Gamepad_FaceButton_Top) || Press(EKeys::Gamepad_FaceButton_Bottom) || Press(EKeys::Gamepad_FaceButton_Left)) Pad = true;
+    if (Press(EKeys::R) || Down(EKeys::W) || Down(EKeys::S) || Down(EKeys::A) || Down(EKeys::D) || Press(EKeys::E) || Press(EKeys::F)) Pad = false;
     if (Press(EKeys::Escape)) FPlatformMisc::RequestExit(false);
-    if (Press(EKeys::R) || Press(EKeys::Gamepad_FaceButton_Top))
+    FNight::Input I{Down(EKeys::D)-Down(EKeys::A)+SX, Down(EKeys::S)-Down(EKeys::W)-SY,
+        Press(EKeys::E)||Press(EKeys::Gamepad_FaceButton_Bottom),
+        Press(EKeys::F)||Press(EKeys::Gamepad_FaceButton_Left),
+        Press(EKeys::R)||Press(EKeys::Gamepad_FaceButton_Top)};
+    const auto Before = Story;
+    auto Previous = Night.Scene;
+    if (Chapter)
     {
-        Story = {};
-        Tracks.Reset();
+        double StepTime=Dt;
+#if !UE_BUILD_SHIPPING
+        if (FParse::Param(FCommandLine::Get(),TEXT("NightTest")))
+        {
+            bool Film=FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
+            if (!Film && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) StepTime=.08;
+            I=Route.Next(Night,Story,StepTime);
+            if (Clock>245)
+            {
+                UE_LOG(LogTemp,Error,TEXT("Night timeout in %d"),int(Night.Scene));
+                FPlatformMisc::RequestExitWithStatus(false,1);
+            }
+            if (!Film && Night.Time>.63)
+            {
+                auto Shot=[&](int Id,const TCHAR* Name){
+                    if (LastShot<Id) { LastShot=Id; FScreenshotRequest::RequestScreenshot(Name,false,true); }
+                };
+                switch (Night.Scene)
+                {
+                case FNight::Prologue: Shot(0,TEXT("NightSleep")); break;
+                case FNight::Home:
+                    if (!Night.Talking()) Shot(1,TEXT("NightHome"));
+                    if (Night.Dressed) Shot(2,TEXT("NightCoat"));
+                    break;
+                case FNight::Stairs: if (Story.EntryFrame()>46) Shot(3,TEXT("NightStair")); break;
+                case FNight::Tree:
+                    if (Story.X>550) Shot(4,TEXT("NightTree"));
+                    if (Story.Stage==FBeat::Safe && Story.Time>.8) Shot(5,TEXT("NightSafe"));
+                    break;
+                case FNight::Collapse:
+                    if (Night.Time>1.4) Shot(6,TEXT("NightCity"));
+                    if (Night.Time>7) Shot(7,TEXT("NightWave"));
+                    break;
+                case FNight::Ash:
+                    if (!Night.Talking()) Shot(8,TEXT("NightAsh"));
+                    if (Night.Found && !Night.Reunion) Shot(9,TEXT("NightFound"));
+                    if (Night.Screen==FNight::Echo) Shot(12,TEXT("NightEcho"));
+                    break;
+                case FNight::Crossing:
+                    if (Story.X>360) Shot(10,TEXT("NightStreet"));
+                    if (Night.Talking()) Shot(11,TEXT("NightTalk"));
+                    break;
+                case FNight::Station: if (Story.X>665) Shot(13,TEXT("NightLift")); break;
+                case FNight::End: if (Night.Time>3) Shot(14,TEXT("NightEnd")); break;
+                default: break;
+                }
+            }
+            if (Night.Scene==FNight::End && Night.Time>5 && Painted && Night.Choice==FNight::Together)
+            {
+                UE_LOG(LogTemp,Display,TEXT("Night test passed"));
+                FPlatformMisc::RequestExit(false);
+            }
+        }
+#endif
+        Night.Advance(Story,StepTime,I);
+        if (Previous!=Night.Scene || I.Retry)
+        {
+            if (Disaster) { Disaster->Stop(); Disaster=nullptr; }
+            if (Ambience) Ambience->SetVolumeMultiplier(Night.Scene==FNight::Home ||
+                Night.Scene==FNight::Prologue || Night.Scene==FNight::Collapse ? .08f : .32f);
+        }
+        if (Night.Sound==FNight::Impact) Disaster=UGameplayStatics::SpawnSound2D(this,Effects[Night.Sound]);
+        else if (Night.Sound!=FNight::Silent) UGameplayStatics::PlaySound2D(this,Effects[Night.Sound],.68f);
     }
+    else if (I.Retry) Story={};
+    else Story.Advance(Dt,I.X,I.Y,I.Use,I.Alt);
+    if (I.Retry || Previous!=Night.Scene) Tracks.Reset();
     else
     {
-        const auto Before = Story;
-        Story.Advance(Dt, Down(EKeys::D)-Down(EKeys::A)+SX, Down(EKeys::S)-Down(EKeys::W)-SY,
-            Press(EKeys::E)||Press(EKeys::Gamepad_FaceButton_Bottom),
-            Press(EKeys::F)||Press(EKeys::Gamepad_FaceButton_Left));
         if (Before.Stage == FBeat::Jump && Story.Stage == FBeat::Safe)
             UGameplayStatics::PlaySound2D(this,LandSound,.62f);
         if (Story.Opening && Story.EntryFrame()/8 > Before.EntryFrame()/8)
@@ -68,7 +147,7 @@ void ASnowWalker::Tick(float Delta)
         {
             double A = Story.Facing*PI/4, Side = Step%2 ? 12. : -12.;
             if (Tracks.Num() == 26) Tracks.RemoveAt(0);
-            Tracks.Emplace(Story.X-Side*sin(A),Story.Y+.58*Side*cos(A),Story.Facing*45.);
+            Tracks.Emplace(Story.X-Side*sin(A),Story.Y+Story.Depth*Side*cos(A),Story.Facing*45.);
             UGameplayStatics::PlaySound2D(this,StepSound,.42f,Step%2 ? 1.08f : .92f);
         }
     }
@@ -164,7 +243,9 @@ void ASnowHUD::BeginPlay()
     const FString Folder = FPaths::ProjectContentDir()/TEXT("Cast/Rescue");
     if (!FFileHelper::LoadFileToArray(Shadows,*(Folder/TEXT("Shadows.bin"))) || Shadows.Num()!=176*ShadowStride)
         UE_LOG(LogTemp,Fatal,TEXT("Missing or invalid rescue shadow poses"));
-    for (auto Name : {TEXT("Court"), TEXT("Jack"), TEXT("Duchess"), TEXT("Voice"), TEXT("Soft"), TEXT("Lines"), TEXT("Ride")})
+    for (auto Name : {TEXT("Court"), TEXT("Jack"), TEXT("Duchess"), TEXT("Voice"), TEXT("Soft"), TEXT("Lines"), TEXT("Ride"),
+                      TEXT("Sleep"), TEXT("Room"), TEXT("Hooks"), TEXT("Sky"), TEXT("Silence"), TEXT("Ruin"),
+                      TEXT("Crossing"), TEXT("Lift"), TEXT("Neighbors"), TEXT("Thermal"), TEXT("Overhead"), TEXT("Branch")})
     {
         const FString File = Folder/(FString(Name)+TEXT(".png"));
         FImage Image;
@@ -182,11 +263,10 @@ void ASnowHUD::DrawHUD()
 {
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
-    if (!P || !Canvas || Art.Num() != 7) return;
+    if (!P || !Canvas || Art.Num() != 19) return;
     const auto& R = P->Story;
     const double T = P->Clock;
     const auto Stage = R.Stage;
-    const bool Safe = Stage == FBeat::Safe;
     const bool Calling = Stage == FBeat::Calling;
     const bool Jump = Stage == FBeat::Jump;
     const bool Reaching = Stage == FBeat::Reaching;
@@ -215,11 +295,110 @@ void ASnowHUD::DrawHUD()
         DrawText(Label,White,X0+S*(X-W/2),Y0+S*(Y-15),Font,Scale*S);
     };
 
+    const auto& N=P->Night;
+    const auto Scene=N.Scene;
+    const bool Chapter=P->Chapter;
+    const bool Tree=!Chapter || Scene==FNight::Tree;
+    const bool High=Chapter && (Scene==FNight::Home || Scene>=FNight::Tree);
+    const bool Indoor=Chapter && Scene==FNight::Home;
+    const bool Falling=Chapter && Scene==FNight::Collapse;
+    const bool Safe=Stage==FBeat::Safe || (Chapter && N.Carry());
+    const float Scale=High ? .86f : 1.f;
+    const FLinearColor Ice(.25,.94,1);
+    auto Label=[&](FString Text,float Left,float Top,float Size,float Limit,FLinearColor C,bool Center=false){
+        auto* Font=GEngine->GetLargeFont();
+        float W,H;
+        GetTextSize(Text,W,H,Font,1);
+        float K=FMath::Min(Size/FMath::Max(H,1.f),Limit/FMath::Max(W,1.f));
+        DrawText(Text,C,X0+S*(Left-(Center ? K*W/2 : 0)),Y0+S*Top,Font,K*S);
+    };
+    auto Veil=[&](float Alpha){
+        Box(0,0,1672,941,{.002,.003,.011,FMath::Clamp(Alpha,0.f,1.f)});
+    };
     DrawRect(FLinearColor::Black,0,0,Canvas->SizeX,Canvas->SizeY);
-    Tile(0,0,0,1672,941,White);
-    Soft(412,326,252,252,{1,.48,.09,float(.14+.035*sin(4*T))});
+    P->Painted=true;
+    if (Chapter && Scene==FNight::Prologue)
+    {
+        Tile(7,0,0,1672,941,White);
+        Soft(426,504,900,755,{.1,.32,1,float(.09+.04*sin(9*T)+.02*sin(22*T))});
+        for (int I=0; I<80; ++I)
+            Soft(1295+fmod(127*I+T*14,326.),6+fmod(49*I+T*(18+I%9),288.),5,5,{.82,.9,1,.8});
+        Box(0,752,1672,189,{.006,.005,.018,.83});
+        Box(78,794,4,102,Gold);
+        Label(TEXT("UNDERCAST      /      02:17"),112,787,27,850,Gold);
+        Label(TEXT("The Last Quiet Night"),108,821,64,950,White);
+        Hint(P->Pad ? TEXT("A    Wake up") : TEXT("E    Wake up"),1450,846);
+        return;
+    }
+    if (Falling && N.Time<11.4)
+    {
+        // Break the skyline first, then bring the moving front over the railway.
+        double U=N.Time;
+        float Light=1-.79*SnowRescue::Ease((U-1.6)/.9);
+        float Shake=U<2.5 ? 0 : 4+3*sin(U*3);
+        float DX=Shake*sin(51*U),DY=Shake*cos(65*U);
+        Tile(10,-8+DX,-8+DY,1688,957,{Light,Light,Light});
+        if (U>2.5)
+        {
+            for (int J=0; J<128; ++J)
+            {
+                float A=J/128.f;
+                float Depth=FMath::Clamp(float((U-2.5)/7.6+.07*sin(19*A+U)+.017*sin(77*A)),0.f,1.f);
+                if (Depth<=0) continue;
+                Tile(11,1688*A-8+DX,-8+DY,1688/128.f+1,957*Depth,White,A,0,1/128.f+1/1688.f,Depth);
+                Soft(1672*A,941*Depth,130,167,{.27,.34,.51,.51});
+            }
+            for (int J=0; J<160; ++J)
+            {
+                float X=fmod(551*J+128*U,1672.), Y=fmod(97*J+87*U,941.);
+                Soft(X,Y,4+J%8,4+J%8,{.73,.78,1,.76});
+            }
+        }
+        Veil(.9*SnowRescue::Ease((U-10.6)/.8));
+        Hint(P->Pad ? TEXT("X    Skip") : TEXT("F    Skip"),1530,867);
+        return;
+    }
+    int Background=High ? 18 : 0;
+    if (Indoor) Background=N.Dressed ? 9 : 8;
+    if (Chapter && Scene==FNight::Ash) Background=12;
+    if (Chapter && Scene==FNight::Crossing) Background=13;
+    if (Chapter && Scene>=FNight::Station) Background=14;
+    Tile(Background,0,0,1672,941,White);
+    if (Indoor) Soft(303,239,460,413,{.09,.26,1,float(.25+.09*sin(T*8))});
+    if (Background==0 || Background==18)
+        Soft(High ? 446 : 412,High ? 418 : 326,252,252,{1,.48,.09,float(.14+.035*sin(4*T))});
+    if (Background==14)
+    {
+        float Open=Scene==FNight::End ? SnowRescue::Ease(N.Time/2.) : 0;
+        Soft(1185,218,214+300*Open,375+275*Open,{.035,.95,1,float(.24+.06*sin(T*2)+.6*Open)});
+        if (Open>0)
+        {
+            for (int I=0; I<144*Open; ++I)
+            {
+                float Offset=I-72*Open;
+                float Base=273+Offset*.38;
+                Box(1184+Offset,Base-119,2,119,{.01,.09,.12,.93});
+                Box(1184+Offset,Base-5,2,5,Ice);
+            }
+            Soft(1184,256,228*Open,80,{0,.8,1,.82});
+        }
+    }
+    auto People=[&](bool Front){
+        if (Background!=13) return;
+        for (int J=0; J<2; ++J)
+        {
+            float Feet=J ? 414 : 475;
+            if ((Feet>R.Y)!=Front) continue;
+            float X=J ? 1010 : 459;
+            Soft(X,Feet,98,32,{.006,.004,.02,.88});
+            Tile(15,X-86,Feet-158+sin(T*2+J),172,172,White,J*.5,0,.5,.5);
+        }
+    };
+    People(false);
+    if (Background==13) Soft(363,382,287,271,{1,.29,.02,float(.31+.09*sin(T*15))});
     for (const auto& Mark : P->Tracks)
     {
+        if (Indoor || Background==14) break;
         Soft(Mark.X+1,Mark.Y+3,36,16,{.92,.78,.68,.46},Mark.Z);
         Soft(Mark.X,Mark.Y,36,17,{.065,.038,.13,.72},Mark.Z);
     }
@@ -227,13 +406,20 @@ void ASnowHUD::DrawHUD()
     const auto Entry = R.Descent();
     const float X = R.Opening ? Entry.X : R.X;
     const float Y = R.Opening ? Entry.Y : R.Y;
-    if (!R.Opening && R.Free() && !Safe && !R.CanCatch())
+    if (Tree && !R.Opening && R.Free() && !Safe && !R.CanCatch())
     {
         float GX = R.Branch()-66;
         for (int I=0; I<28; ++I)
         {
             double A = I*PI/14+.19*T;
-            Soft(GX+62*cos(A),554+29*sin(A),13,9,{1,.67,.19,float(.6+.22*sin(T*3))});
+            float MarkX=GX+62*cos(A), MarkY=554+(High ? 42 : 29)*sin(A);
+            if (High)
+            {
+                Soft(MarkX,MarkY+2,28,22,{.025,.009,.045,.92});
+                Soft(MarkX,MarkY,18,14,{1,.58,.09,1});
+                Soft(MarkX,MarkY,10,9,{1,.93,.6,float(.82+.16*sin(T*3))});
+            }
+            else Soft(MarkX,MarkY,13,9,{1,.67,.19,float(.6+.22*sin(T*3))});
         }
     }
     // The atlas contains a full stride, a raised hand and two stages of crouch.
@@ -241,16 +427,17 @@ void ASnowHUD::DrawHUD()
     if (Calling) Cell = R.Time < .14 || R.Time > 1.42 ? 14 : 15;
     if (Reaching) Cell = R.Time < .12 ? 0 : 11+FMath::Min(2,int((R.Time-.12)*6));
     if (Jump) Cell = R.Time < .27 ? 13 : (R.Time < .39 ? 12 : (R.Time < .49 ? 11 : 0));
+    if (Falling || (Chapter && N.Reunion>.24)) Cell=15;
     float Breath = R.Opening || R.Moving || !R.Free() ? 0 : 1.4f*sin(2.6*T);
     const int Index = R.Opening ? Entry.Index : R.Facing*16+Cell;
     const uint8* PoseData = Shadows.GetData()+Index*ShadowStride;
-    const bool Riding = Safe || (Jump && R.Time > .57);
+    const bool Riding = (Safe && !N.Reunion) || (Jump && R.Time > .57);
     const bool Behind = R.Facing >= 3 && R.Facing <= 5;
     // The first sample of the second arm is the right shoulder. Attach the
     // chest there, letting the paws overlap the sleeve and the tail hang free.
     const uint8* Joint = PoseData+34*4;
-    const float ShoulderX = X+1.28f*(Joint[0]-128);
-    const float ShoulderY = Y+.558f*(Joint[1]-128)-1.152f*Joint[2]-Breath;
+    const float ShoulderX = X+Scale*1.28f*(Joint[0]-128);
+    const float ShoulderY = Y+Scale*((High ? .98f : .558f)*(Joint[1]-128)-(High ? .823f : 1.152f)*Joint[2])-Breath;
     auto Carry = [&]() {
         const int View[] = {1,0,0,0,1,2,3,2};
         int V = View[R.Facing];
@@ -259,15 +446,23 @@ void ASnowHUD::DrawHUD()
         float Anchor = ShoulderX + (R.Facing == 4 ? 22 : R.Facing == 0 ? -4 : 0);
         float Rest = ShoulderY + (R.Facing == 0 ? 2 : -4) + Settle;
         Soft(ShoulderX,Rest+6,48,16,{.015,.008,.034,.74});
-        Tile(6,Anchor-34,Rest-34,68,68,White,(V%2+int(Left))*.5f,V/2*.5f,Left ? -.5f : .5f,.5);
+        Tile(6,Anchor-34*Scale,Rest-34*Scale,68*Scale,68*Scale,White,(V%2+int(Left))*.5f,V/2*.5f,Left ? -.5f : .5f,.5);
     };
     if (!R.Opening || R.Time >= R.Stairs)
     {
         // Project from the warm lamp. Broaden the penumbra with height and
         // keep the sole contact tight, including during the lifted foot phase.
-        const float DX = X-412, DY = Y-578;
+        const float DX = X-(Background==14 ? 1184 : Indoor ? 523 : 412);
+        const float DY = Y-(Background==14 ? 276 : Indoor ? 262 : 578);
         const float Range = FMath::Sqrt(DX*DX+4*DY*DY);
-        const float CastScale = 1.45f/FMath::Max(300.f,Range);
+        const float CastScale = (High ? .61f : 1.45f)/FMath::Max(300.f,Range);
+        if (High)
+        {
+            // Join the moving sole contacts to the longer projected shadow.
+            Soft(X,Y+2,132,60,{.015,.008,.045,.68});
+            for (int J=1; J<=4; ++J)
+                Soft(X+DX*CastScale*J*17,Y+DY*CastScale*J*17,100,56,{.021,.012,.062,.32});
+        }
         float Strength = FMath::Clamp(1.3f-Range/860.f,.23f,1.f);
         const bool OnStairs = Index >= 128 && Index < 144;
         if (!OnStairs) Soft(X,Y+2,123,33,{.032,.018,.08,.46});
@@ -287,13 +482,17 @@ void ASnowHUD::DrawHUD()
                 continue;
             }
             float D = 3.2f*PoseData[I+3]+H*.18f;
-            float SX = X+1.28f*(PoseData[I]-128)+DX*CastScale*H;
-            float SY = Y+.558f*(PoseData[I+1]-128)+DY*CastScale*H;
+            float SX = X+Scale*1.28f*(PoseData[I]-128)+DX*CastScale*H;
+            float SY = Y+Scale*(High ? .98f : .558f)*(PoseData[I+1]-128)+DY*CastScale*H;
             float Alpha = H==0 ? .68f : Strength*(.30f-.00115f*H);
-            Soft(SX,SY,D,D*.46f,{.026,.015,.085,Alpha});
+            if (High && H>0) Alpha*=.69f;
+            Soft(SX,SY,D,D*(High ? .68f : .46f),{.026,.015,.085,Alpha});
         }
         if (Riding && Behind) Carry();
-        Tile(1,X-128,Y-259-Breath,256,320,White,Index%16/16.f,Index/16/11.f,1/16.f,1/11.f);
+        float Rows=High || Indoor ? 8.f : 11.f;
+        int Sheet=Indoor && !N.Dressed ? 16 : High || Indoor ? 17 : 1;
+        Tile(Sheet,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
+             Index%16/16.f,Index/16/Rows,1/16.f,1/Rows);
     }
 
     if (R.Opening && X < 224 && R.Time >= R.Stairs)
@@ -315,13 +514,23 @@ void ASnowHUD::DrawHUD()
     // A seated height of 56 pixels from paws to ears against about 220 for Jack.
     const double A = Jump ? FMath::Min(R.Time/.63,1.) : 0.;
     const float Perch = R.Branch();
-    float CX = Perch, CY = 281-(Perch-886)*.105f;
+    float CX = Perch, CY = High ? 280 : 281-(Perch-886)*.105f;
     int Pose = 0;
     if ((Calling && R.Time > .34) || (Reaching && R.Time > .37) || fmod(T,6.) > 5.44) Pose = 1;
     float Size = Pose ? 100 : 80;
     // Out of the open sash first, then settle and turn to watch the stairs.
     const bool Outward = R.Opening && R.Time < 1.48;
-    if (Outward)
+    bool Hidden=Chapter && Scene==FNight::Ash && !N.Found;
+    if (Hidden || N.Reunion)
+    {
+        float Arc=N.Reunion ? 1-N.Reunion/.68 : 0;
+        CX=1460+(ShoulderX-1460)*Arc;
+        CY=543+(ShoulderY-543)*Arc-245*Arc*(1-Arc);
+        Pose=Hidden ? 1 : 2;
+        Size=Hidden ? 74 : 81;
+        Soft(1460,543,56,15,{.018,.007,.052,.8});
+    }
+    else if (Outward)
     {
         double Arc = FMath::Clamp((R.Time-.75)/.73,0.,1.);
         CX = 694 + (Perch-694)*Arc;
@@ -336,12 +545,13 @@ void ASnowHUD::DrawHUD()
         // The jump starts while the arm is still lifted. Aim at its resting
         // position, then follow the live shoulder once the paws touch.
         CX += (X+21-CX)*A;
-        CY += (Y-160-CY)*A-82*A*(1-A);
+        CY += ((High ? ShoulderY : Y-160)-CY)*A-82*A*(1-A);
         Pose = 2;
         Size = 102;
     }
-    else
+    else if (!Indoor)
     {
+        if (High) { Size*=.88; CX+=N.Fright ? 10*sin(12*T)*N.Fright : 0; }
         Soft(CX+9,CY-1,85,16,{.035,.017,.08,.55});
         Soft(CX-3,CY,49,9,{.025,.01,.06,.88});
         if (Calling)
@@ -354,7 +564,7 @@ void ASnowHUD::DrawHUD()
     {
         if (!Behind) Carry();
     }
-    else
+    else if (!Indoor)
     {
         // Pivot on paws, then the chest in flight.
         const float PivotX[] = {.49f,.48f,.38f};
@@ -364,7 +574,9 @@ void ASnowHUD::DrawHUD()
             (Pose%2+int(Outward))*.5f,Pose/2*.5f,Outward ? -.5f : .5f,.5);
     }
 
-    for (int I=1; I<=155; ++I)
+    People(true);
+    int Flakes=Indoor || Background==14 ? 0 : 155;
+    for (int I=1; I<=Flakes; ++I)
     {
         float FX = fmod(I*733.+T*19+21*sin(I+T*.88)+50,1654.)+9;
         float FY = fmod(I*331.+T*(24+I%6*9),923.)+9;
@@ -375,6 +587,114 @@ void ASnowHUD::DrawHUD()
     {
         Box(-X0/S,0,X0/S,941,FLinearColor::Black);
         Box(1672,0,X0/S,941,FLinearColor::Black);
+    }
+    if (Chapter && N.Fade>0) Veil(N.Fade/.38);
+    if (Falling)
+    {
+        Veil(.6+.4*SnowRescue::Ease((N.Time-14.5)/1.8));
+        if (N.Time<12) Box(0,0,1672,941,{.76,.93,1,float((12-N.Time)*1.48)});
+        Hint(P->Pad ? TEXT("X    Skip") : TEXT("F    Skip"),1530,867);
+        return;
+    }
+    if (Chapter && Scene==FNight::Stairs)
+    {
+        Hint(P->Pad ? TEXT("Hold stick down    Descend") : TEXT("Hold S    Descend"),836,861);
+        return;
+    }
+    if (Chapter && Scene==FNight::End)
+    {
+        if (N.Time>1.8)
+        {
+            Box(0,694,1672,247,Ink);
+            Box(0,694,1672,2,Ice);
+            Label(TEXT("THE THRESHOLD"),836,723,34,1200,Ice,true);
+            Label(N.Choice==FNight::Together ? TEXT("The gate stays open. Behind you, three sets of footsteps.")
+                : TEXT("The gates close behind you. Only the sound of her purring."),836,772,43,1510,White,true);
+            Label(P->Pad ? TEXT("End of chapter     /     Y   Play again") :
+                TEXT("End of chapter     /     R   Play again"),836,860,27,1100,Gold,true);
+        }
+        return;
+    }
+    if (Chapter && Scene!=FNight::Tree && Scene!=FNight::Escape)
+    {
+        const TCHAR* Use=P->Pad ? TEXT("A") : TEXT("E");
+        const TCHAR* Alt=P->Pad ? TEXT("X") : TEXT("F");
+        if (N.Talking())
+        {
+            auto [Who,Words]=N.Speech.front();
+            bool Portrait=Who<=FNight::Operator;
+            float Left=Portrait ? 354 : 80;
+            const TCHAR* Speakers[]={TEXT("JACK"),TEXT("WOMAN BY THE FIRE"),TEXT("DRIVER"),TEXT("PUBLIC SERVICE"),TEXT("BROADCAST")};
+            auto Color=Who==FNight::Service ? Ice : Gold;
+            Box(0,733,1672,208,Ink);
+            Box(0,733,1672,2,Color);
+            if (Who==FNight::Jack) Tile(3,4,610,331,331,White);
+            if (Who==FNight::Woman || Who==FNight::Operator)
+                Tile(15,12,624,317,317,White,Who==FNight::Woman ? 0 : .5,.5,.5,.5);
+            Label(Speakers[Who],Left,759,29,890,Color);
+            FString Line=UTF8_TO_TCHAR(Words);
+            int Split=Line.Len();
+            if (Split>62)
+            {
+                Split=61;
+                while (Split>0 && Line[Split]!=' ') --Split;
+            }
+            Label(Line.Left(Split),Left,804,36,1600-Left,White);
+            if (Split<Line.Len()) Label(Line.Mid(Split+1),Left,852,36,1400-Left,White);
+            if (!N.Reunion) Label(FString(Use)+TEXT("   Next"),1470,887,25,160,Color);
+        }
+        else if (N.Screen==FNight::Decide)
+        {
+            Hint(*FString::Printf(TEXT("%s   Check the pipe        %s   Leave with Duchess"),Use,Alt),836,848);
+        }
+        else if (N.Screen==FNight::Echo || N.Screen==FNight::Balance)
+        {
+            bool Echo=N.Screen==FNight::Echo;
+            Box(339,640,994,265,Ink);
+            Box(339,640,994,3,Ice);
+            Label(Echo ? (N.Note()<0 ? TEXT("Try again") : N.Note()<4 ? TEXT("Listen to the taps") :
+                TEXT("Tap the rhythm back")) : TEXT("Match the punch marks"),836,662,34,895,White,true);
+            int Count=Echo ? 4 : 3;
+            for (int J=0; J<Count; ++J)
+            {
+                float Mid=836+160*(J-(Count-1)*.5f);
+                bool Lit=Echo ? N.Note()==J || J<N.EchoIndex : N.Dial==J;
+                FString Word;
+                if (Echo) Word=FNight::Pattern[J] ? TEXT("HIGH") : TEXT("LOW");
+                else Word=N.Tester ? FString::Printf(TEXT("%d / %d"),N.Wheels[J],FNight::Targets[J])
+                                   : FString::FromInt(N.Wheels[J]);
+                Box(Mid-65,727,130,66,Lit ? Ice : FLinearColor(.04,.058,.093));
+                Label(Word,Mid,743,32,116,Lit ? Ink : White,true);
+            }
+            Label(Echo ? FString::Printf(TEXT("%s    High          %s    Low"),Use,Alt) :
+                FString::Printf(TEXT("%s    Turn dial          %s    Next dial       /       2   1   3"),Use,Alt),
+                836,833,30,875,Gold,true);
+        }
+        else
+        {
+            Hint(UTF8_TO_TCHAR(N.Objective()),350,67);
+            if (N.Time<5) Hint(P->Pad ? TEXT("Stick   Walk      Y   Retry") : TEXT("WASD   Walk      R   Retry"),1445,67);
+            auto Here=N.Nearby(R);
+            for (auto Spot:N.Spots())
+            {
+                if (Spot.Id==Here)
+                {
+                    const char* Prompt=Spot.Name;
+                    if (Here==FNight::Bench && !N.Found && N.Still<1.25) Prompt="Stand still and call softly";
+                    if (Here==FNight::Lift && N.Choice==FNight::Together) Prompt="Use the staff pass";
+                    Hint(*FString::Printf(TEXT("%s    %s"),Use,UTF8_TO_TCHAR(Prompt)),836,868);
+                    continue;
+                }
+                bool Goal=Spot.Id==N.Goal();
+                float D=Goal ? 26+4*sin(T*4) : 11;
+                Soft(Spot.X,Spot.Y,3*D,2*D,{.007,.004,.014,.98});
+                Tile(4,Spot.X-D/2,Spot.Y-D/2,D,D,Goal ? Gold : White);
+                if (Goal) Soft(Spot.X,Spot.Y,D*.45f,D*.45f,{1,.96,.7,1});
+                if (Goal && N.Idle>4)
+                    Hint(UTF8_TO_TCHAR(Spot.Name),FMath::Clamp(float(Spot.X),266.f,1400.f),Spot.Y-65);
+            }
+        }
+        return;
     }
     if (R.Opening) return;
     if (R.Free() && !Safe && !R.Near())
@@ -392,7 +712,8 @@ void ASnowHUD::DrawHUD()
         Tile(5,396,801,1260,79,White,0,Line/6.f,1,1.f/6);
         if (R.Free() && !Safe)
         {
-            if (!R.Called)
+            if (N.Fright) Hint(P->Pad ? TEXT("Slow down    /    A   Coax") : TEXT("Slow down    /    E   Coax"),837,692);
+            else if (!R.Called)
                 Hint(R.CanCatch() ? (P->Pad ? TEXT("A   Coax      X   Reach") : TEXT("E   Coax      F   Reach"))
                                    : (P->Pad ? TEXT("A   Coax    /    Move closer to reach") : TEXT("E   Coax    /    Move closer to reach")),837,692);
             else
@@ -400,6 +721,5 @@ void ASnowHUD::DrawHUD()
                                    : TEXT("Stand in the light beneath her"),837,692);
         }
     }
-    if (Safe) Hint(P->Pad ? TEXT("Duchess is safe     Y   Replay") : TEXT("Duchess is safe     R   Replay"),276,79);
-    P->Painted = true;
+    if (Safe && !Chapter) Hint(P->Pad ? TEXT("Duchess is safe     Y   Replay") : TEXT("Duchess is safe     R   Replay"),276,79);
 }
