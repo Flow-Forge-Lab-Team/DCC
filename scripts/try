@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Run main, a PR or a branch locally, with no production access. Owner-run.
 # usage: scripts/try <main|PR number|branch>; all digits means a PR number
-# The checkout below is generic; how the project runs is this repo's to fill in.
 set -euo pipefail
 ref=${1:?usage: scripts/try <main|PR number|branch>; all digits means a PR number}
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -28,7 +27,4 @@ elif ! git -C "$root" worktree remove "$dir" 2> /dev/null; then
 fi
 git -C "$root" worktree add -q --detach "$dir" "$rev"
 echo "try: $ref at $(git -C "$dir" rev-parse --short HEAD) in $dir"
-# Fill in: start the project from "$dir" with local stand-ins only, never a
-# production secret or host, then print where to open it.
-echo "scripts/try: this project doesn't say how it runs yet; fill in scripts/try" >&2
-exit 2
+exec "$dir/scripts/mac" --play

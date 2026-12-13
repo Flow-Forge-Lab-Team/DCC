@@ -1,6 +1,6 @@
 # DCC
 
-New repository; no stack chosen yet. See README.md.
+Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
 
 <!-- agent-workflow:begin (synced from Flow-Forge-Lab-Team/agent-skills template/AGENTS.md; edit it there) -->
 ## Agent workflow
@@ -78,19 +78,7 @@ For Codex and Claude when reviewing pull requests:
 
 - Live checkout: none
 - Tracker: Linear team FLO, project "DCC"
-- Fast check:
-
-  ```sh
-  git diff --check 4b825dc642cb6eb9a060e54bf8d69288fbee4904
-  ```
-
-  Whitespace check over the whole tree. The first product issue
-  replaces it with the stack's tests, and changes the `check` job in
-  `.github/workflows/ci.yml` to match, with the setup steps it needs.
-
+- Fast check: `scripts/check` with a C++20 compiler. Run `scripts/mac --test` for the packaged Mac smoke test when gameplay changes.
 - Risky paths: `.github/`
 - PC: none. Issues say `Needs PC: no`.
-- Try: `scripts/today` lists what merged today and what's open;
-  `scripts/try <main|PR|branch>` runs that code locally with no production
-  access. Until an issue says how this project runs, it only checks the
-  code out.
+- Try: `scripts/today` lists merged and open work. `scripts/try <main|PR|branch>` checks out and builds that revision on SamsungDev, then opens the offline game.
