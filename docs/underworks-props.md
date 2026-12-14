@@ -53,6 +53,15 @@ All three props went through the [static prop pipeline](prop-pipeline.md) with T
 
 The inputs were new 1024 px renders of the modeled props at 25° elevation and 25° yaw, with metadata stripped. Only those three PNGs and the experiment code went to a fresh Colab L4. No repository file, project art, private path or credential was sent. Each mesh came back with its hash checked. Locally, each was fitted to its modeled control with one rotation, translation and uniform scale. The props are nearly symmetric, so the lowest-distance fit turns them. The final pose was chosen by eye from previews of 24 starts, with the spigot, tag and valve facing forward. Every view was then rendered from identical cameras, and each mesh was reduced to 10,000 triangles.
 
+| Input and output | SHA-256 |
+| --- | --- |
+| barrel.png input | `6987ba11ff733a4dd0250eabf33c03f5b03f068e294bb4c79ed2758379b9af46` |
+| crate.png input | `9962ca3fd0c51c82885b3a4611b0f6276908c9e8a297e31cafb87bf4348293d7` |
+| lantern.png input | `959fc77aa094a3eab6f75f813dc2116f9a2677abffc641eacb48d4166edd185a` |
+| barrel raw TRELLIS mesh | `3d2e5225818c66024fd03a08b71d0303beb7eeee4ac252ca1873a91e0a2123f0` |
+| crate raw TRELLIS mesh | `2bb2176d9d9fcfa5ba7bc29ec4be8a1c259999e71ab4071bdb9f1d9133dcd3a5` |
+| lantern raw TRELLIS mesh | `399ce4125d974e46f387b3ad37cf47e9a64fe33363307e3c9e35c1126d743d2c` |
+
 ![Rows barrel, crate, lantern. Columns: modeled 50°, TRELLIS 50°, modeled rear, TRELLIS rear, modeled side, TRELLIS side, TRELLIS clay 50°, TRELLIS 10k 50°](underworks-props/Trellis.png)
 
 | TRELLIS seed 42 | Barrel | Crate | Lantern |
@@ -71,10 +80,10 @@ IoU is the overlap of the two silhouettes (alpha ≥ 128 at 640 px). Openings ar
 **Defects found.**
 
 - **Barrel.** The closest result, but its rear grows dark holes between the hoops that the input never showed. The gaps around the spigot handle close up and the spigot fuses to the staves. Lighting from the input is baked into the vertex colours. The 10k version smears the colours into blotches. The mesh breaks into 85–90 fragments and has no material separation for metal and wood.
-- **Crate.** The slat gaps fill in (eight openings become one). On the front the brace runs the wrong way, and a second brass tag appears on the back. Front and side IoU (87.8% and 88.6%) clear the checklist's 85% line, but the invented tag and the reversed brace fail its rule against changed readable parts.
-- **Lantern.** Front IoU is 82.1% and side 84.1%, below the checklist's 85%. The cage gaps break into 9–11 small holes where the modeled lantern shows one opening under the hoop. The glowing globe becomes plain pale vertex colour with no emission.
+- **Crate.** The slat gaps fill in (eight openings become one). The front matches, but the back gains a second brass tag and its brace runs the other way. The silhouette scores clear the checklist's 85% line. The invented tag and the reversed brace fail its rule against changed readable parts.
+- **Lantern.** It clears the checklist's 85% line at 50° and rear (90.9% and 87.1%). Front and side overlap less (82.1% and 84.1%). The cage gaps break into 9–11 small holes where the modeled lantern shows one opening under the hoop, which changes a readable part. The glowing globe becomes plain pale vertex colour with no emission, so it cannot light the room.
 
-**Why the modeled versions win.** Each is 3,000–4,900 triangles, against 10,000 after reduction. Each has exact dimensions, separate metal, wood and emissive finishes, a flat base on Z = 0 and an editable recipe. Each restores bit-for-bit. The checklist rejects the crate and the lantern outright. The generated barrel passes on silhouette but fails on baked lighting, fragments, an unclosed mesh and invented rear holes. Its only advantage, a small amount of painterly colour noise, is not worth the cleanup. Image-to-mesh stays useful for quick reference blockouts of props with no modeled source.
+**Why the modeled versions win.** Each is 3,000–4,900 triangles, against 10,000 after reduction. Each has exact dimensions, separate metal, wood and emissive finishes, a flat base on Z = 0 and an editable recipe. Each restores bit-for-bit. The checklist rejects the crate and the lantern for changed readable parts. The generated barrel passes on silhouette but has baked lighting, 90 fragments, an open raw mesh and invented rear holes. Its only advantage, a small amount of painterly colour noise, is not worth the cleanup. Image-to-mesh stays useful for quick reference blockouts of props with no modeled source.
 
 **Compute.** Three attempts, each on a fresh, uniquely named L4 that was stopped by name. The first lost its CLI connection during inference and hit its 420 s step timeout. The second could not reach Hugging Face. The third launched inference detached, polled it, and finished in 178 s. Every attempt ended with zero active sessions and a 0.00/h rate. At the CLI's 2.73 units/hour, the 722 s across all three cost an estimated 0.55 units. The displayed balance moved from 359.81 to 359.61. No purchase, new authorization or Drive mount.
 
@@ -97,6 +106,6 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender \
   bash "$CLEAN/Art/Underworks/Props/restore.sh" "$CLEAN/out"          # add --views for every view
 ```
 
-`restore.sh` builds the three GLBs, renders the lineup at both sizes and prints `Restore matches manifest.json`. It exits non-zero on any difference. The recipe writes nothing into its own folder. On 2026-12-14 a restore from `git archive` in an empty folder outside the checkout, with network access denied and an empty environment, matched the manifest. It took 16 s on an Apple M5 Max. The views take about 35 s more.
+`restore.sh` builds the three GLBs, renders the lineup at both sizes and prints `Restore matches manifest.json`. It exits non-zero on any difference. The recipe writes nothing into its own folder. On 2026-12-14 UTC, a restore from `git archive` in an empty folder outside the checkout, with network access denied and an empty environment, matched the manifest. It took 16 s on an Apple M5 Max. The views take about 35 s more. GLB hashes should match on any machine running Blender 5.2.1. Pixel hashes are proven only on this Mac. Another CPU or denoiser build may change render pixels, so check the GLBs and statistics first.
 
 Rights: original procedural work for this project, with no third-party meshes, textures, scans or images. Cost: $0, local CPU rendering. The TRELLIS study used the MIT and Apache 2.0 software listed in the [pipeline guide](prop-pipeline.md#models-code-and-licenses). Its generated meshes are evidence only and are not kept in the repository. The study's inputs, code, logs, raw, aligned and 10k meshes, metrics and every render are retained outside the repository, in an artifact folder named `underworks-props/flo-5192`, with a `SHA256SUMS` list. Large intermediates stay on the scratch volume under the [storage rules](assets.md#storage-rules).
