@@ -1,0 +1,113 @@
+# Mac startup crash
+
+Packaged Development builds sometimes crash about a quarter of a second after launch, before any log line, menu or gameplay. Three such crashes were recorded on 2026-12-13 ([rescue](rescue.md#sources-and-recovery), [sump](sump.md)). A bounded launch matrix reproduced a fourth with the same stack. All four are a deliberate engine assertion in Unreal's low-level memory tracker (LLM), not heap corruption. The likely trigger is a race between the main thread and the game thread while LLM switches itself off at startup. This note records the evidence, the open questions and what a fix must show. No launcher, gameplay or engine code changed.
+
+## Environment
+
+UE 5.8.2 Development packages on macOS 27.0 with Apple silicon. The crash reports, launch logs and scripts used here stay outside the repository.
+
+## The three reported crashes
+
+All three reports carry the same signature:
+
+- **Exception:** `EXC_BAD_ACCESS` (`SIGSEGV`), a byte write to address `0x3`. That is the deliberate write in `FGenericPlatformMisc::RaiseException`, so this is an assertion that fired.
+- **Timing:** 0.20 to 0.26 s from process launch to crash capture.
+- **Faulting thread:** the main thread (`com.apple.main-thread`), with these frames from the top:
+
+```
+FGenericPlatformMisc::RaiseException
+UE::LLMPrivate::FLLMTracker::PopTag
+FLLMScope::DestructInTheOpen
+FMallocBinned3::PushNewPoolToFront
+FMallocBinned3::Malloc
+FMallocPoisonProxy::Malloc
+operator new
+LaunchServices asString / copyApplicationInformationDictionaryGivenASNUsingLocalCache / _LSCopyApplicationInformation
+AppKit -[NSRunningApplication activationPolicy]
+AppKit -[NSApplication _switchToSpaceIfNeeded]
+AppKit -[NSApplication _handleAEOpenEvent:]
+... AppleEvent dispatch ...
+AppKit -[NSApplication run]
+tchar_main / main
+```
+
+- **GameThread:** at the same moment it is in `FEngineLoop::PreInitPreStartupScreen` → `FLLMGlobals::ProcessCommandLineInner` → `FLLMGlobals::Clear` → `FLLMTracker::Clear`, freeing LLM tables.
+
+| Report | Executable | Launch | Context |
+| --- | --- | --- | --- |
+| 1 | not retained | direct, via `time` (inferred: `time` recorded the same signal in the same second) | another package was being built |
+| 2 | retained, first launch after staging | direct, stdout redirected (inferred: its first test log is empty) | about 30 s after its own package was staged |
+| 3 | retained (`a4d8391c…`) | standalone, mode not recorded | seconds after another package finished staging |
+
+## What the engine source shows
+
+The UE 5.8.2 source confirms each step below. Source references are in `Engine/Source/Runtime/Core`.
+
+1. With the default `LLM_COMMANDLINE_ENABLES_FUNCTIONALITY 1` (`Private/HAL/LLM/LLMPrivateDefines.h`), LLM starts on and stays on only when the command line contains `-LLM`. Development builds compile it in (`LLM_ENABLED_IN_CONFIG`). Every normal launch therefore takes the disable path.
+2. On that path, `ProcessCommandLineInner` sets `EnabledState = Disabled` under `EnableStateLock` and then calls `Clear()` (`Private/HAL/LLM/LLM.cpp`). `FLLMTracker::Clear` deletes every thread's state and empties the thread-id map. `FLLMGlobals::Clear` then deletes the trackers. The lock guards only the enabled flag. It does not cover an `FLLMScope` that is already open on another thread.
+3. `FMallocBinned3::PushNewPoolToFront` opens an LLM scope. If that scope opens on the main thread before the disable and closes after `Clear()`, `PopTag` finds no thread state. `LLMCheckf(State != nullptr, "Called PopTag but PushTag was never called!")` then calls `RaiseException(1)`, which writes to `0x3`.
+4. On Mac the engine runs on `GameThread` while the main thread services AppKit. The first `NSApplication run` handles the open-application AppleEvent, and LaunchServices allocates through the engine's allocator during that window.
+
+## Launch matrix
+
+The matrix used one fixed existing Development package: the retained executable from report 3. It is unmarked, so its exact Git revision is unknown.
+
+- **Build identity:** executable UUID `a4d8391c-33ba-30a2-86d3-28211f0a3e31`, bundle version `56702186.0.4`.
+- **Arguments:** `-windowed -ResX=960 -ResY=540 -NoSound -NoSplash -unattended -stdout`, plus a separate user directory and a unique run tag.
+- **Modes:** each pair ran one launch of each mode, alternating which came first:
+  - direct runs `Contents/MacOS/Undercast` from a shell;
+  - app runs `open -n -g` through LaunchServices.
+- **Outcomes:**
+  - **success:** the log reaches `Engine is initialized` within 60 s, and the harness then stops that process with SIGTERM;
+  - **crash:** a new crash report appears for the process;
+  - **timeout:** neither happens within 60 s.
+- **Conditions:** no packaging, editor or build process was running, and the harness waited for any to finish. One-minute load average was 1.9 to 5.8. The harness stopped only processes carrying its own run tag. No settings changed and no existing game session was touched.
+- **Harness check:** a stand-in executable that segfaults after launch was recorded as a crash with a report in both modes before the real run.
+
+| Mode | Attempts | Successes | Crashes | Timeouts | Mean time to initialized |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| direct | 30 | 30 | 0 | 0 | 1.38 s |
+| app | 30 | 29 | 1 | 0 | 1.41 s |
+| total | 60 | 59 | 1 | 0 | |
+
+The crash was the fourth pair's app launch, 0.24 s after launch. Its stack and `GameThread` state match the three reports frame for frame. It happened on a warm package with no build running and load near 2.
+
+## Confirmed and unconfirmed
+
+**Confirmed:**
+
+- All four crashes are the same LLM `PopTag` assertion on the main thread during the first open-application AppleEvent.
+- In each crash, `GameThread` was inside `FLLMGlobals::Clear` on the LLM disable path.
+- The failure happens before engine initialization and before any gameplay code runs.
+- It reproduces on an unmodified package in a quiet machine state.
+
+**Hypotheses, not yet shown:**
+
+- **Direct launches:** reports 1 and 2 were very likely direct launches, so the open-application event also arrives without LaunchServices. The launch mode was inferred from context, not recorded.
+- **Cause:** the cross-thread race in step 3. The stacks and source fit it, but no run has shown that removing the disable path removes the crash.
+- **Exact interleaving:** which part of `Clear()` leaves `GetState()` returning null is not traced. Thread-state deletion and tracker deletion are both candidates.
+- **Mode difference:** none is shown. One crash in 30 app launches against none in 30 direct launches is within chance.
+- **Load:** reports 1 to 3 fell close to packaging activity, which might widen the window. The matrix crash shows that load is not required.
+- **Rate:** about 1 in 60 launches here. Historically about 3 in at least 90 retained test launches, but that count misses deleted packages and launches without logs.
+
+## Next discriminating experiment
+
+Run the same matrix with `-LLM` appended, interleaved with a baseline arm on the same package and session. With `-LLM`, `ProcessCommandLineInner` keeps LLM enabled and never calls `Clear()`, so the race cannot occur.
+
+- **Supports the race:** crashes continue in the baseline arm and the `-LLM` arm records none across enough launches.
+- **Rules it out:** the `-LLM` arm crashes with the same main-thread frames.
+
+At the observed rate this needs about 180 launches per arm.
+
+A second, cheaper check runs the main thread under a debugger with a breakpoint on `FLLMGlobals::Clear`. Allocating from AppKit on the main thread while the game thread is held there should trigger the assertion on demand.
+
+## What a fix must show
+
+A fix belongs in a follow-up issue. One candidate, compiling LLM out of Development builds with `LLM_ENABLED_IN_CONFIG=0`, removes the disable path entirely. Any fix must supply:
+
+1. **Same harness:** the same matrix on a fixed package built with the fix, recording build identity, both launch modes, attempts, successes, crashes and timeouts.
+2. **Zero crashes across enough launches:** zero `PopTag` crashes in at least 180 launches, split across both modes. With no failures, the 95% upper bound is 3 in N. At 180 it falls below the 1-in-60 rate observed here.
+3. **Same-session baseline:** an unfixed package in the same session, so a quiet day is not mistaken for a fix. Ideally it crashes at least once.
+4. **Normal behavior intact:** the existing `scripts/mac --test` checks still pass on the fixed package.
+
+Retries, suppressed assertions or launcher changes do not count as a fix.
