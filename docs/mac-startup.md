@@ -87,48 +87,142 @@ The matrix used one fixed existing Development package: the retained executable 
 
 The crash was the fourth pair's app launch, 0.24 s after launch. Checked by hand afterwards, its report's launch time matched the attempt's start within 0.02 s, its executable UUID matched the fixed package and its parent was launchd, as `open` launches are. Its stack and `GameThread` state match the three reports frame for frame. It happened on a warm package with no build running and load near 2.
 
+## Disable-path experiment
+
+This run tested whether the LLM disable path causes the crash, on 2026-12-14. It used the same fixed package as the launch matrix (executable UUID `a4d8391c-33ba-30a2-86d3-28211f0a3e31`, bundle version `56702186.0.4`) and the same arguments. Two arms ran in one session:
+
+- **baseline:** the arguments as above;
+- **`-LLM`:** the same arguments with `-LLM` added. LLM then stays on and `ProcessCommandLineInner` never calls `Clear()`.
+
+### Procedure
+
+A disposable script ran 150 blocks. Each block launched all four combinations of arm and mode once, in an order shuffled with a fixed seed. That gave 300 launches per arm and 150 per arm and mode. The launch count, the analysis and the decision rule below were fixed before the first counted launch. Smoke and check runs are not counted.
+
+The steps follow the launch matrix procedure, with these changes:
+
+- **Preflight wait:** it waits for packaging or editor activity for at most 15 minutes. If the deadline passes, it records a `blocked` row and stops. No run was blocked.
+- **Crash attribution:** a new report counts only when its `pid` matches the launch's PID. When no PID was found, it counts if the report's `procLaunch` is within 0.5 s of the launch time. Every other new report is kept as unattributed. A SIGSEGV, SIGBUS or SIGABRT exit with no report counts as a crash without a report.
+- **Signature check:** each report is checked for `PopTag` at the top of the main thread, the open-application AppleEvent below it, and `GameThread` in `FLLMTracker::Clear` or `FLLMGlobals::Clear`.
+- **Process safety:**
+  - The script stops a process only when its command line carries that launch's tag, and only after the outcome is recorded.
+  - It halts if any tagged process is still alive before the next launch.
+  - It never touches untagged processes.
+- **Checks before the run:**
+  - A stand-in executable was attributed correctly in both modes, by PID and, when no PID was found, by launch time (0.02 s apart).
+  - An untagged stand-in crash during a run was left unattributed.
+  - With verbose stdout, both `-LLM` modes logged `LLM enabled CsvWriter: off TraceWriter: off` and baseline did not, so the flag took effect.
+- **Flags on every launch:** every counted log's command-line line shows `-LLM` in all 300 `-LLM` launches and in none of the 296 baseline launches that wrote one. The four crashed launches wrote no log.
+
+### Results
+
+No packaging, editor or build process ran. The one-minute load average was 4.1 to 8.6, mostly from the launches themselves. Every row carries the fixed UUID, which stayed unchanged. All four crash reports matched their launch by PID and carry the fixed UUID. The run found no unattributed reports, no timeouts and no halts.
+
+| Arm | Mode | Launches | Successes | Crashes | Timeouts | Mean time to initialized |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| baseline | direct | 150 | 149 | 1 | 0 | 1.39 s |
+| baseline | app | 150 | 147 | 3 | 0 | 1.47 s |
+| `-LLM` | direct | 150 | 150 | 0 | 0 | 1.68 s |
+| `-LLM` | app | 150 | 150 | 0 | 0 | 1.73 s |
+
+| Arm | Crash rate | Exact two-sided 95% interval |
+| --- | ---: | ---: |
+| baseline | 4 / 300 (1.3%) | 0.36% to 3.4% |
+| `-LLM` | 0 / 300 (0%) | 0% to 1.2% |
+
+- **Crash signature:** all four baseline crashes came 0.22 to 0.27 s after launch. Each has the full signature, at load averages from 4.3 to 7.6.
+- **Excluded smoke crash:** a smoke block before the counted run also crashed in baseline app mode with the same signature.
+- **Statistical test:** the one-sided Fisher exact test that baseline crashes more often than `-LLM` gives p = 0.062.
+- **Pre-registered rule:**
+  - any `-LLM` crash with the signature would rule the cause out;
+  - zero `-LLM` crashes with p < 0.05 would support it;
+  - zero with p ≥ 0.05 is consistent but not shown.
+- **Matrix result:** consistent with the disable path as the cause, but not shown at the 5% level.
+
+`-LLM` also keeps tracking on, which slows startup by about 0.3 s. This alone cannot separate removing `Clear()` from changing the timing.
+
+### Debugger check
+
+The corrected debugger check under [Next discriminating experiment](#next-discriminating-experiment) used `lldb` on tagged baseline launches of the same package, with no other launches running. Two earlier attempts stopped on script errors before reaching the pause. The next three reached it, and each went the same way:
+
+1. `GameThread` was held at the entry of `FLLMGlobals::ProcessCommandLineInner`, with LLM still on.
+2. The main thread stopped in `FLLMTracker::PopTag` with this stack, under an open LLM scope:
+   - `FLLMScope::DestructInTheOpen`
+   - `FMallocBinned3::PushNewPoolToFront`
+   - `operator new`
+   - LaunchServices `asString` and `_LSCopyApplicationInformation`
+   - `-[NSRunningApplication activationPolicy]`
+
+   That is the same path the crash reports show.
+3. With the main thread held, `GameThread` ran into `FLLMGlobals::Clear`. It stopped when the Platform tracker's `FLLMTracker::Clear` returned, before that tracker was deleted.
+4. Only the main thread was resumed. In all 3 runs it stopped in the LLM assertion handler under `FLLMTracker::PopTag`. Each run logged `LLM check failed: TagStack[...].Num() > 0` and `Called FLLMThreadState::PopTag without a matching Push (stack was empty on pop)`.
+
+The assertion that fires is therefore the empty tag stack in `FLLMThreadState::PopTag`, which is inlined into `FLLMTracker::PopTag`. It is not the missing-state check. `GetState()` reads the thread-local pointer first. That pointer still names the main thread's state, which `FLLMTracker::Clear` has already deleted, so the pop reads an emptied stack from freed state. The crash reports lack the log line, so they do not show which of the two checks fired there. They do show the same frames.
+
+`LLMCheckf` calls the handler and then `FPlatformMisc::RaiseException`. Under a debugger the handler breaks first with `EXC_BREAKPOINT`. Without one, it ends in the write to `0x3` that the reports show.
+
+### Conclusion
+
+The result supports the LLM disable path as the cause. By the rule fixed beforehand, the launch matrix alone is only consistent with it. The support comes from adding the debugger check, which sits outside that rule.
+
+- **Debugger check:** the forced interleaving reproduces the `PopTag` assertion on the reported stack every time. `FLLMTracker::Clear` deleting the main thread's state while its Platform scope is open is enough to fire it.
+- **Launch matrix:** the crash occurred only in the arm that takes the disable path, 4 of 300 against 0 of 300.
+- **What is not shown:**
+  - The matrix alone falls short of significance, p = 0.062.
+  - The `-LLM` interval (0% to 1.2%) still overlaps the low end of the baseline interval.
+  - The debugger forces the window rather than showing how often it opens unaided.
+
+Nothing observed points to another cause. A crash under `-LLM` with this signature would have ruled the cause out.
+
 ## Confirmed and unconfirmed
 
 **Confirmed:**
 
-- All four crashes are the same LLM `PopTag` assertion on the main thread during the first open-application AppleEvent.
-- In each crash, `GameThread` was inside `FLLMGlobals::Clear` on the LLM disable path.
-- The failure happens before engine initialization and before any gameplay code runs.
-- It reproduces on an unmodified package in a quiet machine state.
-- It occurs on both launch paths. Reports 1 to 3 have a parent other than launchd, so they were not launched through LaunchServices. The matrix crash has a launchd parent from `open`.
+- **Same assertion:** the four crashes above and the four in the disable-path experiment are the same LLM `PopTag` assertion. Each fired on the main thread during the first open-application AppleEvent.
+- **GameThread state:** in each crash, `GameThread` was inside `FLLMGlobals::Clear` on the LLM disable path.
+- **Timing:** the failure happens before engine initialization and before any gameplay code runs.
+- **Quiet machine:** it reproduces on an unmodified package in a quiet machine state.
+- **Both launch paths:** it occurs on both. Reports 1 to 3 have a parent other than launchd, so they were not launched through LaunchServices. The matrix crash has a launchd parent from `open`. The disable-path experiment crashed once in direct mode and three times in app mode.
+- **Mechanism:**
+  - The disable path's `FLLMTracker::Clear` deletes the main thread's state while that thread has a Platform scope open in `PushNewPoolToFront`.
+  - The scope's pop then finds the deleted state through thread-local storage and fails the empty tag stack check in `FLLMThreadState::PopTag`.
+  - The debugger check forced this interleaving and reproduced the assertion in all 3 runs that reached the pause.
+- **Disable path in every crash:** across 300 baseline and 300 `-LLM` launches in one session, every crash took the disable path. No `-LLM` launch crashed.
 
-**Hypotheses, not yet shown:**
+**Not yet shown:**
 
-- **Cause:** the cross-thread race in step 3. The stacks and source fit it, but no run has shown that removing the disable path removes the crash.
-- **Exact interleaving:** whether the pop saw no thread state or an empty tag stack is not traced, nor whether `Clear()` caused it rather than merely coinciding. Thread-state deletion and tracker deletion are the candidate mechanisms.
-- **Mode difference:** none is shown. One crash in 30 app launches against none in 30 direct launches is within chance.
-- **Load:** reports 1 to 3 fell close to packaging activity, which might widen the window. The matrix crash shows that load is not required.
-- **Rate:** about 1 in 60 launches here. Historically about 3 in at least 90 retained test launches, but that count misses deleted packages and launches without logs.
+- **Which check fired in the field crashes:** the reports show only `PopTag` frames and no log. Whether they hit the empty-stack check, as under the debugger, or the missing-state check is not shown.
+- **Cause, by statistics:** 4 of 300 against 0 of 300 has a one-sided p of 0.062. The `-LLM` upper bound of 1.2% does not exclude a lower crash rate with LLM kept on. The debugger result makes the cause well supported, but it is not proven by launch counts alone.
+- **Mode difference:** none is shown. Baseline crashed once in 150 direct launches and three times in 150 app launches. With the earlier matrix, 4 of 180 app launches crashed against 1 of 180 direct. That is within chance.
+- **Load:** reports 1 to 3 fell close to packaging activity, which might widen the window. The matrix crash shows that load is not required. Crashes here came at load averages from 4.3 to 7.6, within the run's range of 4.1 to 8.6.
+- **Rate:** baseline 4 in 300 here, 1.3% (0.36% to 3.4%). The earlier matrix had 1 in 60. Historically about 3 in at least 90 retained test launches, but that count misses deleted packages and launches without logs.
 
 ## Next discriminating experiment
 
-Run the same matrix with `-LLM` appended, interleaved with a baseline arm on the same package and session. With `-LLM`, `ProcessCommandLineInner` keeps LLM enabled and never calls `Clear()`, so the race cannot occur.
+This experiment ran on 2026-12-14; the results are under [Disable-path experiment](#disable-path-experiment). Run the same matrix with `-LLM` appended, interleaved with a baseline arm on the same package and session. With `-LLM`, `ProcessCommandLineInner` keeps LLM enabled and never calls `Clear()`, so the race cannot occur.
 
 - **Supports the race:** crashes continue in the baseline arm and the `-LLM` arm records none across enough launches.
 - **Rules it out:** the `-LLM` arm crashes with the same main-thread frames.
 
-At the observed rate this needs about 180 launches per arm.
+At the observed rate this needs at least 180 launches per arm. The run used 300.
 
-A second, cheaper check forces the interleaving under a debugger.
+A second, cheaper check forces the interleaving under a debugger. It reproduced the assertion in all 3 runs that reached the pause. The outcome is under [Debugger check](#debugger-check).
 
-1. Stop the main thread inside `FMallocBinned3::PushNewPoolToFront` after its LLM scope opens.
-2. Let `GameThread` run through `FLLMGlobals::Clear` and return.
-3. Resume the main thread and observe whether the scope's `PopTag` fires the assertion.
+1. Stop the main thread inside `FMallocBinned3::PushNewPoolToFront` after its LLM scope opens. `PushNewPoolToFront` opens an `LLM_PLATFORM_SCOPE`, so the scope uses the Platform tracker. A breakpoint on `FLLMTracker::PopTag`, limited to the main thread and set while `GameThread` waits at the entry of `ProcessCommandLineInner`, stops there.
+2. Let `GameThread` run into `FLLMGlobals::Clear`. That function loops over the trackers, Platform first. For each one it calls `FLLMTracker::Clear` and then deletes the tracker. Stop `GameThread` when the Platform tracker's `FLLMTracker::Clear` returns. That is after it has removed every thread's state and before `FLLMGlobals::Clear` deletes that tracker.
+3. With `GameThread` still stopped, resume only the main thread and observe whether the scope's `PopTag` fires the assertion.
 
-A breakpoint at the entry of `Clear` alone is too early: tracking is already off there, so a new allocation opens no scope.
+Pausing at the entry of `Clear` is too early, because thread state still exists there. Letting `FLLMGlobals::Clear` return is too late, because the tracker has already been deleted and its pointer cleared. A pop at that point faults on the missing tracker before it can reach the assertion that the reports show.
 
 ## What a fix must show
 
-A fix belongs in a follow-up issue. One untested candidate is compiling LLM out of Development builds with `LLM_ENABLED_IN_CONFIG=0`, which would remove the disable path. Whether a game target can set it against the installed, precompiled engine is unverified. Any fix must supply:
+The cause is supported, so the next step is a fix issue: **remove the startup race between LLM's disable path and main-thread allocations in packaged Mac Development builds**.
 
-1. **Same harness:** the same matrix on a fixed package built with the fix, recording build identity, both launch modes, attempts, successes, crashes and timeouts.
-2. **Zero crashes across enough launches:** at least 180 launches, split across both modes, all reaching initialization with no crashes or timeouts. With no failures, the 95% upper bound is 3 in N. At 180 it falls below the 1-in-60 rate observed here.
-3. **Same-session baseline:** an unfixed package in the same session, so a quiet day is not mistaken for a fix. Ideally it crashes at least once.
-4. **Normal behavior intact:** the existing `scripts/mac --test` checks still pass on the fixed package.
+One untested candidate is compiling LLM out of Development builds with `LLM_ENABLED_IN_CONFIG=0`, which would remove the disable path. Whether a game target can set it against the installed, precompiled engine is unverified. The fix issue must settle that first. Its pass criteria:
+
+1. **Same harness:** the same matrix on a fixed package built with the fix. It records build identity, both launch modes, attempts, successes, crashes and timeouts, and attributes reports as in the disable-path experiment.
+2. **Zero crashes across enough launches:** at least 300 launches, 150 per mode, all reaching initialization with no crashes or timeouts. With no failures, the exact two-sided 95% upper bound at 300 is 1.2%. That is below the baseline's 1.3% here.
+3. **Same-session baseline:** at least 300 launches of the unfixed package, interleaved in the same session, so a quiet day is not mistaken for a fix. Ideally it crashes at least once.
+4. **Disable path gone:** under the debugger, `GameThread` never reaches `FLLMGlobals::Clear` on the fixed package. If LLM stays compiled in, the forced interleaving above no longer reaches the assertion.
+5. **Normal behavior intact:** the existing `scripts/mac --test` checks still pass on the fixed package.
 
 Retries, suppressed assertions or launcher changes do not count as a fix.
