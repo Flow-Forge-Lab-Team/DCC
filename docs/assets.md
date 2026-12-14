@@ -26,6 +26,10 @@ Add a row when selecting a source. Include approved concept references, audio an
 
 A planned character or candidate library is not an imported asset. For generated material, record the tool, repeatable inputs where permitted and source edits. Evaluate geometry, rig, materials, texture memory, distance behavior and frame cost as applicable. Verify usage rights before sharing files.
 
+## External prop experiments
+
+The chest and pump image-to-3D studies (TripoSR and TRELLIS on Colab) are external experiments. They have no catalog row because nothing was imported. No generated mesh, weight, script or texture is in this repository, the Unreal project or a package, and the game has no runtime dependency on either model. The evidence stays in the out-of-repo `colab-probe` artifact folders. [Static prop pipeline](prop-pipeline.md) records the inputs, pinned revisions, licenses, results, the repeatable workflow and the rejection criteria. A prop that passes still needs its own row, approval and import before it enters the game.
+
 ## Storage rules
 
 1. Keep project definitions, approved editable sources, recipes and necessary game assets versioned wherever licenses allow. Decide how a teammate can restore each large binary before importing it. Confirm quota and cost before adopting Git LFS.

@@ -1,0 +1,182 @@
+# Static prop pipeline: TRELLIS on Colab
+
+This guide makes the two-prop image-to-3D experiment repeatable and says when a generated static prop is worth keeping. Nothing here is in the game. No generated mesh, weight, script or texture is in this repository, imported into Unreal or loaded at runtime. The [asset catalog](assets.md#external-prop-experiments) records the same boundary.
+
+Two studies ran on 2026-12-13. Their evidence stays outside the repository in an artifact folder named `colab-probe`:
+
+- `colab-probe/2bded81f` — the TripoSR baseline on a Colab T4. Start at its `README.md`.
+- `colab-probe/2bded81f-models` — TRELLIS with seeds 42 and 137 on a Colab L4, plus simplification and texture-transfer tests. Start at its `README.md`. It expects the baseline folder beside it.
+
+Filenames below are relative to those folders. Both studies include an offline `Comparison.html` with every render.
+
+**Recommendation.** Use TRELLIS seed 42 for the next batch of static prop *studies*. Keep a modeled original for anything the player operates, and keep moving parts as explicit geometry on their own pivot. A generated prop has not yet passed the checklist below for game use.
+
+## Provenance
+
+### Inputs
+
+Both studies used the same two inputs. Neither contains game art or project data.
+
+| Input | How it was made | SHA-256 |
+| --- | --- | --- |
+| `chest.png` — brass-banded chest | `originals.py` builds the chest from Blender primitives. `render.py -- control` renders it. `prepare.py` strips the PNG metadata. | `09b422e3c938c2e98596ed72381c3f055eb6e76380e4e21a83db155d7bb38ae1` |
+| `valve.png` — pump with a raised six-spoke handwheel | Same scripts | `15b41cf750ae95f9f60b1d835544eca58f0b9a57e724907d99ec5f360ea788f3` |
+
+Each input is one 1024 px square, transparent, orthographic view at 25° elevation and 25° yaw. The original Blender solids (`chest-control.glb`, `valve-control.glb`) are the reference for every score. They stayed local and were never sent to a runtime. Hashes are in each study's `results.json`. The baseline also has `SHA256SUMS`.
+
+### Models, code and licenses
+
+| Part | Pinned revision | License |
+| --- | --- | --- |
+| [TripoSR code](https://github.com/VAST-AI-Research/TripoSR/tree/107cefdc244c39106fa830359024f6a2f1c78871) | `107cefdc244c39106fa830359024f6a2f1c78871` | MIT |
+| [TripoSR weights](https://huggingface.co/stabilityai/TripoSR/tree/5b521936b01fbe1890f6f9baed0254ab6351c04a) | `5b521936b01fbe1890f6f9baed0254ab6351c04a`. `probe.py` checks the checkpoint SHA-256. | MIT |
+| [TRELLIS code](https://github.com/microsoft/TRELLIS/tree/193e0502b5cb3eb5997ec457d5340e95d09b158e) | `193e0502b5cb3eb5997ec457d5340e95d09b158e` | MIT (`TRELLIS-LICENSE`) |
+| [TRELLIS-image-large weights](https://huggingface.co/microsoft/TRELLIS-image-large/tree/25e0d31ffbebe4b5a97464dd851910efc3002d96) | `25e0d31ffbebe4b5a97464dd851910efc3002d96`. `setup_model.py` checks all four safetensor checkpoints. | MIT |
+| [DINOv2 code](https://github.com/facebookresearch/dinov2/tree/7764ea0f912e53c92e82eb78a2a1631e92725fc8) and ViT-L/14 reg4 backbone | `7764ea0f912e53c92e82eb78a2a1631e92725fc8`. The backbone hash is in `results.json`. | Apache 2.0 (`DINOv2-LICENSE`) |
+| [FlexiCubes](https://github.com/MaxtirError/FlexiCubes/tree/815e075a2a400d06c48d94c347674344ed6ae5c5) | `815e075a2a400d06c48d94c347674344ed6ae5c5` | Apache 2.0 (`FlexiCubes-LICENSE.txt`) |
+
+These licenses cover the software and weights. They are not a separate clearance of generated assets. Record any future input's origin and rights before it goes to a runtime.
+
+### Seeds, hardware and software
+
+| Study | Hardware | Seeds | Recorded versions |
+| --- | --- | --- | --- |
+| TripoSR | One standard-memory Tesla T4 | Deterministic single pass | torch 2.14.1+cu130, scikit-image 0.25.2, 224³ extraction grid |
+| TRELLIS | One NVIDIA L4 | 42 and 137, default 25 steps per sampling stage | torch 2.14.1+cu130, Python 3.13.18, spconv-cu126 2.3.8, trimesh 4.7.4. The full list is in `results.json`. |
+
+Local analysis used Blender 5.2.1, Python 3.12, uv and ImageMagick.
+
+### Limitations
+
+- Two clean synthetic inputs and two seeds cannot predict success rates for painted or photographed inputs.
+- The Colab base image and upstream dependencies can change. A fixed seed may still give different meshes.
+- Scores are 2D silhouette intersection over union (IoU) after one rotation, translation and uniform scale fit per object against a known original. A real prop with no original would need manual alignment, so these numbers flatter the models.
+- The two studies ran on different GPUs and decoders. Their timings are not a controlled comparison.
+- TRELLIS ran with local patches. `setup_model.py` drops unused pipelines, swaps Kaolin's shape check for a small function and replaces xformers attention with PyTorch SDPA (`sdpa_ops.py`). `execute.py` disables CUMM and spconv JIT builds.
+- No result was imported into Unreal, placed in a level or seen by a player.
+
+## Results at the 50° game view
+
+The game view uses 50° elevation and the same 25° yaw. Percentages are silhouette IoU against the original.
+
+| Method | Chest at 50° | Pump at 50° | Chest rear | Pump rear | Wheel openings | Open fraction | Rim tilt |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 100% | 100% | 100% | 100% | 6 | 52.7% | 0.0° |
+| TripoSR | 84.8% | 71.8% | 82.8% | 65.4% | 6 | 39.1% | 7.6° |
+| TRELLIS seed 42 | 89.7% | 76.7% | 91.9% | 80.1% | 6 | 47.9% | 0.3° |
+| TRELLIS seed 137 | 89.2% | 73.7% | 91.4% | 78.7% | 8 | 44.2% | 0.2° |
+
+**Wheel gaps.** The wheel test clips everything below height 1.055 in the aligned frame, renders from above and counts enclosed transparent regions of at least 50 px. TripoSR keeps six openings, but they shrink and the rim tilts 7.6°. Seed 42 keeps six level openings, offset about half a spoke from the original, which also lowers its pump IoU. Seed 137 invents two extra openings (`137/wheel-predicted.png`). In every result the wheel is fused to the pump and cannot turn on its own.
+
+**Rear defects.** No prediction has the chest's two rear hinges. Both TRELLIS chests carry heavy baked shadows on the back, and seed 137 adds a dark strip over the lid. Both TRELLIS pumps invent a second gauge on the back and extra geometry underneath. TripoSR's rear pump IoU (65.4%) is the weakest score in the table.
+
+**Mesh health.** The seed 42 chest is watertight with one component, and the seed 42 pump is watertight with 18 components. The seed 137 chest has four boundary edges and seven components, and its pump has a degenerate triangle. The TripoSR meshes each had two degenerate triangles and two edges shared by four faces.
+
+### Triangle and texture cost
+
+| Result | Triangles | File | Color |
+| --- | ---: | ---: | --- |
+| TripoSR chest / pump | 116,656 / 139,492 | — | Vertex color |
+| TRELLIS 42 chest / pump, raw | 900,716 / 1,250,156 | 18.0 MB / 25.0 MB | Vertex color |
+| TRELLIS 42 chest / pump, 10k | 10,000 each | 223 KB / 218 KB | Vertex color, chest lock and rim bolts smeared |
+| TRELLIS 42 chest / pump, 10k baked | 10,000 each | 2.05 MB / 2.61 MB | One 2048 × 2048 color map, unlit |
+
+Blender's collapse decimator kept 99.89% (chest) and 99.43% (pump) silhouette IoU against the full prediction at 50°. Baking full-density color onto the 10k mesh cut mean absolute RGB error from 18.8 to 0.8 (chest) and from 15.9 to 1.4 (pump), in 8-bit values. This measures fidelity to the prediction, not to the input. Sources: `42/lite.json` and `42/baked.json`.
+
+A 2048² RGBA8 map is about 16 MiB uncompressed before mipmaps. That figure is calculated, not measured in Unreal. A block-compressed import would be smaller. The baked map holds lighting from the input image and has no normal, roughness or metal maps.
+
+### Compute: measured and estimated
+
+| | TripoSR (T4) | TRELLIS (L4) |
+| --- | --- | --- |
+| Measured per-call time | 2.46 s first call, 0.82 s warm, plus 1.6–1.9 s extraction | 18.3–24.9 s per call, including preprocessing and decoding |
+| Measured peak PyTorch memory | 2,125 MiB | 10,840–11,505 MiB |
+| Measured session wall time | 70 s, creation to teardown | 281 s, including two failed launches |
+| CLI usage rate | 1.32 units/hour | 2.73 units/hour |
+| Estimated session cost | about 0.026 units (rate × wall time) | about 0.21 units (rate × wall time) |
+| Displayed balance | 359.91 before and after | 359.91 before, 359.81 after shutdown |
+
+Per-call times exclude model loading, GLB writing and transfer. Session cost is an estimate, not a billed figure. The displayed balance change for TRELLIS is not a confirmed final debit. Both runs ended with zero active assignments and zero usage rate (`usage.txt`).
+
+## Worked checklist
+
+Follow these steps for one new prop. The commands match the TRELLIS study. Run them from a copy of `colab-probe/2bded81f-models` with `colab-probe/2bded81f` beside it.
+
+### 1. Prepare an isolated input
+
+1. Model or paint an original. Do not use third-party game art. Record its origin and rights.
+2. Render one 1024 px square RGBA view with full transparency outside the object. The scripts assert that alpha spans 0–255. Use 25° elevation and 25° yaw, or record the angle you chose.
+3. Strip metadata as `prepare.py` does. Record the input's SHA-256.
+4. Keep any original mesh local for scoring. Never upload it.
+
+### 2. Keep project data local
+
+Send only the input PNGs and the experiment code (`infer.py`, `sdpa_ops.py`, `setup_model.py`, `execute.py`). Never send repo files, project art, private paths, credentials, tokens or control meshes. Do not mount Drive. The setup script fetches public pinned sources only and needs no token.
+
+### 3. Use existing units only
+
+Make no purchase and add no new authorization. Run only with an already authenticated `colab` CLI. Run `colab usage` first and stop if the balance is too low. Record the balance and rate before and after the run.
+
+### 4. Start and stop only the new runtime
+
+Set `BL` to the Blender 5.2.1 executable and `PY` to a Python 3.12 venv with numpy 2.5.5, scipy 1.18.1, pillow 13.0.0, trimesh 5.2.5 and shapely 2.2.0. Keep large intermediates in a fresh scratch directory under the [storage rules](assets.md#storage-rules).
+
+`start.sh` names its session `prop-<random>`, writes the name to `$SCR/session` and stops that session alone in an `EXIT` trap. It never touches other sessions.
+
+```bash
+export SCR="$(mktemp -d "${SCRATCH_ROOT:?set to a scratch directory}/trellis.XXXXXXXX")"
+colab usage
+bash start.sh
+"$PY" unpack.py && "$PY" orient.py
+colab usage   # confirm zero active assignments for this session
+```
+
+`unpack.py` checks every returned mesh and input against the runtime's hashes. If a step fails, the trap still stops the session. Confirm that with `colab usage` before trying again.
+
+Without new units, replay the retained raw GLBs and skip this step.
+
+### 5. Inspect in Blender
+
+```bash
+bash local.sh 42      # fit, render, inspect, measure and reduce to 10k
+bash local.sh 137
+```
+
+Open `Comparison.html` and check each seed at **Game 50°**, **Rear**, **Clay** and **Openings**. Look for missing or invented parts, baked shadows, tilt, floor contact and separate fragments.
+
+### 6. Simplify
+
+`simplify.py` applies Blender's collapse decimator to 10,000 triangles and reimports the GLB. Then run `"$PY" lite_stats.py`. Keep the 10k version only if its 50° IoU against the full prediction stays at or above 99%.
+
+### 7. Transfer the texture
+
+```bash
+"$BL" -b -t 10 --factory-startup --python-exit-code 1 -P bake.py
+"$PY" baked_stats.py
+```
+
+`bake.py` unwraps the 10k mesh, bakes the full-density color into a 2048² map and exports an unlit GLB. `baked_stats.py` confirms the embedded image, UVs and `KHR_materials_unlit`, then reports welded watertightness and color error. Aim for color error below 2.
+
+### 8. Check that the study restores
+
+Run `"$PY" overview.py` and `"$PY" report.py`. Compare the new `results.json` hashes and metrics with the recorded ones. Confirm `Comparison.html` opens offline. Before relying on the evidence copy, restore it to a clean location and repeat the replay, following [storage rules](assets.md#storage-rules) 3 and 4.
+
+### 9. Reject or keep
+
+Reject the prop for game use if any of these is true:
+
+- Its rear or 50° silhouette IoU is below 85% against a known original. With no original, the prop fails a side-by-side review against the input.
+- It invents or loses a part the player must read, such as a hinge, gauge or opening, or changes a count such as the spoke count.
+- It needs a moving part, pivot or collision that the fused mesh cannot provide.
+- The tilt exceeds 2° or the prop cannot rest flat on the floor.
+- It is still above 10,000 triangles or a 2048² color map after simplification. The 10k version could not hold 99% IoU or color error below 2.
+- The simplified mesh is not closed after welding, or the raw mesh has holes.
+- Its input origin, rights or hashes are unrecorded.
+
+On these rules, both seed 42 props are usable only as reference and blockout. The chest fits a non-interactive prop after review. The pump fails because its handwheel must turn. Seed 137 fails because its pump has eight openings and its chest has boundary edges. TripoSR fails on IoU and rim tilt.
+
+A kept prop still needs an asset catalog row, an approved Unreal import, collision, material review against the game's painted floor and lighting, and a packaged check with `scripts/mac --test`. That work is a separate issue.
+
+## Recording a new run
+
+Use a new artifact folder, never overwrite a retained one. Update the written observations and figures in that folder's README. Keep absolute private paths, account details and session names out of anything shared.
