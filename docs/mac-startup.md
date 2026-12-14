@@ -35,9 +35,9 @@ tchar_main / main
 
 | Report | Executable | Launch | Context |
 | --- | --- | --- | --- |
-| 1 | not retained | direct, via `time` (inferred: `time` recorded the same signal in the same second) | another package was being built |
-| 2 | retained, first launch after staging | direct, stdout redirected (inferred: its first test log is empty) | about 30 s after its own package was staged |
-| 3 | retained (`a4d8391c…`) | standalone, mode not recorded | seconds after another package finished staging |
+| 1 | not retained | direct: parent not launchd; `time` recorded the same signal in the same second | another package was being built |
+| 2 | retained, first launch after staging | direct: parent not launchd; its first test log is empty | about 30 s after its own package was staged |
+| 3 | retained (`a4d8391c…`) | direct: parent not launchd | seconds after another package finished staging |
 
 ## What the engine source shows
 
@@ -60,7 +60,7 @@ A disposable shell script ran each attempt as follows. Every launch carries a un
    - app: `open -n -g --stdout <log> --stderr <log> Undercast.app --args <args> -UserDir=<scratch> -<tag> &`, then poll `pgrep -f "MacOS/Undercast .*-<tag>$"` every 0.1 s for up to 5 s to find the PID. A launch that never yields a PID is recorded as an early exit, and the step 5 report check still runs. The log must be on the internal disk: `open` fails with error -10810 when `--stdout` points at an external volume.
 3. Poll every 0.1 s for up to 60 s. Stop at `Engine is initialized` in the log (success) or when the PID exits.
 4. Fix the outcome first. Then, if the PID is still alive and its command line still contains the tag, send SIGTERM, wait up to 10 s, and SIGKILL only that tagged PID.
-5. For any outcome other than success, poll for up to 20 s for a new `Undercast-*.ips` not in the step 1 list. Reports land 5 to 7 s after a crash. Attribute a report to the attempt only when its `pid` matches the attempt's PID, or, in app mode where a very early crash can beat `pgrep`, when its `procLaunch` falls within 0.5 s of the launch time and no other `Undercast` process ran. An attributed report makes the attempt a crash. A missing report with exit status 139 counts as a crash without a report. Otherwise the attempt is a timeout or early exit.
+5. For any outcome other than success, poll for up to 20 s for a new `Undercast-*.ips` not in the step 1 list. Reports land 5 to 7 s after a crash. The script took any such new report as the attempt's crash. It did not check the report's `pid` or `procLaunch`, nor look for other `Undercast` processes. A repeat run should attribute a report only when its `pid` matches the attempt's PID or, if the PID was never found, when its `procLaunch` falls within 0.5 s of the launch time. A missing report with exit status 139 counts as a crash without a report. Otherwise the attempt is a timeout or early exit.
 6. Write one row: pair, mode, start time, outcome, seconds, exit status, load and report name. Pause 2 s.
 
 ### Run
@@ -85,7 +85,7 @@ The matrix used one fixed existing Development package: the retained executable 
 | app | 30 | 29 | 1 | 0 | 1.41 s |
 | total | 60 | 59 | 1 | 0 | |
 
-The crash was the fourth pair's app launch, 0.24 s after launch. Its report's launch time matched the attempt's start within 0.02 s, and no other `Undercast` process was running. Its stack and `GameThread` state match the three reports frame for frame. It happened on a warm package with no build running and load near 2.
+The crash was the fourth pair's app launch, 0.24 s after launch. Checked by hand afterwards, its report's launch time matched the attempt's start within 0.02 s, its executable UUID matched the fixed package and its parent was launchd, as `open` launches are. Its stack and `GameThread` state match the three reports frame for frame. It happened on a warm package with no build running and load near 2.
 
 ## Confirmed and unconfirmed
 
@@ -95,10 +95,10 @@ The crash was the fourth pair's app launch, 0.24 s after launch. Its report's la
 - In each crash, `GameThread` was inside `FLLMGlobals::Clear` on the LLM disable path.
 - The failure happens before engine initialization and before any gameplay code runs.
 - It reproduces on an unmodified package in a quiet machine state.
+- It occurs on both launch paths. Reports 1 to 3 have a parent other than launchd, so they were not launched through LaunchServices. The matrix crash has a launchd parent from `open`.
 
 **Hypotheses, not yet shown:**
 
-- **Direct launches:** reports 1 and 2 were very likely direct launches, so the open-application event also arrives without LaunchServices. The launch mode was inferred from context, not recorded.
 - **Cause:** the cross-thread race in step 3. The stacks and source fit it, but no run has shown that removing the disable path removes the crash.
 - **Exact interleaving:** whether the pop saw no thread state or an empty tag stack is not traced, nor whether `Clear()` caused it rather than merely coinciding. Thread-state deletion and tracker deletion are the candidate mechanisms.
 - **Mode difference:** none is shown. One crash in 30 app launches against none in 30 direct launches is within chance.
@@ -124,7 +124,7 @@ A breakpoint at the entry of `Clear` alone is too early: tracking is already off
 
 ## What a fix must show
 
-A fix belongs in a follow-up issue. One candidate, compiling LLM out of Development builds with `LLM_ENABLED_IN_CONFIG=0`, removes the disable path entirely. Any fix must supply:
+A fix belongs in a follow-up issue. One untested candidate is compiling LLM out of Development builds with `LLM_ENABLED_IN_CONFIG=0`, which would remove the disable path. Whether a game target can set it against the installed, precompiled engine is unverified. Any fix must supply:
 
 1. **Same harness:** the same matrix on a fixed package built with the fix, recording build identity, both launch modes, attempts, successes, crashes and timeouts.
 2. **Zero crashes across enough launches:** at least 180 launches, split across both modes, all reaching initialization with no crashes or timeouts. With no failures, the 95% upper bound is 3 in N. At 180 it falls below the 1-in-60 rate observed here.
