@@ -259,3 +259,23 @@ Neither launch counts toward a crash rate. With no fixed package, the paired mat
 
 - To keep normal launches unchanged, test a source build that recompiles the engine and game together with `LLM_ENABLED_IN_CONFIG=0`, or evaluate an engine release that fixes the race.
 - If the installed engine must stay, a separately approved workaround could pass `-LLM` on every launch. It leaves tracking on, added about 0.3 s in the earlier experiment and only covers launches that supply the flag.
+
+## Temporary launcher workaround
+
+As a temporary workaround (not a fix for the underlying UE 5.8.2 race), `scripts/mac` and `scripts/try` now pass `-LLM` on scripted Mac Development launches:
+
+- `scripts/mac --test` passes `-LLM` on all six test invocations (`SnowTest`, `RescueTest`, `ApartmentTest`, `PortraitTest`, `NightTest`, `PumpTest`).
+- `scripts/mac --play` and both launch paths in `scripts/try` (cached `--reuse` and fresh builds) launch the staged bundle with `open "$app" --args -LLM`.
+
+At the observed 1.3% baseline crash rate, a six-launch `scripts/mac --test` run carried an estimated ~7.5% chance of an unrelated startup crash. Keeping LLM enabled skips `FLLMGlobals::Clear()` (0 crashes in 300 launches in the [disable-path experiment](#disable-path-experiment)).
+
+### Limits
+
+- **Not a fix:** the race remains in the packaged executable whenever it launches without `-LLM`.
+- **Scripted launches only:** Finder or Dock double-clicks and manual launches without `-LLM` stay uncovered.
+- **Plain `open` reuse:** `open "$app" --args -LLM` only applies `--args` when spawning a new process; if that app bundle is already running, macOS reuses the existing process and ignores `--args`.
+- **Runtime overhead:** LLM stays active for the session, adding ~0.3 s to startup in the earlier experiment plus memory-tracking overhead, and running smoke tests slightly differently from an unflagged launch.
+
+### Verification
+
+On 2026-12-14, `scripts/check` and `scripts/mac --test` passed on the updated scripts. All six test logs (`snow.log`, `test.log`, `apartment.log`, `portrait.log`, `night.log`, `pump.log`) recorded `-LLM` in `commandline` and `Metadata set : llm="1"`. A separate `open --args -LLM` launch with `-stdout -FullStdOutLogOutput` recorded `-LLM`, `llm="1"`, `LogInit: LLM enabled CsvWriter: off TraceWriter: off`, and `Engine is initialized`.
