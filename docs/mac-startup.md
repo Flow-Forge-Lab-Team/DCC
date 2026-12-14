@@ -215,14 +215,47 @@ Pausing at the entry of `Clear` is too early, because thread state still exists 
 
 ## What a fix must show
 
-The cause is supported, so the next step is a fix issue: **remove the startup race between LLM's disable path and main-thread allocations in packaged Mac Development builds**.
-
-One untested candidate is compiling LLM out of Development builds with `LLM_ENABLED_IN_CONFIG=0`, which would remove the disable path. Whether a game target can set it against the installed, precompiled engine is unverified. The fix issue must settle that first. Its pass criteria:
+The goal is to remove the LLM disable path from packaged Mac Development builds. Check that path in the staged executable before counting launches. A successful build alone can be misleading, as the [game target experiment](#game-target-experiment) shows.
 
 1. **Same harness:** the same matrix on a fixed package built with the fix. It records build identity, both launch modes, attempts, successes, crashes and timeouts, and attributes reports as in the disable-path experiment.
 2. **Zero crashes across enough launches:** at least 300 launches, 150 per mode, all reaching initialization with no crashes or timeouts. With no failures, the exact two-sided 95% upper bound at 300 is 1.2%. That is below the baseline's 1.3% here.
 3. **Same-session baseline:** at least 300 launches of the unfixed package, interleaved in the same session, so a quiet day is not mistaken for a fix. Ideally it crashes at least once.
 4. **Disable path gone:** under the debugger, `GameThread` never reaches `FLLMGlobals::Clear` on the fixed package. If LLM stays compiled in, the forced interleaving above no longer reaches the assertion.
-5. **Normal behavior intact:** the existing `scripts/mac --test` checks still pass on the fixed package.
+5. **Normal behavior intact:** `scripts/mac --test` passes on the fixed package and `scripts/check` passes.
 
 Retries, suppressed assertions or launcher changes do not count as a fix.
+
+## Game target experiment
+
+**The race remains.** The only variant that built still reached `Clear()` and reproduced the empty-stack assertion. No target change was retained.
+
+On 2026-12-14, FLO-5239 tested `GlobalDefinitions.Add("LLM_ENABLED_IN_CONFIG=0")` in scratch copies of `UndercastTarget` at `a7d05cd`, limited to Mac Development. The editor target and installed UE 5.8.2 engine (CL 56702186) were unchanged.
+
+| Build environment | Result |
+| --- | --- |
+| Default (shared) | UnrealBuildTool rejected the change to `GlobalDefinitions` because Undercast shares build products with `UnrealGame`. |
+| `BuildEnvironment = TargetBuildEnvironment.Unique` | UnrealBuildTool rejected unique environments on an installed engine. |
+| `bOverrideBuildEnvironment = true` | The game compiled with the define. The linker still used the installed engine's Development objects. |
+
+The override skips the shared settings check in `TargetRules.RequiresUniqueEnvironment`. For a monolithic game, `UEBuildModuleCPP.Compile` still reads the installed modules' precompiled manifests. The generated project header defined `LLM_ENABLED_IN_CONFIG` as `0`, but `Undercast.rsp` linked these objects from `UnrealGame/Development`:
+
+- `Launch/Module.Launch.cpp.o` calls `FLowLevelMemTracker::ProcessCommandLine`.
+- `Core/Module.Core.5.cpp.o` defines `ProcessCommandLineInner`, `FLLMGlobals::Clear`, `FLLMTracker::PopTag` and `FMallocBinned3::PushNewPoolToFront`, as verified with `nm`.
+
+`ProjectDefinitions` only affects project modules. The switches to keep tracking on (`LLM_AUTO_ENABLE=1` or `LLM_COMMANDLINE_ENABLES_FUNCTIONALITY=0`) are evaluated inside Core's `LLM.cpp`, so those defines would also require recompiling Core.
+
+### Staged results
+
+`scripts/mac --test` packaged the override (arm64 executable UUID `eb57ffdd-7b78-39fe-9fef-30cfd4d74bf7`, bundle version `56702186.0.2`). All six smoke tests passed. `scripts/check` also passed.
+
+Two separate LLDB launches of that package used the [matrix arguments](#run) without `-LLM`:
+
+1. The breakpoint on `FLLMGlobals::Clear` fired on `GameThread` during `FEngineLoop::PreInitPreStartupScreen`, called through `ProcessCommandLineInner`.
+2. The [forced interleaving](#next-discriminating-experiment) held the main thread in `PopTag` under `PushNewPoolToFront` during AppleEvent processing. Resuming it after the Platform tracker cleared its state reproduced the empty-stack assertion in `LLM.cpp:6631` on the one attempt.
+
+Neither launch counts toward a crash rate. With no fixed package, the paired matrix stopped before launch sampling (zero attempts in either arm, no new confidence intervals). The earlier 300 launches with `-LLM` tested a command-line flag, not this build.
+
+### Options
+
+- To keep normal launches unchanged, test a source build that recompiles the engine and game together with `LLM_ENABLED_IN_CONFIG=0`, or evaluate an engine release that fixes the race.
+- If the installed engine must stay, a separately approved workaround could pass `-LLM` on every launch. It leaves tracking on, added about 0.3 s in the earlier experiment and only covers launches that supply the flag.
