@@ -45,10 +45,25 @@ The UE 5.8.2 source confirms each step below. Source references are in `Engine/S
 
 1. With the default `LLM_COMMANDLINE_ENABLES_FUNCTIONALITY 1` (`Private/HAL/LLM/LLMPrivateDefines.h`), LLM starts on and stays on only when the command line contains `-LLM`. Development builds compile it in (`LLM_ENABLED_IN_CONFIG`). Every normal launch therefore takes the disable path.
 2. On that path, `ProcessCommandLineInner` sets `EnabledState = Disabled` under `EnableStateLock` and then calls `Clear()` (`Private/HAL/LLM/LLM.cpp`). `FLLMTracker::Clear` deletes every thread's state and empties the thread-id map. `FLLMGlobals::Clear` then deletes the trackers. The lock guards only the enabled flag. It does not cover an `FLLMScope` that is already open on another thread.
-3. `FMallocBinned3::PushNewPoolToFront` opens an LLM scope. If that scope opens on the main thread before the disable and closes after `Clear()`, `PopTag` finds no thread state. `LLMCheckf(State != nullptr, "Called PopTag but PushTag was never called!")` then calls `RaiseException(1)`, which writes to `0x3`.
+3. `FMallocBinned3::PushNewPoolToFront` opens an LLM scope, and its destructor calls `PopTag`. The only `RaiseException` in `PopTag` is `LLMCheckf(State != nullptr, "Called PopTag but PushTag was never called!")`, so the main thread found no thread state when it closed the scope. `GetState()` reads thread-local storage before the thread-id map that `Clear()` empties. The source does not show how a scope opened before the disable ends up with no state after `Clear()`. That step stays a hypothesis.
 4. On Mac the engine runs on `GameThread` while the main thread services AppKit. The first `NSApplication run` handles the open-application AppleEvent, and LaunchServices allocates through the engine's allocator during that window.
 
 ## Launch matrix
+
+### Procedure
+
+A disposable shell script ran each attempt as follows. Every launch carries a unique tag argument such as `-r4app`, which the engine ignores.
+
+1. Wait while any `UnrealEditor`, `RunUAT`, `Build.sh`, `UnrealBuildTool` or `ShaderCompileWorker` process runs. Record the one-minute load average and list the existing `Undercast-*.ips` reports in `~/Library/Logs/DiagnosticReports`.
+2. Launch:
+   - direct: `Undercast.app/Contents/MacOS/Undercast <args> -UserDir=<scratch> -<tag> > <log> 2>&1 &`, keeping the shell's PID;
+   - app: `open -n -g --stdout <log> --stderr <log> Undercast.app --args <args> -UserDir=<scratch> -<tag> &`, then find the PID with `pgrep -f "MacOS/Undercast .*-<tag>$"`. The log must be on the internal disk: `open` fails with error -10810 when `--stdout` points at an external volume.
+3. Poll every 0.1 s for up to 60 s. Stop at `Engine is initialized` in the log (success) or when the PID exits.
+4. Fix the outcome first. Then, if the PID is still alive and its command line still contains the tag, send SIGTERM, wait up to 10 s, and SIGKILL only that tagged PID.
+5. For any outcome other than success, poll for up to 20 s for a new `Undercast-*.ips` not in the step 1 list. Reports land 5 to 7 s after a crash. A new report makes the attempt a crash. A missing report with exit status 139 counts as a crash without a report. Otherwise the attempt is a timeout or early exit.
+6. Write one row: pair, mode, start time, outcome, seconds, exit status, load and report name. Pause 2 s.
+
+### Run
 
 The matrix used one fixed existing Development package: the retained executable from report 3. It is unmarked, so its exact Git revision is unknown.
 
@@ -99,14 +114,20 @@ Run the same matrix with `-LLM` appended, interleaved with a baseline arm on the
 
 At the observed rate this needs about 180 launches per arm.
 
-A second, cheaper check runs the main thread under a debugger with a breakpoint on `FLLMGlobals::Clear`. Allocating from AppKit on the main thread while the game thread is held there should trigger the assertion on demand.
+A second, cheaper check forces the interleaving under a debugger.
+
+1. Stop the main thread inside `FMallocBinned3::PushNewPoolToFront` after its LLM scope opens.
+2. Let `GameThread` run through `FLLMGlobals::Clear` and return.
+3. Resume the main thread and observe whether the scope's `PopTag` fires the assertion.
+
+A breakpoint at the entry of `Clear` alone is too early: tracking is already off there, so a new allocation opens no scope.
 
 ## What a fix must show
 
 A fix belongs in a follow-up issue. One candidate, compiling LLM out of Development builds with `LLM_ENABLED_IN_CONFIG=0`, removes the disable path entirely. Any fix must supply:
 
 1. **Same harness:** the same matrix on a fixed package built with the fix, recording build identity, both launch modes, attempts, successes, crashes and timeouts.
-2. **Zero crashes across enough launches:** zero `PopTag` crashes in at least 180 launches, split across both modes. With no failures, the 95% upper bound is 3 in N. At 180 it falls below the 1-in-60 rate observed here.
+2. **Zero crashes across enough launches:** at least 180 launches, split across both modes, all reaching initialization with no crashes or timeouts. With no failures, the 95% upper bound is 3 in N. At 180 it falls below the 1-in-60 rate observed here.
 3. **Same-session baseline:** an unfixed package in the same session, so a quiet day is not mistaken for a fix. Ideally it crashes at least once.
 4. **Normal behavior intact:** the existing `scripts/mac --test` checks still pass on the fixed package.
 
