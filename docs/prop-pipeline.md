@@ -7,6 +7,8 @@ Two studies ran on 2026-12-13. Their evidence stays outside the repository in an
 - `colab-probe/2bded81f` — the TripoSR baseline on a Colab T4. Start at its `README.md`.
 - `colab-probe/2bded81f-models` — TRELLIS with seeds 42 and 137 on a Colab L4, plus simplification and texture-transfer tests. Start at its `README.md`. It expects the baseline folder beside it.
 
+A later study (`underworks-props/flo-5192`) ran seed 42 on the [Underworks barrel, crate and lantern](underworks-props.md#image-to-mesh-comparison). Its copy of `start.sh` sets the stop trap before `colab new`, bounds every call with `gtimeout` and starts inference detached, because a long `colab exec` lost its connection. Its fit tries twelve yaw starts per pitch, since near-symmetric props settle in turned poses.
+
 Filenames below are relative to those folders. Both studies include an offline `Comparison.html` with every render.
 
 **Recommendation.** Use TRELLIS seed 42 for the next batch of static prop *studies*. Keep a modeled original for anything the player operates, and keep moving parts as explicit geometry on their own pivot. A generated prop has not yet passed the checklist below for game use.

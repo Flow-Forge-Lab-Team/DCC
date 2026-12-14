@@ -1,0 +1,74 @@
+{
+  "glb": {
+    "barrel.glb": "fff448b7c937230e1c1340b8a8b6fece07de952a21f18a7b2c6213bcd6514f85",
+    "crate.glb": "dbac69266b9a920a0c1965e4b6e96b01933a725c086a793e81797eb17ab7f351",
+    "lantern.glb": "3da51349bcbe2523fb255140fc12930bde6ef6d5c8d9a72c79cab3e9e88fa3c8"
+  },
+  "stats": {
+    "barrel": {
+      "triangles": 4904,
+      "vertices": 2720,
+      "materials": [
+        "Wood",
+        "Iron",
+        "Brass",
+        "Enamel"
+      ],
+      "size_m": [
+        0.636,
+        0.7449,
+        0.927
+      ],
+      "geometry_sha256": "eb17fe0b52416b465b7acef36d5a4faa657e669ce85e9d56c005de1021d2c1c0"
+    },
+    "crate": {
+      "triangles": 3008,
+      "vertices": 1670,
+      "materials": [
+        "Wood",
+        "Rope",
+        "Iron",
+        "Brass"
+      ],
+      "size_m": [
+        0.85,
+        0.636,
+        0.664
+      ],
+      "geometry_sha256": "a8f8a2cf7486d03297da1c10a3430a86ab7f5bbccdf62bd9076cd4f01c4fa3f4"
+    },
+    "lantern": {
+      "triangles": 3362,
+      "vertices": 1779,
+      "materials": [
+        "Iron",
+        "Brass",
+        "Enamel",
+        "Glow"
+      ],
+      "size_m": [
+        0.3141,
+        0.3491,
+        0.7478
+      ],
+      "geometry_sha256": "06b1ac4dfc6f32e28d493cbcf51d7870fc6d2a521fe63f1dbc920a33f9bd2a53"
+    }
+  },
+  "renders": {
+    "lineup-footprint.png": {
+      "size": [
+        520,
+        300
+      ],
+      "rgba_sha256": "4768f1ec8ad4029fe9d62fcf686a3bd119d0b8d091833971d4fbe60fb1b0f062"
+    },
+    "lineup.png": {
+      "size": [
+        2080,
+        1200
+      ],
+      "rgba_sha256": "59c9e1b4540e017ebe6bc35d4b542fdf3d31e0568556dd3e23e1b963ef4790ec"
+    }
+  },
+  "blender": "5.2.1 LTS"
+}
