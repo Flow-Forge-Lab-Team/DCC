@@ -41,11 +41,11 @@ tchar_main / main
 
 ## What the engine source shows
 
-The UE 5.8.2 source confirms each step below. Source references are in `Engine/Source/Runtime/Core`.
+The UE 5.8.2 source shows steps 1, 2 and 4. Step 3 is the proposed link between them and is not confirmed. Source references are in `Engine/Source/Runtime/Core`.
 
 1. With the default `LLM_COMMANDLINE_ENABLES_FUNCTIONALITY 1` (`Private/HAL/LLM/LLMPrivateDefines.h`), LLM starts on and stays on only when the command line contains `-LLM`. Development builds compile it in (`LLM_ENABLED_IN_CONFIG`). Every normal launch therefore takes the disable path.
 2. On that path, `ProcessCommandLineInner` sets `EnabledState = Disabled` under `EnableStateLock` and then calls `Clear()` (`Private/HAL/LLM/LLM.cpp`). `FLLMTracker::Clear` deletes every thread's state and empties the thread-id map. `FLLMGlobals::Clear` then deletes the trackers. The lock guards only the enabled flag. It does not cover an `FLLMScope` that is already open on another thread.
-3. `FMallocBinned3::PushNewPoolToFront` opens an LLM scope, and its destructor calls `PopTag`. Two assertions can fire under the `PopTag` frame. `FLLMTracker::PopTag` checks that the thread has state, and `FLLMThreadState::PopTag`, which may be inlined, checks that its tag stack is not empty. The reports do not show which fired. Either one means the scope's pop no longer matched its push after `Clear()`. `GetState()` reads thread-local storage before the thread-id map that `Clear()` empties. The source does not show which state the main thread saw. That step stays a hypothesis.
+3. `FMallocBinned3::PushNewPoolToFront` opens an LLM scope, and its destructor calls `PopTag`. Two assertions can fire under the `PopTag` frame. `FLLMTracker::PopTag` checks that the thread has state, and `FLLMThreadState::PopTag`, which may be inlined, checks that its tag stack is not empty. The reports do not show which fired, or which state the main thread saw. `GetState()` reads thread-local storage before the thread-id map that `Clear()` empties. The hypothesis is that the scope opened before the disable and `Clear()` invalidated its state before the pop. The stacks show only that the two happened at the same time.
 4. On Mac the engine runs on `GameThread` while the main thread services AppKit. The first `NSApplication run` handles the open-application AppleEvent, and LaunchServices allocates through the engine's allocator during that window.
 
 ## Launch matrix
@@ -57,7 +57,7 @@ A disposable shell script ran each attempt as follows. Every launch carries a un
 1. Wait while any `UnrealEditor`, `RunUAT`, `Build.sh`, `UnrealBuildTool` or `ShaderCompileWorker` process runs. Record the one-minute load average and list the existing `Undercast-*.ips` reports in `~/Library/Logs/DiagnosticReports`.
 2. Launch:
    - direct: `Undercast.app/Contents/MacOS/Undercast <args> -UserDir=<scratch> -<tag> > <log> 2>&1 &`, keeping the shell's PID;
-   - app: `open -n -g --stdout <log> --stderr <log> Undercast.app --args <args> -UserDir=<scratch> -<tag> &`, then find the PID with `pgrep -f "MacOS/Undercast .*-<tag>$"`. The log must be on the internal disk: `open` fails with error -10810 when `--stdout` points at an external volume.
+   - app: `open -n -g --stdout <log> --stderr <log> Undercast.app --args <args> -UserDir=<scratch> -<tag> &`, then poll `pgrep -f "MacOS/Undercast .*-<tag>$"` every 0.1 s for up to 5 s to find the PID. A launch that never yields a PID is recorded as an early exit, and the step 5 report check still runs. The log must be on the internal disk: `open` fails with error -10810 when `--stdout` points at an external volume.
 3. Poll every 0.1 s for up to 60 s. Stop at `Engine is initialized` in the log (success) or when the PID exits.
 4. Fix the outcome first. Then, if the PID is still alive and its command line still contains the tag, send SIGTERM, wait up to 10 s, and SIGKILL only that tagged PID.
 5. For any outcome other than success, poll for up to 20 s for a new `Undercast-*.ips` not in the step 1 list. Reports land 5 to 7 s after a crash. Attribute a report to the attempt only when its `pid` matches the attempt's PID, or, in app mode where a very early crash can beat `pgrep`, when its `procLaunch` falls within 0.5 s of the launch time and no other `Undercast` process ran. An attributed report makes the attempt a crash. A missing report with exit status 139 counts as a crash without a report. Otherwise the attempt is a timeout or early exit.
@@ -100,7 +100,7 @@ The crash was the fourth pair's app launch, 0.24 s after launch. Its report's la
 
 - **Direct launches:** reports 1 and 2 were very likely direct launches, so the open-application event also arrives without LaunchServices. The launch mode was inferred from context, not recorded.
 - **Cause:** the cross-thread race in step 3. The stacks and source fit it, but no run has shown that removing the disable path removes the crash.
-- **Exact interleaving:** whether the pop saw no thread state or an empty tag stack, and which part of `Clear()` caused it, is not traced. Thread-state deletion and tracker deletion are both candidates.
+- **Exact interleaving:** whether the pop saw no thread state or an empty tag stack is not traced, nor whether `Clear()` caused it rather than merely coinciding. Thread-state deletion and tracker deletion are the candidate mechanisms.
 - **Mode difference:** none is shown. One crash in 30 app launches against none in 30 direct launches is within chance.
 - **Load:** reports 1 to 3 fell close to packaging activity, which might widen the window. The matrix crash shows that load is not required.
 - **Rate:** about 1 in 60 launches here. Historically about 3 in at least 90 retained test launches, but that count misses deleted packages and launches without logs.
