@@ -30,6 +30,7 @@ Each input is one 1024 px square, transparent, orthographic view at 25° elevati
 | --- | --- | --- |
 | [TripoSR code](https://github.com/VAST-AI-Research/TripoSR/tree/107cefdc244c39106fa830359024f6a2f1c78871) | `107cefdc244c39106fa830359024f6a2f1c78871` | MIT |
 | [TripoSR weights](https://huggingface.co/stabilityai/TripoSR/tree/5b521936b01fbe1890f6f9baed0254ab6351c04a) | `5b521936b01fbe1890f6f9baed0254ab6351c04a`. `probe.py` checks the checkpoint SHA-256. | MIT |
+| DINO ViT-B/16 tokenizer config | Not pinned. `probe.py` fetched `facebook/dino-vitb16` `config.json` from `main` with no revision or checksum. This is an unrecorded dependency. The retained raw GLBs still allow an offline replay. | Not recorded in the study |
 | [TRELLIS code](https://github.com/microsoft/TRELLIS/tree/193e0502b5cb3eb5997ec457d5340e95d09b158e) | `193e0502b5cb3eb5997ec457d5340e95d09b158e` | MIT (`TRELLIS-LICENSE`) |
 | [TRELLIS-image-large weights](https://huggingface.co/microsoft/TRELLIS-image-large/tree/25e0d31ffbebe4b5a97464dd851910efc3002d96) | `25e0d31ffbebe4b5a97464dd851910efc3002d96`. `setup_model.py` checks all four safetensor checkpoints. | MIT |
 | [DINOv2 code](https://github.com/facebookresearch/dinov2/tree/7764ea0f912e53c92e82eb78a2a1631e92725fc8) and ViT-L/14 reg4 backbone | `7764ea0f912e53c92e82eb78a2a1631e92725fc8`. The backbone hash is in `results.json`. | Apache 2.0 (`DINOv2-LICENSE`) |
@@ -78,10 +79,12 @@ The game view uses 50° elevation and the same 25° yaw. Percentages are silhoue
 | --- | ---: | ---: | --- |
 | TripoSR chest / pump | 116,656 / 139,492 | — | Vertex color |
 | TRELLIS 42 chest / pump, raw | 900,716 / 1,250,156 | 18.0 MB / 25.0 MB | Vertex color |
+| TRELLIS 137 chest / pump, raw | 897,278 / 1,227,544 | 17.9 MB / 24.6 MB | Vertex color |
 | TRELLIS 42 chest / pump, 10k | 10,000 each | 223 KB / 218 KB | Vertex color, chest lock and rim bolts smeared |
+| TRELLIS 137 chest / pump, 10k | 9,996 / 9,988 | 223 KB / 230 KB | Vertex color, 25 and 111 components |
 | TRELLIS 42 chest / pump, 10k baked | 10,000 each | 2.05 MB / 2.61 MB | One 2048 × 2048 color map, unlit |
 
-Blender's collapse decimator kept 99.89% (chest) and 99.43% (pump) silhouette IoU against the full prediction at 50°. Baking full-density color onto the 10k mesh cut mean absolute RGB error from 18.8 to 0.8 (chest) and from 15.9 to 1.4 (pump), in 8-bit values. This measures fidelity to the prediction, not to the input. Sources: `42/lite.json` and `42/baked.json`.
+Blender's collapse decimator kept 99.89% (chest) and 99.43% (pump) silhouette IoU against the full prediction at 50°. Baking full-density color onto the 10k mesh cut mean absolute RGB error from 18.8 to 0.8 (chest) and from 15.9 to 1.4 (pump), in 8-bit values. This measures fidelity to the prediction, not to the input. Only seed 42 was baked. Sources: `42/lite.json`, `42/baked.json` and `137/lite.json`.
 
 A 2048² RGBA8 map is about 16 MiB uncompressed before mipmaps. That figure is calculated, not measured in Unreal. A block-compressed import would be smaller. The baked map holds lighting from the input image and has no normal, roughness or metal maps.
 
@@ -100,7 +103,19 @@ Per-call times exclude model loading, GLB writing and transfer. Session cost is 
 
 ## Worked checklist
 
-Follow these steps for one new prop. The commands match the TRELLIS study. Run them from a copy of `colab-probe/2bded81f-models` with `colab-probe/2bded81f` beside it.
+The commands replay the TRELLIS benchmark. Run them from a copy of `colab-probe/2bded81f-models` with a copy of `colab-probe/2bded81f` beside it. Set up the shell once, for both the live and the offline path:
+
+```bash
+export SCR="$(mktemp -d "${SCRATCH_ROOT:?set to a scratch directory}/trellis.XXXXXXXX")"
+export TMPDIR="$SCR" UV_CACHE_DIR="$SCR/uv"
+export BL="${BLENDER:?set to the Blender 5.2.1 executable}" PY="$SCR/env/bin/python"
+uv venv "$SCR/env" --python 3.12
+uv pip install --python "$PY" numpy==2.5.5 scipy==1.18.1 pillow==13.0.0 trimesh==5.2.5 shapely==2.2.0
+```
+
+Keep `SCRATCH_ROOT` on the external scratch volume under the [storage rules](assets.md#storage-rules).
+
+**Adapting to a new prop.** The scripts are hard-wired to `chest.png` and `valve.png`. `start.sh` uploads those two names, `infer.py` loops over them, and `unpack.py` copies the benchmark controls into each seed folder. For a new prop, change the name list in `start.sh`, `infer.py`, `unpack.py`, `simplify.py`, `bake.py` and the stats scripts. Give the new control its own `originals.py` geometry, and set its camera center and `ortho_scale` in `render.py`, `simplify.py` and `bake.py` so the whole object fits. The wheel test and its 1.055 clip height apply only to the pump. Without a modeled original, skip `fit.py` and the IoU scores. Align the mesh by hand in Blender and judge it side by side with the input at the same views.
 
 ### 1. Prepare an isolated input
 
@@ -119,21 +134,19 @@ Make no purchase and add no new authorization. Run only with an already authenti
 
 ### 4. Start and stop only the new runtime
 
-Set `BL` to the Blender 5.2.1 executable and `PY` to a Python 3.12 venv with numpy 2.5.5, scipy 1.18.1, pillow 13.0.0, trimesh 5.2.5 and shapely 2.2.0. Keep large intermediates in a fresh scratch directory under the [storage rules](assets.md#storage-rules).
-
-`start.sh` names its session `prop-<random>`, writes the name to `$SCR/session` and stops that session alone in an `EXIT` trap. It never touches other sessions.
+`start.sh` names its session `prop-<random>` and writes the name to `$SCR/session` before creating it. Its `EXIT` trap runs `colab stop -s` on that name alone. It never uses `colab stop --all`.
 
 ```bash
-export SCR="$(mktemp -d "${SCRATCH_ROOT:?set to a scratch directory}/trellis.XXXXXXXX")"
+colab sessions > "$SCR/before.txt"   # sessions that already exist
 colab usage
 bash start.sh
 "$PY" unpack.py && "$PY" orient.py
-colab usage   # confirm zero active assignments for this session
+colab sessions                       # the name in $SCR/session must be gone
 ```
 
-`unpack.py` checks every returned mesh and input against the runtime's hashes. If a step fails, the trap still stops the session. Confirm that with `colab usage` before trying again.
+`unpack.py` checks every returned mesh and input against the runtime's hashes. The trap is set only after `colab new` returns. If creation fails or times out, or the name is still listed afterwards, stop that session yourself with `colab stop -s "$(cat "$SCR/session")"`. Leave every session in `before.txt` alone. `colab usage` reports the whole account, so use it for balance and rate, not to identify this session.
 
-Without new units, replay the retained raw GLBs and skip this step.
+Without new units, skip this step and replay the retained raw GLBs.
 
 ### 5. Inspect in Blender
 
@@ -159,7 +172,7 @@ Open `Comparison.html` and check each seed at **Game 50°**, **Rear**, **Clay** 
 
 ### 8. Check that the study restores
 
-Run `"$PY" overview.py` and `"$PY" report.py`. Compare the new `results.json` hashes and metrics with the recorded ones. Confirm `Comparison.html` opens offline. Before relying on the evidence copy, restore it to a clean location and repeat the replay, following [storage rules](assets.md#storage-rules) 3 and 4.
+Restore the evidence copy to a clean location, following [storage rules](assets.md#storage-rules) 3 and 4. Before replaying, run `shasum -a 256 -c SHA256SUMS` in the copy to check the inputs, raw GLBs and retained metrics. Keep the retained `42/metrics.json`, `42/lite.json`, `42/baked.json`, `137/metrics.json` and `137/lite.json` aside, then run steps 5–7, `"$PY" overview.py` and `"$PY" report.py`. Compare the regenerated files with the retained ones. Confirm `Comparison.html` opens offline. `results.json` is not regenerated offline, so it does not prove the replay.
 
 ### 9. Reject or keep
 
