@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Opt-in reuse of a finished scripts/mac package for one exact revision.
+# usage: scripts/package-cache find <base> <sha>   prints the newest matching app
+#        scripts/package-cache mark <base> <app> <sha> marks a finished package
+# A package counts only when it is the owner's own mac.XXXXXXXX folder directly
+# under <base>, its marker names the full revision and the app is complete.
+# Markers hold a revision and nothing else, so they cannot point anywhere.
+set -euo pipefail
+app_path=Undercast/Saved/StagedBuilds/Mac/Undercast.app
+marker=try-revision
+
+valid_sha() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
+
+complete() { # <app>
+  [ -f "$1/Contents/Info.plist" ] && [ -f "$1/Contents/MacOS/Undercast" ] &&
+    [ -x "$1/Contents/MacOS/Undercast" ] &&
+    [ -s "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak" ] &&
+    [ -s "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.ucas" ] &&
+    [ -s "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.utoc" ]
+}
+
+find_package() { # <base> <sha>
+  local base sha real best='' session name app line extra
+  base=$1 sha=$2
+  valid_sha "$sha" || return 1
+  real=$(cd "$base" 2> /dev/null && pwd -P) || return 1
+  for session in "$real"/mac.????????; do
+    name=${session##*/}
+    [[ $name =~ ^mac\.[A-Za-z0-9]{8}$ ]] || continue
+    [ -d "$session" ] && [ ! -L "$session" ] && [ -O "$session" ] || continue
+    [ -f "$session/$marker" ] && [ ! -L "$session/$marker" ] && [ -O "$session/$marker" ] || continue
+    line='' extra=''
+    { IFS= read -r line && IFS= read -r extra; } < "$session/$marker" || true
+    [ "$line" = "$sha" ] && [ -z "$extra" ] || continue
+    app=$session/$app_path
+    # Every component must be a real folder inside this session.
+    [ "$(cd "$app" 2> /dev/null && pwd -P)" = "$app" ] || continue
+    complete "$app" || continue
+    if [ -z "$best" ] || [ "$session/$marker" -nt "$best/$marker" ]; then best=$session; fi
+  done
+  [ -n "$best" ] || return 1
+  echo "$best/$app_path"
+}
+
+mark_package() { # <base> <app> <sha>
+  local real app sha session
+  app=$2 sha=$3
+  valid_sha "$sha" || { echo "package-cache: not a full revision: $sha" >&2; return 1; }
+  real=$(cd "$1" 2> /dev/null && pwd -P) || { echo "package-cache: no base $1" >&2; return 1; }
+  session=${app%/"$app_path"}
+  [[ ${session#"$real"/} =~ ^mac\.[A-Za-z0-9]{8}$ ]] &&
+    [ "$(cd "$app" 2> /dev/null && pwd -P)" = "$app" ] && [ -O "$session" ] &&
+    complete "$app" || { echo "package-cache: not a finished package: $app" >&2; return 1; }
+  printf '%s\n' "$sha" > "$session/$marker.tmp"
+  mv -f "$session/$marker.tmp" "$session/$marker"
+}
+
+case "$# ${1:-}" in
+  "3 find") find_package "$2" "$3" ;;
+  "4 mark") mark_package "$2" "$3" "$4" ;;
+  *) echo "usage: scripts/package-cache <find <base> <sha>|mark <base> <app> <sha>>" >&2; exit 2 ;;
+esac

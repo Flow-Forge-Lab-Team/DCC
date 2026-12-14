@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Run main, a PR or a branch locally, with no production access. Owner-run.
-# usage: scripts/try <main|PR number|branch>; all digits means a PR number
+# usage: scripts/try [--reuse] <main|PR number|branch>; all digits means a PR number
+# --reuse reopens this revision's finished package if one exists and marks a
+# fresh one for next time. Without it every run builds fresh.
 set -euo pipefail
-ref=${1:?usage: scripts/try <main|PR number|branch>; all digits means a PR number}
+reuse=
+if [ "${1:-}" = --reuse ]; then reuse=1; shift; fi
+ref=${1:?usage: scripts/try [--reuse] <main|PR number|branch>; all digits means a PR number}
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 dir=${TRY_DIR:-${TMPDIR:-/tmp}/try-$(basename "$root")}
 rev=FETCH_HEAD
@@ -18,6 +22,12 @@ case $ref in
     fi ;;
   *) git -C "$root" fetch -q origin "pull/$ref/head" ;;
 esac
+sha=$(git -C "$root" rev-parse --verify "$rev^{commit}")
+base=/Volumes/SamsungDev/AgentScratch/DCC
+if [ -n "$reuse" ] && app=$("$root/scripts/package-cache" find "$base" "$sha"); then
+  echo "try: $ref at ${sha:0:7} reusing $app"
+  exec open "$app"
+fi
 # Never force: a try folder with changes in it is left alone.
 if [ ! -e "$dir" ]; then
   git -C "$root" worktree remove "$dir" 2> /dev/null || true # deleted but still registered
@@ -25,6 +35,10 @@ elif ! git -C "$root" worktree remove "$dir" 2> /dev/null; then
   echo "scripts/try: $dir has changes or isn't a try checkout; save or move them, then run it again" >&2
   exit 1
 fi
-git -C "$root" worktree add -q --detach "$dir" "$rev"
+git -C "$root" worktree add -q --detach "$dir" "$sha"
 echo "try: $ref at $(git -C "$dir" rev-parse --short HEAD) in $dir"
-exec "$dir/scripts/mac" --play
+[ -n "$reuse" ] || exec "$dir/scripts/mac" --play
+# Any revision's scripts/mac prints its app last; mark it only after success.
+app=$("$dir/scripts/mac" | tee /dev/stderr | tail -n 1)
+"$root/scripts/package-cache" mark "$base" "$app" "$sha"
+exec open "$app"
