@@ -41,11 +41,6 @@ done
   -AdditionalCookerOptions="-ZenDataPath=$session/Zen -LocalDataCachePath=$session/ddc"
 app=$session/Undercast/Saved/StagedBuilds/Mac/Undercast.app
 test -x "$app/Contents/MacOS/Undercast"
-# scripts/try --reuse passes the revision; mark it only for an unmodified checkout.
-if [ -n "${TRY_REVISION:-}" ] && [ "$(git rev-parse HEAD)" = "$TRY_REVISION" ] &&
-  [ -z "$(git status --porcelain)" ]; then
-  scripts/package-cache mark "$session" "$TRY_REVISION"
-fi
 echo "$app"
 if [[ ${1:-} == --play ]]; then open "$app"; fi
 if [[ ${1:-} == --test ]]; then

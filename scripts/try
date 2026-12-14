@@ -23,8 +23,8 @@ case $ref in
   *) git -C "$root" fetch -q origin "pull/$ref/head" ;;
 esac
 sha=$(git -C "$root" rev-parse --verify "$rev^{commit}")
-if [ -n "$reuse" ] &&
-  app=$("$root/scripts/package-cache" find /Volumes/SamsungDev/AgentScratch/DCC "$sha"); then
+base=/Volumes/SamsungDev/AgentScratch/DCC
+if [ -n "$reuse" ] && app=$("$root/scripts/package-cache" find "$base" "$sha"); then
   echo "try: $ref at ${sha:0:7} reusing $app"
   exec open "$app"
 fi
@@ -37,5 +37,8 @@ elif ! git -C "$root" worktree remove "$dir" 2> /dev/null; then
 fi
 git -C "$root" worktree add -q --detach "$dir" "$sha"
 echo "try: $ref at $(git -C "$dir" rev-parse --short HEAD) in $dir"
-if [ -n "$reuse" ]; then export TRY_REVISION=$sha; fi
-exec "$dir/scripts/mac" --play
+[ -n "$reuse" ] || exec "$dir/scripts/mac" --play
+# Any revision's scripts/mac prints its app last; mark it only after success.
+app=$("$dir/scripts/mac" | tee /dev/stderr | tail -n 1)
+"$root/scripts/package-cache" mark "$base" "$app" "$sha"
+exec open "$app"

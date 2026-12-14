@@ -20,20 +20,20 @@ package() { # <name>: a complete staged app
   touch "$a/Contents/Info.plist"
   printf '#!/bin/sh\n' > "$a/Contents/MacOS/Undercast"
   chmod +x "$a/Contents/MacOS/Undercast"
-  echo pak > "$a/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak"
+  for f in pak ucas utoc; do echo "$f" > "$a/Contents/UE/Undercast/Content/Paks/Undercast-Mac.$f"; done
 }
 
 miss "$sha" "an empty base"
 package mac.AAAAAAAA
 miss "$sha" "a package without a marker"
-"$cache" mark "$base/mac.AAAAAAAA" "$sha"
+"$cache" mark "$base" "$base/mac.AAAAAAAA/$app" "$sha"
 hit "$sha" "$base/mac.AAAAAAAA/$app"
 miss "$other" "a different revision"
 miss "${sha:0:12}" "a short revision"
 
 # The newest marked package wins.
 package mac.BBBBBBBB
-"$cache" mark "$base/mac.BBBBBBBB" "$sha"
+"$cache" mark "$base" "$base/mac.BBBBBBBB/$app" "$sha"
 touch -t 202001010000 "$base/mac.AAAAAAAA/try-revision"
 hit "$sha" "$base/mac.BBBBBBBB/$app"
 rm -rf "$base/mac.BBBBBBBB"
@@ -46,11 +46,24 @@ mv "$base/mac.AAAAAAAA/$app/Contents/UE" "$tmp/ue"
 miss "$sha" "an app without its content"
 package mac.CCCCCCCC
 rm "$base/mac.CCCCCCCC/$app/Contents/MacOS/Undercast"
-if "$cache" mark "$base/mac.CCCCCCCC" "$sha" 2> /dev/null; then fail "marked a failed build"; fi
+if "$cache" mark "$base" "$base/mac.CCCCCCCC/$app" "$sha" 2> /dev/null; then fail "marked a failed build"; fi
 [ ! -e "$base/mac.CCCCCCCC/try-revision" ] || fail "a failed build left a marker"
 mv "$tmp/ue" "$base/mac.AAAAAAAA/$app/Contents/UE"
+paks=$base/mac.AAAAAAAA/$app/Contents/UE/Undercast/Content/Paks
+mv "$paks/Undercast-Mac.ucas" "$tmp/ucas"
+miss "$sha" "an app without its IoStore container"
+mv "$tmp/ucas" "$paks/Undercast-Mac.ucas"
 hit "$sha" "$base/mac.AAAAAAAA/$app"
-if "$cache" mark "$base/mac.AAAAAAAA" "main" 2> /dev/null; then fail "marked a branch name"; fi
+if "$cache" mark "$base" "$base/mac.AAAAAAAA/$app" "main" 2> /dev/null; then fail "marked a branch name"; fi
+# Only an app in the expected layout under the base can be marked.
+mkdir -p "$tmp/elsewhere"
+cp -R "$base/mac.AAAAAAAA" "$tmp/elsewhere/mac.EEEEEEEE"
+rm "$tmp/elsewhere/mac.EEEEEEEE/try-revision"
+for wrong in "$tmp/elsewhere/mac.EEEEEEEE/$app" "$base/mac.AAAAAAAA/$app/../../Mac/Undercast.app" "mac.AAAAAAAA/$app"; do
+  if (cd "$base" && "$cache" mark "$base" "$wrong" "$other" 2> /dev/null); then fail "marked $wrong"; fi
+done
+[ ! -e "$tmp/elsewhere/mac.EEEEEEEE/try-revision" ] || fail "marked outside the base"
+miss "$other" "an app marked from the wrong place"
 
 # Malformed markers never match and are only read, never run.
 marker=$base/mac.AAAAAAAA/try-revision
