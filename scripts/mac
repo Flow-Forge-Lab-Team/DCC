@@ -42,16 +42,17 @@ done
 app=$session/Undercast/Saved/StagedBuilds/Mac/Undercast.app
 test -x "$app/Contents/MacOS/Undercast"
 echo "$app"
-if [[ ${1:-} == --play ]]; then open "$app"; fi
+# Temporary workaround for the UE 5.8.2 Mac LLM shutdown race (docs/mac-startup.md).
+if [[ ${1:-} == --play ]]; then open "$app" --args -LLM; fi
 if [[ ${1:-} == --test ]]; then
-  "$app/Contents/MacOS/Undercast" -SnowTest -unattended -windowed -ResX=1440 -ResY=900 \
+  "$app/Contents/MacOS/Undercast" -LLM -SnowTest -unattended -windowed -ResX=1440 -ResY=900 \
     -NoSplash -NoSound -stdout > "$session/snow.log" 2>&1
   grep -F 'Snow test passed' "$session/snow.log"
-  "$app/Contents/MacOS/Undercast" -RescueTest -RenderOffscreen -unattended -windowed -ResX=1440 -ResY=900 \
+  "$app/Contents/MacOS/Undercast" -LLM -RescueTest -RenderOffscreen -unattended -windowed -ResX=1440 -ResY=900 \
     -NoSplash -NoSound -stdout > "$session/test.log" 2>&1
-  "$app/Contents/MacOS/Undercast" -ApartmentTest -unattended -windowed -ResX=1440 -ResY=900 \
+  "$app/Contents/MacOS/Undercast" -LLM -ApartmentTest -unattended -windowed -ResX=1440 -ResY=900 \
     -NoSplash -NoSound -stdout > "$session/apartment.log" 2>&1
-  "$app/Contents/MacOS/Undercast" -ApartmentTest -PortraitTest -unattended -windowed \
+  "$app/Contents/MacOS/Undercast" -LLM -ApartmentTest -PortraitTest -unattended -windowed \
     -ResX=1440 -ResY=900 -NoSplash -NoSound -stdout > "$session/portrait.log" 2>&1
   if grep -E 'Failed to compile Material|Invalid shader map ID' "$session/portrait.log"; then
     echo "Packaged material fell back to a default shader." >&2
@@ -61,11 +62,11 @@ if [[ ${1:-} == --test ]]; then
   grep -F 'Apartment test passed' "$session/apartment.log"
   grep -F 'Rescue test passed' "$session/test.log"
 
-  "$app/Contents/MacOS/Undercast" -NightTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+  "$app/Contents/MacOS/Undercast" -LLM -NightTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
     -NoSplash -NoSound -stdout > "$session/night.log" 2>&1
   grep -F 'Night test passed' "$session/night.log"
 
-  "$app/Contents/MacOS/Undercast" -PumpTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+  "$app/Contents/MacOS/Undercast" -LLM -PumpTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
     -NoSplash -NoSound -stdout > "$session/pump.log" 2>&1
   grep -F 'Pump test passed' "$session/pump.log"
 fi
