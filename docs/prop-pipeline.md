@@ -115,7 +115,7 @@ uv pip install --python "$PY" numpy==2.5.5 scipy==1.18.1 pillow==13.0.0 trimesh=
 
 Keep `SCRATCH_ROOT` on the external scratch volume under the [storage rules](assets.md#storage-rules).
 
-**Adapting to a new prop.** The scripts are hard-wired to `chest.png` and `valve.png`. `start.sh` uploads those two names, `infer.py` loops over them, and `unpack.py` copies the benchmark controls into each seed folder. For a new prop, change the name list in `start.sh`, `infer.py`, `unpack.py`, `simplify.py`, `bake.py` and the stats scripts. Give the new control its own `originals.py` geometry, and set its camera center and `ortho_scale` in `render.py`, `simplify.py` and `bake.py` so the whole object fits. The wheel test and its 1.055 clip height apply only to the pump. Without a modeled original, skip `fit.py` and the IoU scores. Align the mesh by hand in Blender and judge it side by side with the input at the same views.
+**Adapting to a new prop.** The scripts are hard-wired to `chest.png` and `valve.png`. `start.sh` uploads those two names, `infer.py` loops over them, and `unpack.py` copies the benchmark controls into each seed folder. For a new prop, change the prop name list in every script that names `chest` or `valve`: in this folder `start.sh`, `infer.py`, `unpack.py`, `simplify.py`, `bake.py`, `lite_stats.py`, `baked_stats.py`, `overview.py` and `report.py`, and in the baseline copy `originals.py`, `prepare.py`, `fit.py`, `render.py`, `inspect_mesh.py` and `measure.py`. Model the new control in `originals.py` and set its camera center and `ortho_scale` in `render.py`, `simplify.py` and `bake.py` so the whole object fits. Then, in the baseline copy, run `render.py -- control` and `prepare.py` to make the new control views and input PNG before `unpack.py` copies them into each seed folder. The wheel test and its 1.055 clip height apply only to the pump. Without a modeled original, skip `fit.py` and the IoU scores. Align the mesh by hand in Blender and judge it side by side with the input at the same views.
 
 ### 1. Prepare an isolated input
 
@@ -144,7 +144,7 @@ bash start.sh
 colab sessions                       # the name in $SCR/session must be gone
 ```
 
-`unpack.py` checks every returned mesh and input against the runtime's hashes. The trap is set only after `colab new` returns. If creation fails or times out, or the name is still listed afterwards, stop that session yourself with `colab stop -s "$(cat "$SCR/session")"`. Leave every session in `before.txt` alone. `colab usage` reports the whole account, so use it for balance and rate, not to identify this session.
+`unpack.py` checks every returned mesh and input against the runtime's hashes. The trap is set only after `colab new` returns. If creation fails or times out, or the name is still listed afterwards, run `colab sessions` and compare it with `before.txt`. Stop only a session that is new since `before.txt`, by its recorded name or, if it shows no name, by its endpoint: `colab stop -s <name-or-endpoint>`. Run `colab sessions` again to confirm it is gone. Leave every session in `before.txt` alone. If you cannot tell which session is new, stop nothing and ask the account owner. `colab usage` reports the whole account, so use it for balance and rate, not to identify this session.
 
 Without new units, skip this step and replay the retained raw GLBs.
 
