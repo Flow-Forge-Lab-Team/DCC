@@ -76,8 +76,9 @@ a file that does not exist, or words the file does not hold.
 ## Reply format
 
 First line: `VERDICT: APPROVE` when you have no blocker and no should,
-otherwise `VERDICT: CHANGES`. Then one line per finding, numbered
-{seat}-1, {seat}-2 and so on:
+otherwise `VERDICT: CHANGES`. Second line: `READ: <token>`, copied from the first line of `{read}`.
+A reply without that token counts as no review.
+Then one line per finding, numbered {seat}-1, {seat}-2 and so on:
 
 {seat}-1 [blocker|should] <file>:<line> <what is wrong>. Fails when: <the input or state, and the wrong result>. Fix: <the smallest fix>. Cites: <citation>
 
@@ -123,7 +124,9 @@ script drops every new finding line in this reply.
 ## Reply format
 
 First line: `VERDICT: APPROVE` when every finding above is resolved,
-otherwise `VERDICT: CHANGES`. Then one line per finding, by its id:
+otherwise `VERDICT: CHANGES`. Second line: `READ: <token>`, copied from the first line of `{read}`.
+A reply without that token counts as no review.
+Then one line per finding, by its id:
 `<id> resolved` or `<id> still open: <what is still wrong>`.
 
 Write nothing else.
@@ -160,8 +163,10 @@ a valid `Cites:` citation, continuing your numbering at {seat}-{next}. Any
 ## Reply format
 
 First line: `VERDICT: APPROVE` when every finding above is resolved and you
-have no new blocker on fix lines, otherwise `VERDICT: CHANGES`. Then one line
-per finding: `<id> resolved`, `<id> still open: <reason>`, or:
+have no new blocker on fix lines, otherwise `VERDICT: CHANGES`.
+Second line: `READ: <token>`, copied from the first line of `{read}`.
+A reply without that token counts as no review.
+Then one line per finding: `<id> resolved`, `<id> still open: <reason>`, or:
 
 {seat}-{next} [blocker] <file>:<line> <what is wrong>. Fails when: <input/state and wrong result>. Fix: <smallest fix>. Cites: <citation>
 
