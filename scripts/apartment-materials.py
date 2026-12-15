@@ -532,6 +532,10 @@ chapter_cue("Bruise", .57, lambda t,w: (.59*sin(tau*(121-92*t)*t)+2*w)*exp(-9*t)
 chapter_cue("Chitter", .75, lambda t,w: (.18*sin(tau*(138+159*t)*t)+w)*sin(23*t)**2)
 chapter_cue("Bloom", 1.1, lambda t,w: (.25*sin(tau*(350+200*t)*t)+.1*w)*sin(2.85*t)**2)
 
+# Offline character dialogue, imported alongside the rest of the chapter.
+for clip in sorted((Path(__file__).parent / "Voices").glob("VC*.wav")):
+    import_source(clip)
+
 # Spillway contacts. Keep the first transient distinct even on small speakers.
 chapter_cue("Silver", .34, lambda t,w: .9*w*exp(-24*t) + .29*sin(tau*(1175-139*t)*t)*exp(-17*t)
             + .11*(sin(tau*2349*t)+sin(tau*3520*t))*exp(-14*t))

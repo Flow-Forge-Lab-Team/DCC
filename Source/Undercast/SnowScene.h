@@ -33,6 +33,7 @@ public:
     Equipment PreviewGear;
     SpillwayPads Pads;
     bool InDrill=false, Second=false;
+    const CastLine* RoomLine=nullptr;
     double FocusX = 1200, FocusY = 680, Zoom = 1;
 private:
     UPROPERTY() TObjectPtr<class UAudioComponent> Machinery;
@@ -43,8 +44,14 @@ private:
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> Effects;
     UPROPERTY() TObjectPtr<class USoundWave> StepSound;
     UPROPERTY() TObjectPtr<class USoundWave> LandSound;
+    UPROPERTY() TObjectPtr<class UAudioComponent> SpeechAudio;
+    const CastLine* Speaking=nullptr;
+    double CaptionTime=0;
+    bool VoicePaused=false;
+    void UpdateVoice(double Dt);
+    void EnterDrill();
     void StartMachinery();
-    bool PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
+    bool PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Keys);
     void SetSecond(bool Enabled);
     void DrillTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
 #if !UE_BUILD_SHIPPING
@@ -62,6 +69,7 @@ private:
     NightExercise Route;
     int LastShot = -1;
     int TreeShot = 0;
+    bool LiftShot=false, GrateShot=false;
     double Done = 0;
     int Trial = -3;
     double Since = 0;
@@ -78,6 +86,7 @@ public:
 private:
     void DrawPump(const ASnowWalker& Walker);
     void DrawDrill(const ASnowWalker& Walker);
+    TArray<uint8> TurnFrames;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> DrillArt;
     bool CoatArt=false;
     void LoadIllustration(const TCHAR* Name,int Size=0);

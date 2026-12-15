@@ -5,6 +5,7 @@
 #include "Engine/Texture2D.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWave.h"
+#include "Misc/FileHelper.h"
 #include "UnrealClient.h"
 
 void ASnowWalker::SetSecond(bool Enabled)
@@ -35,6 +36,7 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Q.Pressed&Button::Menu) SetSecond(!Second);
     if (Keys.Retry)
     {
+        RoomLine=nullptr;
         int Gear=Drill.Gear;
         bool Hidden=Drill.Hidden;
         Drill={};
@@ -52,12 +54,17 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
         (Native ? P.Held&Button::X : PC.IsInputKeyDown(EKeys::Gamepad_FaceButton_Left)),
         (Native ? bool(P.Pressed&Button::B) : Press(EKeys::Gamepad_FaceButton_Right)) ||
         Press(EKeys::SpaceBar) || (!Drill.StoryRoom && Keys.Bag)};
-    Spillway::Input Two{{std::abs(Q.Horizontal)>.2 ? Q.Horizontal : 0.,std::abs(Q.Vertical)>.2 ? Q.Vertical : 0.},
+    Spillway::Input Two{{Q.Horizontal,Q.Vertical},
         bool(Q.Held&Button::X),bool(Q.Pressed&Button::B)};
     const auto Was=Drill;
     if (Drill.StoryRoom)
     {
         Drill.Play(Dt,One,Two,Second,Keys.Use,Q.Pressed&Button::A,Drill.Preview ? PreviewGear : Night.Gear);
+        if (Drill.Zone!=Was.Zone)
+            RoomLine=Drill.Zone==Spillway::Gallery ? &NightCast::Pump : nullptr;
+        if (Drill.Progress.Stage==Drainage::Running && Was.Progress.Stage!=Drainage::Running)
+            RoomLine=&NightCast::Win;
+        if (Drill.Defeated) RoomLine=nullptr;
         if (!Drill.Preview)
         {
             Night.Drain=Drill.Progress;
@@ -77,7 +84,7 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.Decoy>Was.Decoy) Sound(5,1.47f);
     if (Drill.Jack.Dodge>Was.Jack.Dodge || Drill.Cat.Dodge>Was.Cat.Dodge) Sound(1,.84f);
     if (Drill.Jack.Strike && !Was.Jack.Strike) Sound(1,1.38f-.17f*Drill.Gear);
-    if (Drill.Contact) UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear],Drill.Connected ? .8f : .27f);
+    if (Drill.Contact && Drill.Connected) UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear],.8f);
     if (Drill.Rush==Spillway::Charging && Was.Rush!=Drill.Rush) Sound(1,.71f);
     if (Drill.Tricks>Was.Tricks) UGameplayStatics::PlaySound2D(this,DrillEffects[4],.86f);
     if (Drill.Cat.Streak>Was.Cat.Streak) Sound(4,1.46f);
@@ -103,7 +110,8 @@ void ASnowWalker::DrillTest(APlayerController& PC)
         }
     };
     if (Frame==7) Require(Menu && Pads.One.Device && !Pads.Two.Device && !SpillwayPad::CurrentPlayStation());
-    if (Frame==35) Require(!Pads.One.PlayStation && SpillwayPad::CurrentPlayStation());
+    if (Frame==35) Require(!Pads.One.PlayStation && SpillwayPad::CurrentPlayStation() &&
+        RoomLine==&NightCast::Practice && Drill.Jack.Look.Y>.14 && Drill.Cat.Look.Y>.14);
     if (Frame==9) Require(Menu && !Pads.One.Device && !Pads.Two.Device);
     if (Frame==10) { Require(Menu && Pads.One.Device && Pads.Two.Device); PausedAt=Night.Time; }
     if (!GIsDumpingMovie && (Frame==7 || Frame==9 || Frame==12))
@@ -112,9 +120,11 @@ void ASnowWalker::DrillTest(APlayerController& PC)
         !Pads.One.PlayStation && Pads.Two.PlayStation);
     if (!GIsDumpingMovie && (Frame==53 || Frame==604 || Frame==623 || Frame==681 || Frame==706))
         FScreenshotRequest::RequestScreenshot(TEXT("PadLayout"),false,true);
-    if (Frame==83) Require(Drill.Hidden && Drill.Jack.Streak==1 && Drill.Cat.Streak==1);
+    if (Frame==83) Require(Drill.Hidden && Drill.Jack.Streak==1 && Drill.Cat.Streak==1 &&
+        Drill.Mobs[0].Life<Drill.PracticeLife);
     if (Frame==225) Require(Drill.Links==1 && Drill.Together>0);
-    if (Frame==311) Require(Drill.Gear==3 && Drill.Jack.Streak==4);
+    if (Frame==311) Require(Drill.Gear==3 && Drill.Jack.Streak==4 && !Drill.Mobs[0].Life &&
+        Drill.Knockouts==1 && Drill.Mobs[0].Respawn>0);
     if (!GIsDumpingMovie && (Frame==73 || Frame==149 || Frame==225 || Frame==306 || Frame==336))
         FScreenshotRequest::RequestScreenshot(TEXT("Spillway"),false,true);
     if (Frame==347) Require(Drill.Jack.At.X>739);
@@ -175,6 +185,13 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     const auto& Bag=G.Preview ? W.PreviewGear : W.Night.Gear;
     const bool Coat=G.StoryRoom && Bag.Equipped(Equipment::Coat::Oilskin);
     const bool Flow=G.StoryRoom && G.Progress.Stage==Drainage::Running;
+    constexpr int Poses=24*48;
+    if (!TurnFrames.Num())
+    {
+        FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Turns.bin");
+        if (!FFileHelper::LoadFileToArray(TurnFrames,*File) || TurnFrames.Num()!=17*Poses*8)
+            UE_LOG(LogTemp,Fatal,TEXT("Missing character poses"));
+    }
     if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==15)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
@@ -223,12 +240,24 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         DrawTexture(DrillArt[Sheet],X0+(X-96*Scale)*K,Y0+(Y-137*Scale)*K,192*Scale*K,192*Scale*K,
             Cell%16/16.f,float(Cell/16)/Rows,1.f/16,1.f/Rows,Tint);
     };
+    // The 24 bearings share trimmed atlases. Each entry stores atlas X/Y
+    // (little endian), width, height and the crop offset in the original cell.
+    auto PoseSprite=[&](int Sheet,int Pose,float X,float Y,float Size,FLinearColor Tint=FLinearColor::White) {
+        const bool Echo=Sheet==10;
+        int Bank=Echo ? (Coat ? 13 : 9) : Sheet==4 ? 8 : Sheet+(Coat ? 4 : 0);
+        auto* F=TurnFrames.GetData()+8*(Bank*Poses+Pose);
+        if (!F[4] || !F[5]) return;
+        UTexture2D* Atlas=DrillArt[Sheet];
+        float DX=1.f/Atlas->GetSizeX(), DY=1.f/Atlas->GetSizeY(), Scale=K*Size;
+        DrawTexture(Atlas,X0+X*K-(96-48*int(Echo)-F[6])*Scale,Y0+Y*K-(137-48*int(Echo)-F[7])*Scale,
+            F[4]*Scale,F[5]*Scale,(F[0]+256*F[1])*DX,(F[2]+256*F[3])*DY,F[4]*DX,F[5]*DY,Tint);
+    };
     auto Hero=[&](const Spillway::Player& P,int Kind) {
         bool Cat=Kind==4;
         float X=P.At.X,Y=P.At.Y;
         const auto& T=Spillway::Takes[Kind];
         int Frame=5-std::abs(int(G.Time*7)%10-5);
-        if (P.Dodge) Frame=36+int(12*(1-P.Dodge/Spillway::DodgeTime));
+        if (P.Dodge) Frame=36+std::min(11,int(12*(1-P.Dodge/Spillway::DodgeTime)));
         else if (P.Strike)
         {
             bool Windup=P.Strike<T.Contact;
@@ -240,17 +269,10 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
         else if (P.Running) Frame=6+int(P.Distance*14/(Cat ? 59 : 118))%14;
         if (P.Hurt) Soft(X,Y-38,165,154,{1,.06,.03,float(P.Hurt*1.9)});
-        int Pose=48*Facing(P.Look)+Frame;
-        Sprite(Kind,Pose,24,X,Y,Cat ? .632f : 1.54f);
+        int Pose=48*G.Bearing(P.Look)+Frame;
+        PoseSprite(Kind,Pose,X,Y,Cat ? .632f : 1.54f);
         if (G.StoryRoom && !Cat && G.Progress.Active(Bag))
-        {
-            // Depth-tested with each coat pose. The 96 px overlay starts
-            // 48 px into the body cell, whose ground anchor is (96,137).
-            int Cell=Kind*384+Pose;
-            float Scale=1.54f*K;
-            DrawTexture(DrillArt[10],X0+X*K-48*Scale,Y0+Y*K-89*Scale,96*Scale,96*Scale,
-                Cell%32/32.f,float(Cell/32)/48,1.f/32,1.f/48);
-        }
+            PoseSprite(10,Kind*Poses+Pose,X,Y,1.54f);
     };
     auto Marker=[&](const Spillway::Player& P,bool Cat,FLinearColor C) {
         float X=P.At.X,Y=P.At.Y;
@@ -331,7 +353,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             float Fade=std::min(1.,G.Decoy*3);
             Soft(G.EchoAt.X,G.EchoAt.Y-50,134,168,{.02,.72,1,.5f*Fade});
             Ring(G.EchoAt.X,G.EchoAt.Y,37,3,{.24,1,1,.84f*Fade});
-            Sprite(G.EchoGear,48*Facing(G.EchoLook),24,G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
+            PoseSprite(G.EchoGear,48*G.Bearing(G.EchoLook),G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
         }
     }
     struct Actor { Spillway::Point At; int Index; };
@@ -431,14 +453,15 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             Fast ? FLinearColor(.57,.84,1,Alpha) : FLinearColor(1,1,1,Alpha);
         Sprite(Cap ? 6 : 5,Cap ? Frame : 16*Facing(G.To(A.At,Target))+Frame,Cap ? 1 : 8,
             A.At.X,A.At.Y-Lift,Scale,Tint);
-        if (G.StoryRoom && G.Live && E.Flash && !G.Hidden)
+        if (G.Live && !G.Hidden && (!G.StoryRoom || E.Flash))
         {
             float Y=A.At.Y-70*Scale;
-            for (int J=0; J<E.Life; ++J)
+            int Slots=G.StoryRoom ? E.Life : G.PracticeLife;
+            for (int J=0; J<Slots; ++J)
             {
-                float X=A.At.X+8*(J-(E.Life-1)*.5);
-                Line(X-3,Y,X+3,Y,7,Ink);
-                Line(X-2,Y,X+2,Y,3,Gold);
+                float X=A.At.X+9*(J-(Slots-1)*.5);
+                Line(X-4,Y,X+4,Y,9,Ink);
+                if (J<E.Life) Line(X-3,Y,X+3,Y,5,E.Flash ? White : Gold);
             }
         }
         if (E.Flash>0)
@@ -465,7 +488,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     constexpr double Hold[]={.115,.15,.19,.23};
     if (Age>=0 && Age<Hold[G.Gear])
     {
-        double U=Age/Hold[G.Gear], A=Facing(G.Jack.Look)*PI/4;
+        double U=Age/Hold[G.Gear], A=atan2(G.Jack.Look.X,G.Jack.Look.Y);
         auto Tip=[&](double R,double Turn,double Lift) {
             auto P=G.Along(G.Jack.At,{sin(A+Turn),cos(A+Turn)},R);
             P.Y-=Lift;
@@ -580,7 +603,8 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     Text(W.Pad ? FString::Printf(TEXT("%s    Reset       %s    Rooms"),JackPad.Y,JackPad.Menu) :
         TEXT("R    Reset       Tab    Rooms"),1475,86,23,White);
     Text(W.Pad ? TEXT("D-pad down    Hide HUD") : TEXT("H    Hide HUD"),163,86,23,White);
-    Text(G.Rush==G.Down ? TEXT("Crossfire!") : Pair ? TEXT("Hit the same target together to stun the room.") :
-        TEXT("Lead the charge into a purple pulse."),836,53,26,White);
-    if (G.Tricks) Text(FString::Printf(TEXT("Crossfires    %d"),G.Tricks),836,87,22,Gold);
+    Text(FString::Printf(TEXT("Borrowed gear    /    Knockouts    %d"),G.Knockouts),836,50,26,Gold);
+    Text(G.Rush==G.Down ? TEXT("Crossfire!") : G.Rush==G.Aiming ? TEXT("Lead the charge into a purple pulse.") :
+        Pair ? TEXT("Hit the same target together to stun the room.") :
+        TEXT("Empty the gold bars. Targets get back up."),836,86,24,White);
 }

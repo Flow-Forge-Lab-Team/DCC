@@ -470,8 +470,11 @@ static void servicePassage()
         auto inspect=[&]() {
             NightExercise walk;
             for (int i=0;i<200 && !n.Talking();++i) n.Advance(r,.08,walk.Next(n,r,.08));
-            assert(n.Talking() && n.Nearby(r)==Q::Passage);
-            n.Advance(r,.08,alt);
+            assert(n.Talking() && n.Nearby(r)==Q::Passage && n.Speech.front().Voice==&NightCast::Grate);
+            // Dismissing the line while still holding the approach direction
+            // must leave both choices available. A fresh move cancels below.
+            n.Advance(r,.08,{.9,.08,false,true});
+            n.Advance(r,.08,{.9,.08});
             assert(n.Screen==Q::ChoosePassage && !n.Clear(881,380));
         };
         inspect();
@@ -507,7 +510,7 @@ static void servicePassage()
         else
         {
             n.Advance(r,2,use);
-            assert(n.Away() && n.Talking() && n.Speech.front().Who==Q::Duchess);
+            assert(n.Away() && n.Talking() && n.Speech.front().Voice==&NightCast::Chain);
             n.Advance(r,1,use);
             assert(n.Away() && n.Screen==Q::Returning);
             n.Advance(r,3,{});
@@ -788,6 +791,32 @@ int main()
     n.Go(r,Q::Station,1102,422);
     n.Advance(r,.05,use);
     assert(n.Scene==Q::Station && !n.Powered && n.Goal()==Q::Motor);
+    for (bool pass:{true,false})
+    {
+        Q station;
+        station.Choice=pass ? Q::Together : Q::Alone;
+        station.Diagram=true;
+        station.Go(r,Q::Station,1356,586);
+        if (!pass)
+        {
+            station.Advance(r,.05,use);
+            assert(station.Screen==Q::Balance);
+            for (int i=0;i<3;++i)
+            {
+                if (i) station.Advance(r,.05,alt);
+                for (int j=0;j<Q::Targets[i];++j) station.Advance(r,.05,use);
+            }
+            assert(station.Powered && station.Speech.front().Voice==&NightCast::Lift);
+            station.Advance(r,.05,use);
+            assert(station.Talking() && !station.Speech.front().Voice);
+            station.Advance(r,.05,use);
+        }
+        assert(station.Goal()==Q::Lift && station.Nearby(r)==Q::Panel);
+        for(int j=0;j<30 && station.Nearby(r)!=Q::Lift;++j)
+            station.Advance(r,.08,{-1,-.78});
+        station.Advance(r,.05,use);
+        assert(station.Scene==Q::End);
+    }
     scanRule();
     for (double dt : {.08,1./24,1./60}) { reception(true,dt); reception(false,dt); }
     return 0;

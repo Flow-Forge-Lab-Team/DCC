@@ -210,6 +210,7 @@ Copy-Item -LiteralPath (Join-Path $RepoRoot 'Config') -Destination $Project -Rec
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Undercast.uproject') -Destination $Project
 Copy-Item -LiteralPath ([System.IO.Path]::Combine($RepoRoot, 'scripts', 'apartment-materials.py')) -Destination $Project
 Copy-Item -LiteralPath ([System.IO.Path]::Combine($RepoRoot, 'Art', 'Apartment')) -Destination $Project -Recurse
+Copy-Item -LiteralPath ([System.IO.Path]::Combine($RepoRoot, 'Art', 'Voices')) -Destination $Project -Recurse
 Copy-Item -LiteralPath ([System.IO.Path]::Combine($RepoRoot, 'Art', 'Rescue')) -Destination $CastDir -Recurse
 
 $ProjectFile = Join-Path $Project 'Undercast.uproject'

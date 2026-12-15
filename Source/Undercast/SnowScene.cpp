@@ -9,6 +9,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 
@@ -63,6 +64,32 @@ void ASnowWalker::BeginPlay()
     }
 }
 
+void ASnowWalker::UpdateVoice(double Dt)
+{
+    bool Pause=Menu || Night.Screen==FNight::Inventory;
+    if (Pause!=VoicePaused && IsValid(SpeechAudio)) SpeechAudio->SetPaused(Pause);
+    VoicePaused=Pause;
+    if (Pause) return;
+
+    // Dialogue waits for Next. Room introductions run over gameplay, and
+    // expire with the clip even during silent automated playthroughs.
+    if (RoomLine && Speaking==RoomLine && (CaptionTime-=Dt)<=0) RoomLine=nullptr;
+    const CastLine* Next=InRoom || InDrill ? RoomLine :
+        Night.Talking() ? Night.Speech.front().Voice : nullptr;
+    if (Next==Speaking) return;
+    if (IsValid(SpeechAudio)) SpeechAudio->Stop();
+    SpeechAudio=nullptr;
+    Speaking=Next;
+    if (!Speaking) return;
+
+    FString Name=UTF8_TO_TCHAR(Speaking->Clip);
+    auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),*Name,*Name);
+    auto* Clip=LoadObject<USoundWave>(nullptr,*Path);
+    if (!Clip) UE_LOG(LogTemp,Fatal,TEXT("Missing voice %s"),*Name);
+    CaptionTime=Clip->GetDuration()+.25;
+    SpeechAudio=UGameplayStatics::SpawnSound2D(this,Clip);
+}
+
 void ASnowWalker::Tick(float Delta)
 {
     Super::Tick(Delta);
@@ -71,11 +98,11 @@ void ASnowWalker::Tick(float Delta)
     const double Dt = FMath::Min(Delta,.08f);
     auto Press = [PC](FKey K){ return PC->WasInputKeyJustPressed(K); };
     auto Down = [PC](FKey K){ return double(PC->IsInputKeyDown(K)); };
-    auto Stick = [PC](FKey K){
-        double V = PC->GetInputAnalogKeyState(K);
-        return FMath::Abs(V) > .2 ? V : 0.;
-    };
-    double SX = Stick(EKeys::Gamepad_LeftX), SY = Stick(EKeys::Gamepad_LeftY);
+    SpillwayPad Stick;
+    Stick.Horizontal=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
+    Stick.Vertical=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY);
+    Stick.FilterStick();
+    double SX=Stick.Horizontal, SY=Stick.Vertical;
     if (SX || SY || Press(EKeys::Gamepad_FaceButton_Right) || Press(EKeys::Gamepad_FaceButton_Top) ||
         Press(EKeys::Gamepad_FaceButton_Bottom) || Press(EKeys::Gamepad_FaceButton_Left)) Pad = true;
     if (Press(EKeys::I) || Press(EKeys::R) || Down(EKeys::W) || Down(EKeys::S) ||
@@ -88,6 +115,7 @@ void ASnowWalker::Tick(float Delta)
         Press(EKeys::I)||Press(EKeys::Gamepad_FaceButton_Right)};
     const bool Manual=Press(EKeys::F5) || Press(EKeys::Gamepad_LeftShoulder);
     if (Manual) Pad=Press(EKeys::Gamepad_LeftShoulder);
+    ON_SCOPE_EXIT { if (Chapter) UpdateVoice(Dt); };
     const bool Paused=Night.Screen==FNight::Inventory;
     if (Chapter && !Paused && PumpTick(*PC,Dt,I)) return;
     const auto Before = Story;
@@ -253,7 +281,14 @@ void ASnowWalker::Tick(float Delta)
                     if (Story.X>360) Shot(12,TEXT("NightStreet"));
                     if (Night.Talking()) Shot(13,TEXT("NightTalk"));
                     break;
-                case FNight::Station: if (Story.X>665) Shot(15,TEXT("NightLift")); break;
+                case FNight::Station:
+                    if (Story.X>665) Shot(15,TEXT("NightLift"));
+                    if (!LiftShot && Night.Powered && !Night.Talking() && Night.Screen==FNight::Walk)
+                    {
+                        FScreenshotRequest::RequestScreenshot(TEXT("NightLiftReady"),false,true);
+                        LiftShot=true;
+                    }
+                    break;
                 case FNight::End: if (Night.Time>3) Shot(16,TEXT("NightEnd")); break;
                 case FNight::Landing:
                 {
@@ -311,6 +346,11 @@ void ASnowWalker::Tick(float Delta)
                         }
                     }
                     else if (Here==FNight::Passage && Night.Goal()==Here) Shot(40,TEXT("NightGrate"));
+                    else if (!GrateShot && Night.Screen==FNight::Walk && Night.Goal()==FNight::Passage)
+                    {
+                        FScreenshotRequest::RequestScreenshot(TEXT("NightGrateTrail"),false,true);
+                        GrateShot=true;
+                    }
                     else if (Here==Night.Goal() && Here==FNight::Resident) Shot(OneClue?36:32,TEXT("NightBridge"));
                     else if (Here==Night.Goal() && Here==FNight::Waterwheel) Shot(OneClue?36:32,TEXT("NightInspect"));
                     break;
@@ -538,6 +578,22 @@ void ASnowHUD::DrawHUD()
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
     if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
+    if (P->RoomLine && !P->Menu && !(P->InDrill && P->Drill.Hidden))
+    {
+        // Draw after the room, above the playfield and clear of both HUDs.
+        if (P->InDrill) DrawDrill(*P); else DrawPump(*P);
+        auto* Cue=P->RoomLine;
+        FString Caption=FString::Printf(TEXT("%s    /    %s"),UTF8_TO_TCHAR(Cue->Role),UTF8_TO_TCHAR(Cue->Words));
+        float Scale=FMath::Min(Canvas->SizeX/1672.f,Canvas->SizeY/941.f);
+        auto* Font=GEngine->GetLargeFont();
+        float W,H;
+        GetTextSize(Caption,W,H,Font,1);
+        float FontScale=Scale*FMath::Min(27.f/H,1200.f/W);
+        float Left=(Canvas->SizeX-W*FontScale)/2, Top=(Canvas->SizeY-941*Scale)/2+146*Scale;
+        DrawRect({.006,.006,.019,.90},Left-18*Scale,Top-8*Scale,W*FontScale+36*Scale,H*FontScale+16*Scale);
+        DrawText(Caption,FLinearColor(1,.94,.79),Left,Top,Font,FontScale);
+        return;
+    }
     if (P->InDrill && !P->Menu) return DrawDrill(*P);
     if (!P->InDrill && DrillArt.Num()) DrillArt.Reset();
     if (P->Menu || P->InRoom || P->Night.Scene==FNight::Underworks)
@@ -1243,7 +1299,7 @@ void ASnowHUD::DrawHUD()
         const TCHAR* Alt=OtherKey;
         if (N.Talking())
         {
-            auto [Who,Words,Hold]=N.Speech.front();
+            auto [Who,Words,Hold,Voice]=N.Speech.front();
             bool Portrait=Who<=FNight::Operator || Who==FNight::Registrar || Who==FNight::Duchess || Who==FNight::Keeper;
             float Left=Portrait ? 354 : 80;
             const TCHAR* Speakers[]={TEXT("JACK"),TEXT("WOMAN BY THE FIRE"),TEXT("DRIVER"),TEXT("PUBLIC SERVICE"),TEXT("BROADCAST"),
@@ -1277,11 +1333,11 @@ void ASnowHUD::DrawHUD()
             const TCHAR* Second=nullptr;
             switch (N.Screen)
             {
-            case FNight::ChoosePassage: First=TEXT("Ask Duchess to scout"); Second=TEXT("Read the winch"); break;
-            case FNight::Scouting: Second=TEXT("Call Duchess back"); break;
+            case FNight::ChoosePassage: First=TEXT("Send Duchess under the grate"); Second=TEXT("Try the winch"); break;
+            case FNight::Scouting: Hint(TEXT("Duchess is looking for the latch"),836,67); Second=TEXT("Call her back"); break;
             case FNight::Returning: case FNight::Recalling: Hint(TEXT("Duchess is coming back"),836,868); break;
-            case FNight::PullRing: First=TEXT("Pull the release chain"); Second=TEXT("Read the winch"); break;
-            case FNight::Wind: First=TEXT("Wind the red wheel"); Second=TEXT("Back"); break;
+            case FNight::PullRing: Hint(TEXT("Release found"),976,326); First=TEXT("Pull the chain"); Second=TEXT("Use the winch"); break;
+            case FNight::Wind: First=TEXT("Turn the red wheel"); Second=TEXT("Back"); break;
             case FNight::Release: Second=TEXT("Trip the brake"); break;
             default: break;
             }
@@ -1328,9 +1384,19 @@ void ASnowHUD::DrawHUD()
             {
                 if (Spot.Id==Here)
                 {
+                    if (Here==FNight::Panel && N.Goal()==FNight::Lift)
+                    {
+                        Hint(TEXT("Walk up and left to the lift doors"),836,868);
+                        continue;
+                    }
+                    if (Landing && N.Goal()==FNight::Passage && Here!=FNight::Passage)
+                    {
+                        Hint(Here==FNight::Resident ? TEXT("Walk left to the gap beside the red wheel") :
+                            TEXT("Walk right to the gap beside the red wheel"),836,868);
+                        continue;
+                    }
                     const char* Prompt=Spot.Name;
                     if (Here==FNight::Bench && !N.Found && N.Still<1.25) Prompt="Stand still and call softly";
-                    if (Here==FNight::Lift && N.Choice==FNight::Together) Prompt="Use the staff pass";
                     Hint(FString::Printf(TEXT("%s    %s"),Use,UTF8_TO_TCHAR(Prompt)),836,868);
                     continue;
                 }
@@ -1339,8 +1405,22 @@ void ASnowHUD::DrawHUD()
                 Soft(Spot.X,Spot.Y,3*D,2*D,{.007,.004,.014,.98});
                 Tile(4,Spot.X-D/2,Spot.Y-D/2,D,D,Goal ? Gold : White);
                 if (Goal) Soft(Spot.X,Spot.Y,D*.45f,D*.45f,{1,.96,.7,1});
-                if (Goal && N.Idle>4)
-                    Hint(UTF8_TO_TCHAR(Spot.Name),FMath::Clamp(float(Spot.X),266.f,1400.f),Spot.Y-65);
+                const bool Guide=Goal && (Spot.Id==FNight::Lift || Landing);
+                if (Guide)
+                {
+                    // Gold chevrons need a dark edge against the teal pool.
+                    double DX=Spot.X-R.X,DY=Spot.Y-R.Y,Len=std::hypot(DX,DY);
+                    double VX=DX/Len,VY=DY/Len;
+                    for (double Along=64+fmod(T*35.,51.); Along<Len-25; Along+=51)
+                    {
+                        float TipX=X0+S*(R.X+VX*Along),TipY=Y0+S*(R.Y+VY*Along);
+                        for (int Width:{8,4}) for (int Wing:{-1,1})
+                            DrawLine(TipX,TipY,TipX-S*(11*VX+Wing*8*VY),TipY-S*(11*VY-Wing*8*VX),
+                                Width==8 ? Ink : Gold,Width*S);
+                    }
+                }
+                if (Guide || (Goal && N.Idle>4))
+                    Hint(UTF8_TO_TCHAR(Spot.Name),FMath::Clamp(float(Spot.X),220.f,1452.f),Spot.Y-65);
             }
         }
         return;

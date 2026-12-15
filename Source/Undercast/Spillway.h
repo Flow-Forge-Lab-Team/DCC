@@ -15,13 +15,14 @@ struct Spillway
         double Grace=0;
         bool Running=false;
     };
+    static constexpr int PracticeLife=6;
     struct Mob
     {
         Point At;
         double Pulse, Flash=0, Burst=0;
-        int Last=-1, Life=-1; // Negative for endlessly reusable practice targets.
+        int Last=-1, Life=PracticeLife;
         Point Heading{};
-        double Fading=0;
+        double Fading=0, Respawn=0;
     };
     struct Take { double Contact, End, Reach, Cone, Stun; };
     // Atlas order is sword, mace, greatsword, warhammer, Duchess.
@@ -38,7 +39,7 @@ struct Spillway
     double Decoy=0;
     static bool Cap(int I) { return I==5 || I==6; }
     enum Chamber { Intake, Nursery, Scales, Confluence, Gallery } Zone=Gallery;
-    int Damage=0, BloomHits=0;
+    int Damage=0, BloomHits=0, Knockouts=0;
     enum Phase { Idle, Aiming, Charging, Down, Returning };
     Phase Rush=Idle;
     Point Lane, End, Impact;
@@ -46,6 +47,10 @@ struct Spillway
     double Time=0, Together=0, Elapsed=0;
     bool Hidden=false, Contact=false, Connected=false;
 
+    static int Bearing(Point V)
+    {
+        return (int(std::round(12*std::atan2(V.X,V.Y)/3.141592653589793))+24)%24;
+    }
     static Point To(Point A,Point B) { return {B.X-A.X,(B.Y-A.Y)/Depth}; }
     static double Gap(Point A,Point B) { return PumpRoom::Length(To(A,B)); }
     static double Radius(int I) { return Cap(I) ? 169 : 132; }
@@ -299,15 +304,13 @@ struct Spillway
                     if (Rush==Aiming) Rush=Idle;
                     if (Rush==Charging) Rush=Returning;
                 }
-                if (E.Life>0)
+                bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
+                E.Life=std::max(0,E.Life-1-int(Bonus));
+                if (!E.Life)
                 {
-                    bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
-                    E.Life=std::max(0,E.Life-1-int(Bonus));
-                    if (!E.Life)
-                    {
-                        E.Fading=.32;
-                        if (&E==Mobs) Rush=Idle;
-                    }
+                    E.Fading=.32;
+                    if (&E==Mobs) Rush=Idle;
+                    if (!StoryRoom) { E.Respawn=2.8; ++Knockouts; }
                 }
                 if (StoryRoom && E.Life && &E!=Mobs && !Cap(int(&E-Mobs)))
                 {
@@ -328,6 +331,13 @@ struct Spillway
     void Advance(double Dt,Input One,Input Two,bool Coop)
     {
         Time+=Dt;
+        if (!StoryRoom)
+            for (auto& E:Mobs)
+            {
+                E.Fading=std::max(0.,E.Fading-Dt);
+                if (E.Respawn && (E.Respawn-=Dt)<=0)
+                    E={&E==Mobs ? Post : E.At,2.5};
+            }
         Contact=Connected=false;
         Together=std::max(0.,Together-Dt);
         if (!Jack.Strike && !Jack.Dodge)
@@ -374,13 +384,16 @@ struct Spillway
         }
         else if (!Coop)
         {
-            auto* Goal=&Mobs[1];
+            Mob* Goal=nullptr;
             for (auto& E : Mobs)
-                if (CanTarget(E,true) && Gap(Cat.At,E.At)<Gap(Cat.At,Goal->At)) Goal=&E;
-            auto V=To(Cat.At,Goal->At);
-            bool Near=PumpRoom::Length(V)<151;
-            Two={PumpRoom::Unit(V),Near && Goal->Pulse<1.1};
-            if (PumpRoom::Length(V)<105 && !Two.Attack) Two.Stick={};
+                if (CanTarget(E,true) && (!Goal || Gap(Cat.At,E.At)<Gap(Cat.At,Goal->At))) Goal=&E;
+            Two={};
+            if (Goal)
+            {
+                auto V=To(Cat.At,Goal->At);
+                Two.Attack=PumpRoom::Length(V)<151 && Goal->Pulse<1.1;
+                if (PumpRoom::Length(V)>=105 || Two.Attack) Two.Stick=PumpRoom::Unit(V);
+            }
         }
         Act(Cat,Two,4,Dt,Coop);
         if (!Live) return;

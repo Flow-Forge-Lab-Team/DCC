@@ -34,49 +34,65 @@
             396,870,28,1200,Accent);
         return;
     }
-    if (Menu || G.State!=PumpRoom::Playing)
+    if (Menu)
+    {
+        Veil(.48f);
+        Box(225,100,1222,741,Ink);
+        Box(225,100,1222,4,Gold);
+        Label(TEXT("UNDERCAST"),289,149,28,600,Gold);
+        Label(TEXT("Choose where to play"),287,186,55,997,White);
+        const TCHAR* Place=InRoom ? TEXT("Sump") : Walker.InDrill ?
+            Walker.Drill.Preview ? TEXT("preview") : Walker.Drill.StoryRoom ? TEXT("Underworks") : TEXT("Spillway")
+            : TEXT("story");
+        Label(FString::Printf(TEXT("%s   Resume %s"),MenuKey,Place),1093,149,26,292,Ice);
+        auto Row=[&](int Y,const TCHAR* Key,const TCHAR* Name,const TCHAR* Detail,FLinearColor Accent) {
+            Box(288,Y,1095,1,{.15,.16,.21});
+            Box(290,Y+22,73,53,Accent);
+            Label(Key,326,Y+31,34,64,Ink,true);
+            Label(Name,398,Y+29,33,309,White);
+            Label(Detail,729,Y+32,27,652,White);
+        };
+        Row(268,Pad ? Buttons.X : TEXT("F"),TEXT("Continue story"),
+            Walker.InDrill && Walker.Drill.StoryRoom && !Walker.Drill.Preview ?
+                TEXT("Return to the landing. Your progress is saved.") :
+                TEXT("Follow Jack and Duchess. Progress is saved."),Gold);
+        Label(TEXT("EXTRAS     /     Start fresh each time. Gear and rewards stay here."),290,389,26,1091,Ice);
+        Row(435,Pad ? Buttons.RB : TEXT("G"),TEXT("Dungeon preview"),TEXT("Try the next five rooms solo or together."),Ice);
+        Row(531,UseKey,TEXT("Sump survival"),TEXT("Survive six waves solo and open the chest."),Ice);
+        Row(627,Pad ? Buttons.B : TEXT("I"),TEXT("Spillway training"),TEXT("Try four loaner weapons. Targets respawn."),Ice);
+        Box(288,723,1095,1,{.15,.16,.21});
+#if PLATFORM_MAC && !UE_BUILD_SHIPPING
+        const auto& Pads=Walker.Pads;
+        FString Status=!Pads.One.Device && !Pads.Two.Device ?
+            TEXT("No controller detected. Pair one in Mac Bluetooth settings.") :
+            !Pads.One.Device ? TEXT("Jack on keyboard    /    Duchess on controller") :
+            !Pads.Two.Device ? Walker.InDrill ? TEXT("1 controller    /    J    Resume with Jack on keyboard") :
+                TEXT("1 controller    /    J    Start Spillway with Jack on keyboard and Duchess on controller") :
+            Walker.Second ? TEXT("2 controllers    /    Jack and Duchess playing") :
+            FString::Printf(TEXT("2 controllers    /    Press %s on pad 2 to join the preview or training."),
+                PadLabels::For(Pads.Two.PlayStation).Menu);
+        Label(Status,289,763,25,1092,Ice);
+#endif
+        return;
+    }
+    if (G.State!=PumpRoom::Playing)
     {
         const bool Won=G.State==PumpRoom::Won;
-        const FLinearColor Accent=Menu ? Gold : Won ? Ice : Coral;
+        const FLinearColor Accent=Won ? Ice : Coral;
         Veil(.26f);
         Box(0,651,1672,290,Ink);
         Box(0,651,1672,3,Accent);
         Tile(3,23,579,362,362,White);
         Tile(22,1334,605,336,336,White,0,0,.5,.5);
-        FString Title, Detail, Actions;
-        if (Menu)
-        {
-            Title=TEXT("Underworks");
-            Detail=FString::Printf(TEXT("%s    Five-room preview    /    Separate from your story save"),
-                Pad ? Buttons.RB : TEXT("G"));
-#if PLATFORM_MAC && !UE_BUILD_SHIPPING
-            const auto& Pads=Walker.Pads;
-            FString Status=!Pads.One.Device && !Pads.Two.Device ?
-                TEXT("No controllers detected    /    Pair in Mac Bluetooth settings") :
-                !Pads.One.Device ? TEXT("Jack on keyboard    /    Duchess on controller") :
-                !Pads.Two.Device ? TEXT("1 controller    /    J   Spillway co-op with keyboard and controller") :
-                Walker.Second ? TEXT("2 controllers    /    Jack and Duchess playing") :
-                FString::Printf(TEXT("2 controllers    /    In Gallery or Spillway, press %s on pad 2 to join"),
-                    PadLabels::For(Pads.Two.PlayStation).Menu);
-            Label(Status,392,829,26,956,Ice);
-#endif
-            Actions=FString::Printf(TEXT("%s   %s        %s   Spillway        %s   Resume story        %s   Back"),
-                UseKey, InRoom ? TEXT("Restart Sump") : TEXT("The Sump"), Pad ? Buttons.B : TEXT("I"),
-                Pad ? Buttons.X : TEXT("F"), MenuKey);
-        }
-        else
-        {
-            Title=Won ? TEXT("Room cleared") : TEXT("Knocked out");
-            Detail=Won ? FString::Printf(TEXT("Chest opened   +10 scrap      /      %d scrap total      /      %d:%02d"),
-                G.Scrap,int(T)/60,int(T)%60) :
-                FString::Printf(TEXT("Wave %d   /   %d scrap      Dodge sideways or put a pump between you and a charge."),G.Wave,G.Scrap);
-            Actions=FString::Printf(TEXT("%s   Play again          %s   Development menu"),RetryKey,MenuKey);
-        }
-        Label(Menu ? TEXT("DEVELOPMENT MENU    /    UNDERWORKS") : Won ? TEXT("THE SUMP    /    VICTORY") :
-            TEXT("THE SUMP    /    DEFEAT"),392,681,26,930,Accent);
+        FString Title=Won ? TEXT("Room cleared") : TEXT("Knocked out");
+        FString Detail=Won ? FString::Printf(TEXT("Chest opened   +10 scrap      /      %d scrap total      /      %d:%02d"),
+            G.Scrap,int(T)/60,int(T)%60) :
+            FString::Printf(TEXT("Wave %d   /   %d scrap      Dodge sideways or put a pump between you and a charge."),G.Wave,G.Scrap);
+        FString Actions=FString::Printf(TEXT("%s   Play again          %s   Choose mode"),RetryKey,MenuKey);
+        Label(TEXT("SUMP SURVIVAL    /    PRACTICE"),392,681,26,930,Accent);
         Label(Title,390,712,64,949,White);
         Label(Detail,392,791,30,956,White);
-        Label(Actions,392,Menu ? 875 : 863,29,956,Accent);
+        Label(Actions,392,863,29,956,Accent);
         return;
     }
 
@@ -117,7 +133,7 @@
     Box(1315,34,319,90,Ink);
     Box(1631,34,3,90,Gold);
     Label(Story ? FString(TEXT("UNDERWORKS    /    FLOOR 01")) :
-        FString::Printf(TEXT("THE SUMP    /    WAVE %d OF %d"),G.Wave,G.Waves),1334,44,25,280,Gold);
+        FString::Printf(TEXT("SUMP SURVIVAL    /    %d OF %d"),G.Wave,G.Waves),1334,44,25,280,Gold);
     Label(Remaining ? FString::Printf(TEXT("%d remaining"),Remaining) : FString(TEXT("Clear")),1334,80,28,145,White);
     if (Story) Label(FString::Printf(TEXT("CON  %d"),Walker.Night.Gear.Constitution()),1500,80,28,113,Ice);
     else Label(FString::Printf(TEXT("%d scrap"),G.Scrap),1500,80,28,113,G.Pickup>0 && !G.GotTonic ? Gold : White);

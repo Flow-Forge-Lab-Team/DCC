@@ -1,4 +1,5 @@
 #pragma once
+#include "CastLines.h"
 
 #include "Drainage.h"
 #include "Progression.h"
@@ -21,7 +22,7 @@ struct QuietNight
                 Recalling, PullRing, Wind, Release, RaisingByRing, RaisingByBrake };
     enum Solution { Blocked, Scouted, Bypassed };
     enum Cue { Silent, Cry, Latch, Low, High, Wrong, Chord, Impact };
-    struct Line { Speaker Who; const char* Words; double Hold=0; };
+    struct Line { Speaker Who; const char* Words; double Hold=0; const CastLine* Voice=nullptr; };
     struct Spot { Action Id; double X, Y; const char* Name; };
     struct SpotList
     {
@@ -42,6 +43,7 @@ struct QuietNight
     bool Scanning = false, Registered = false;
     bool HeardRequest = false, InspectedWheel = false;
     Solution PassageBy = Blocked;
+    bool ArrivingAtGrate=false;
     bool ShowGain = false;
     enum class Page { Progress, Jacket, Oilskin };
     Page Viewing=Page::Progress;
@@ -137,6 +139,7 @@ struct QuietNight
     }
     bool Talking() const { return !Speech.empty(); }
     bool Carry() const { return (Found && !Away()) || Scene==Collapse; }
+    void Say(Speaker Who,const CastLine& Voice,double Hold=0) { Speech.push_back({Who,Voice.Words,Hold,&Voice}); }
     void Say(Speaker Who, const char* Words, double Hold=0) { Speech.push_back({Who,Words,Hold}); }
     void Go(SnowRescue& R, Place To, double X, double Y, int Direction=1)
     {
@@ -152,7 +155,7 @@ struct QuietNight
         R.Opening = To==Stairs || To==Escape;
         R.X = X; R.Y = Y; R.Facing = Direction;
         if (To==Stairs) R.Time = R.Stairs;
-        if (To==Ash && !Found) Say(Jack,"...Duchess? I had you. You were right here.");
+        if (To==Ash && !Found) Say(Jack,NightCast::Wait);
     }
 
     // Each destination is also a checkpoint. Keep choices and collected items.
@@ -195,14 +198,14 @@ struct QuietNight
             {Shelter,212,548,"Inspect the shelter"}, {Bus,809,396,"Search the bus"},
             {Driver,1070,435,"Talk to the driver"}, {Tunnel,1470,348,"Follow the tracks"}}}, 6}; break;
         case Station: Out = {{{{Back,98,646,"Back to the bus"}, {Motor,484,636,"Inspect the winch"},
-            {Panel,1356,586,"Open the control box"}, {Lift,1102,422,"Call the lift"}}}, 4}; break;
+            {Panel,1356,586,"Open the control box"}, {Lift,1102,422,Powered ? "Enter the lift" : Choice==Together ? "Use staff pass" : "Call the lift"}}}, 4}; break;
         case Reception: Out = {{{{Desk,940,470,Scanning?"Ask about the circle":"Begin the scan"},
             {Kiosk,1480,665,"Read the terminal"}}}, 2}; break;
         case Landing:
             if (PassageBy!=Blocked) break;
             Out = {{{{Resident,1260,514,"Talk to the pump keeper"},
                 {Waterwheel,225,501,"Inspect the waterwheel"},
-                {Passage,783,525,"Check the service grate"}}}, 3};
+                {Passage,783,525,HeardRequest && InspectedWheel ? "Inspect the gap" : "Check the grate"}}}, 3};
             break;
         default: break;
         }
@@ -247,7 +250,7 @@ struct QuietNight
         {
         case Resident: return "Meet the pump keeper by the bridge";
         case Waterwheel: return "Inspect the smoking waterwheel";
-        case Passage: return "Check the blocked service passage";
+        case Passage: return "Inspect the grate by the bridge";
         case Window: return "Find out where Duchess went";
         case Clothes: return "Get dressed by the door";
         case Door: return "Catch up with Duchess";
@@ -261,7 +264,7 @@ struct QuietNight
         case Tunnel: return "Follow the blue light under the railway";
         case Motor: return "Read the old winch";
         case Panel: return "Balance the lift at the control box";
-        case Lift: return "Call the lift";
+        case Lift: return Powered ? "Board the freight lift" : "Take your pass to the lift";
         case Desk: return Scanning ? "Stay inside the scan circle" : "Register at the desk";
         default: return "";
         }
@@ -397,7 +400,7 @@ struct QuietNight
             Say(Jack,"That's my punch mark. Two on the left. One in the middle. Three on the right.");
             Say(Jack,"Something's pulling the cables down. Way down."); break;
         case Panel:
-            if (Powered) Say(Jack,"The car's here. Better get in.");
+            if (Powered) Say(Jack,NightCast::Pass);
             else if (!Diagram) Say(Jack,"No wiring diagram. Check the punch marks on the winch.");
             else { Screen=Balance; Sound=Latch; }
             break;
@@ -429,8 +432,8 @@ struct QuietNight
                 InspectedWheel=true;
                 if (Choice==Alone)
                     Say(Jack,"Same scorched brass as the lift winch. Something's dragging.");
-                Say(Duchess,"All that water and the wheel hasn't moved an inch.");
-                Say(Jack,"Bearing's seized. See the smoke? The pump drive runs behind that grate.");
+                Say(Duchess,NightCast::Water);
+                Say(Jack,NightCast::Wheel);
             }
             break;
         case Passage:
@@ -438,7 +441,8 @@ struct QuietNight
             if (HeardRequest && InspectedWheel)
             {
                 Screen=ChoosePassage;
-                Say(Jack,"Grate's jammed. I can try the winch. Think you can get along that pipe?");
+                ArrivingAtGrate=true;
+                Say(Duchess,NightCast::Grate);
             }
             else Say(Jack,"That grate's stuck. Water's still getting through.");
             break;
@@ -571,7 +575,9 @@ struct QuietNight
 private:
     void AdvancePassage(SnowRescue& R,double Dt,Input I)
     {
-        const bool Leave=I.X!=0 || I.Y!=0;
+        // Let the player finish their approach with the stick held. Walking
+        // away deliberately after releasing it still cancels the interaction.
+        const bool Leave=!ArrivingAtGrate && I.X*I.X+I.Y*I.Y>.04;
         if (Away())
         {
             if (I.Alt || Leave) Screen=Recalling;
@@ -582,7 +588,7 @@ private:
                 {
                     Screen=Returning;
                     Sound=High;
-                    Say(Duchess,"A brass ring behind the bars! Pull the little chain by your feet.");
+                    Say(Duchess,NightCast::Chain);
                 }
             }
             else
@@ -625,7 +631,7 @@ private:
         else if (I.Alt && (Screen==ChoosePassage || Screen==PullRing))
         {
             Screen=Wind;
-            Say(Jack,"Brake's carrying the whole gate. Wind the red wheel first, then trip the brake.");
+            Say(Jack,NightCast::Winch);
         }
         else if (Screen==Wind && I.Use) { Screen=Release; Sound=Low; }
         else if ((Screen==PullRing && I.Use) || (Screen==Release && I.Alt))
@@ -637,6 +643,7 @@ private:
     }
     void AdvanceStep(SnowRescue& R, double Dt, Input I)
     {
+        if (ArrivingAtGrate && I.X*I.X+I.Y*I.Y<=.04) ArrivingAtGrate=false;
         double Previous=Time;
         Time+=Dt;
         if (ShowGain && (Time>=6 || I.X || I.Y || I.Use || I.Alt)) ShowGain=false;
@@ -705,7 +712,7 @@ private:
             if (Powered)
             {
                 Screen=Walk; Sound=Chord;
-                Say(Jack,"Feel that? The cable's taking the weight.");
+                Say(Jack,NightCast::Lift);
                 Say(Service,"Thank you for restoring public access. Your labor has been recorded.");
             }
             return;
@@ -720,7 +727,7 @@ private:
             if (Time>=1.72)
             {
                 Go(R,Home,665,520);
-                Say(Jack,"Duchess? What did you knock over this time?");
+                Say(Jack,NightCast::Wake);
             }
             return;
         case Stairs:
@@ -804,9 +811,9 @@ private:
             Companion=Contestant;
             Sound=Chord;
             if (Skip) return;
-            Say(Duchess,"I waited in that tree for ages. Were you knitting a ladder?",1.2);
-            Say(Jack,"...Duchess? Did you just say that?",1.1);
-            Say(Duchess,"I did. And I'll sign my own form.");
+            Say(Duchess,NightCast::Remark,1.2);
+            Say(Jack,NightCast::Reply,1.1);
+            Say(Duchess,NightCast::Form);
             Say(Service,"Property entry cancelled. Duchess registered independently.");
         }
     }

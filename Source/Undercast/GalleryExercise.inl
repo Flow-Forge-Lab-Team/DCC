@@ -17,7 +17,7 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
     };
     if (Journey==99)
     {
-        if (InDrill || (Quick ? Night.Scene!=QuietNight::Prologue || Night.Drain!=Drainage{} :
+        if (InDrill || RoomLine || Speaking || (Quick ? Night.Scene!=QuietNight::Prologue || Night.Drain!=Drainage{} :
             Night.Scene!=QuietNight::Landing || Night.Drain.Stage!=Drainage::Running)) return Fail();
         UE_LOG(LogTemp,Display,TEXT("Gallery test passed (scouted %d reload %d preview %d)"),int(Drill.Scout),int(Reload),int(Quick));
         FPlatformMisc::RequestExit(false);
@@ -39,7 +39,9 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
     else if (Frame==53) Shot(TEXT("GalleryPair"));
     if (Quick && (Frame==82 || Frame==83 || Frame==105 || Frame==106))
         Button(EKeys::Tab,Frame==82 || Frame==105);
-    if (Quick && Frame==100 && (!Menu || Drill.Time>1.04)) return Fail();
+    if (Quick && Frame==100 && (!Menu || Drill.Time>1.04 || !VoicePaused ||
+        Speaking!=&NightCast::Intake || CaptionTime<=0)) return Fail();
+    if (Quick && Frame==109 && (Menu || VoicePaused || Speaking!=&NightCast::Intake)) return Fail();
     if (Frame<(Quick ? 109 : 76)) return;
     if (Drill.Defeated) return Fail();
     if (Drill.Progress.Stage==Drainage::Running)

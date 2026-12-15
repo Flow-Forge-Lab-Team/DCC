@@ -253,6 +253,79 @@ void TestSpillway()
 {
     TestGallery();
     TestUnderworksRun();
+    // Practice damage persists across a miss. The last hit clears the
+    // charging lane. No other target resets when this one returns.
+    for (bool Cat:{false,true})
+    {
+        Spillway Practice;
+        for (int J=1; J<7; ++J) Practice.Mobs[J].Life=0;
+        auto& Target=Practice.Mobs[0];
+        int Full=Target.Life;
+        auto Strike=[&](bool Hit) {
+            Spillway::Input I{{Hit ? 1. : -1.,0},true};
+            if (Cat) Practice.Cat.At={578,444};
+            for (int J=0; J<12; ++J)
+            {
+                Practice.Advance(.05,Cat ? Spillway::Input{} : I,Cat ? I : Spillway::Input{},true);
+                I={};
+            }
+        };
+        Strike(true);
+        assert(Full>1 && Target.Life==Full-1);
+        Strike(false);
+        assert(Target.Life==Full-1 && !(Cat ? Practice.Cat : Practice.Jack).Streak);
+        for (int J=0; J<Full && Target.Life; ++J) Strike(true);
+        assert(!Target.Life && Practice.Knockouts==1 && Practice.Rush==Spillway::Idle);
+        for (auto& E:Practice.Mobs) E.Life=0;
+        for (int J=0; J<60; ++J) Practice.Advance(.05,{},{},false);
+        assert(Target.Life==Full && Target.At.X==Practice.Post.X && !Target.Flash && Target.Last==-1);
+        assert(!Practice.Mobs[1].Life && !Practice.Mobs[7].Life);
+    }
+
+    SpillwayPad Stick;
+    Stick.Horizontal=.08;
+    Stick.Vertical=-.08;
+    Stick.FilterStick();
+    assert(!Stick.Horizontal && !Stick.Vertical);
+    // A small component that used to be discarded also steers a partial
+    // deflection. Measure travel after projection in all playable modes.
+    Stick.Horizontal=.52;
+    Stick.Vertical=.12;
+    Stick.FilterStick();
+    double X=Stick.Horizontal,Y=Stick.Vertical;
+    assert(X>.44 && X<.5 && std::abs(Y/X-.12/.52)<1.e-9);
+    for (bool Preview:{false,true})
+    {
+        PumpGallery R;
+        if (Preview) R.Enter(true,{},true);
+        auto From=R.Jack.At, Other=R.Cat.At;
+        Equipment Bag;
+        if (Preview) R.Play(.05,{{X,Y}},{{-X,Y}},true,false,false,Bag);
+        else R.Advance(.05,{{X,Y}},{{-X,Y}},true);
+        auto Step=R.To(From,R.Jack.At), CatStep=R.To(Other,R.Cat.At);
+        assert(std::abs(Step.Y/Step.X-Y/X)<1.e-8 && std::abs(CatStep.Y/CatStep.X+Y/X)<1.e-8);
+        assert(R.Bearing(R.Jack.Look)==5 && R.Bearing(R.Cat.Look)==19);
+        R.Advance(.05,{{X,-Y},false,true},{},true);
+        assert(R.Jack.Dodge && R.Bearing(R.Jack.Look)==7);
+    }
+    for (int I=0; I<24; ++I)
+    {
+        double A=I*3.141592653589793/12;
+        assert(Spillway::Bearing({std::sin(A),std::cos(A)})==I);
+    }
+    Spillway Fast;
+    Fast.Advance(.05,{{1,1}},{},true);
+    assert(std::abs(Fast.Jack.Distance-231*.05)<1.e-6);
+    PumpRoom Sump;
+    auto Old=Sump.Jack;
+    Sump.Advance(.05,{X,Y});
+    auto Step=PumpRoom::Delta(Old,Sump.Jack);
+    assert(std::abs(Step.Y/Step.X-Y/X)<1.e-8);
+    QuietNight Story;
+    SnowRescue OnFoot;
+    Story.Go(OnFoot,QuietNight::Station,803,618);
+    Story.Advance(OnFoot,.05,{X,Y});
+    assert(std::abs((OnFoot.Y-618)/.766/(OnFoot.X-803)-Y/X)<1.e-8);
     // Replay the old four-second keyboard solution on a fresh visit and
     // after a player has already reached the last room.
     for (int Cleared:{0,4}) {

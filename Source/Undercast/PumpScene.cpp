@@ -10,6 +10,14 @@
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 
+void ASnowWalker::EnterDrill()
+{
+    InDrill=true;
+    RoomLine=!Drill.StoryRoom ? &NightCast::Practice : Drill.Zone==Spillway::Intake ? &NightCast::Intake :
+        Drill.Zone==Spillway::Gallery && Drill.Progress.Stage==Drainage::Cold ? &NightCast::Pump : nullptr;
+    StartMachinery();
+}
+
 void ASnowWalker::StartMachinery()
 {
     FocusX=1200; FocusY=680; Zoom=1;
@@ -27,7 +35,7 @@ void ASnowWalker::StartMachinery()
     if (Machinery) Machinery->SetPaused(false);
 }
 
-bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys)
+bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Keys)
 {
     auto Press=[&](FKey K){ return PC.WasInputKeyJustPressed(K); };
     if (Press(EKeys::Gamepad_Special_Right) || Press(EKeys::Gamepad_FaceButton_Right) ||
@@ -81,16 +89,18 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         using Button=SpillwayPad;
         const auto& P=Pads.One;
         Toggle=Focused && (Press(EKeys::Tab) || (P.Pressed & Button::Menu) || (Menu && InDrill && KeyboardPair));
-        if ((Menu || InDrill) && !Focused) return true;
-        if (P.Pressed || std::abs(P.Horizontal)>.2 || std::abs(P.Vertical)>.2) Pad=true;
+        if (P.Pressed || P.Horizontal || P.Vertical) Pad=true;
+        auto Down=[&](FKey K){ return double(PC.IsInputKeyDown(K)); };
+        // Use Apple's unquantized sample throughout the chapter and Sump too.
+        if (!Focused) return true;
+        Keys.X=Down(EKeys::D)-Down(EKeys::A)+P.Horizontal;
+        Keys.Y=Down(EKeys::S)-Down(EKeys::W)+P.Vertical;
         if (Menu || InDrill)
         {
             // A pad assigned to Duchess can still generate Unreal events for
             // player one. Rebuild Jack's input solely from his own devices.
             if (!P.Device) Pad=false;
-            auto Down=[&](FKey K){ return double(PC.IsInputKeyDown(K)); };
-            auto Axis=[](double V){ return std::abs(V)>.2 ? V : 0.; };
-            Keys={Down(EKeys::D)-Down(EKeys::A)+Axis(P.Horizontal),Down(EKeys::S)-Down(EKeys::W)+Axis(P.Vertical),
+            Keys={Keys.X,Keys.Y,
                 Press(EKeys::E)||bool(P.Pressed&Button::A),Press(EKeys::F)||bool(P.Pressed&Button::X),
                 Press(EKeys::R)||bool(P.Pressed&Button::Y),Press(EKeys::I)||bool(P.Pressed&Button::B)};
         }
@@ -171,15 +181,19 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             }
             else if (InDrill) Drill={};
             InRoom=Keys.Use && !InDrill;
-            if (InDrill || InRoom)
+            RoomLine=nullptr;
+            if (InDrill) EnterDrill();
+            else if (InRoom)
             {
-                if (InRoom) Practice=PumpRoom();
+                Practice=PumpRoom();
+                RoomLine=&NightCast::Sump;
                 StartMachinery();
             }
             else if (OnFloor)
             {
                 FocusX=Night.Encounter.Jack.X; FocusY=Night.Encounter.Jack.Y-42; Zoom=1;
             }
+            if (RoomLine && Speaking==RoomLine) Speaking=nullptr; // Fresh visit, even to the same room.
         }
         const bool Fighting=InRoom || InDrill || OnFloor || Night.Scene==QuietNight::Landing;
         if (Ambience) Ambience->SetPaused(Menu || Fighting);
@@ -199,8 +213,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         && Night.Screen==QuietNight::Walk && !Night.ShowGain && !Night.Talking() && Keys.Use && !Keys.Retry)
     {
         Drill.Enter(Night.PassageBy==QuietNight::Scouted,Night.Drain);
-        InDrill=true;
-        StartMachinery();
+        EnterDrill();
         return true;
     }
     if (InDrill)
@@ -209,6 +222,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         {
             SetSecond(false);
             InDrill=false;
+            RoomLine=nullptr;
             if (Machinery) Machinery->SetPaused(!OnFloor && Night.Scene!=QuietNight::Landing);
             if (Ambience && !OnFloor && Night.Scene!=QuietNight::Landing) Ambience->SetPaused(false);
             Zoom=1;
@@ -239,6 +253,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
     if (!InRoom && Night.LeavingFloor(Keys)) return false;
     const auto Was=Room;
     Room.Advance(Dt,Input);
+    if (InRoom && (Input.Retry || Room.State!=PumpRoom::Playing)) RoomLine=nullptr;
 
     // Ease towards the player while leaving room for the approach from the far lane.
     double Follow=Input.Retry ? 1. : 1-exp(-5.8*Dt);
@@ -448,6 +463,18 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
     };
     if (!Menu)
     {
+        // The early floor uses eight painted poses. Show the precise stick
+        // bearing at Jack's feet so a dodge can be lined up between them.
+        if (Pad && G.Moving && !G.Strike)
+        {
+            auto Tip=G.Offset(G.Jack,G.Heading,66);
+            auto Heel=G.Offset(G.Jack,G.Heading,51);
+            for (int Width:{8,4}) for (int Side:{-1,1})
+            {
+                auto Wing=G.Offset(Heel,{-G.Heading.Y,G.Heading.X},Side*12);
+                Line(Wing.X,Wing.Y,Tip.X,Tip.Y,Width,Width==8 ? Ink : Gold);
+            }
+        }
 #include "PumpActors.inl"
 
         for (const auto& D:G.Loot)

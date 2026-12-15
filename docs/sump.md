@@ -1,6 +1,6 @@
 # The Sump
 
-Open the development menu with **Tab** during The Last Quiet Night. Press **E** to play. The story waits where you left it, including during the collapse. To go back, press **Tab** then **F**. The room has no effect on registration, inventory or the lift ending.
+Choose **Sump survival** with **Tab → E** or **Menu → A**. Survive six waves with AI Duchess, then claim the chest. Selecting this extra starts a fresh run. Tab or Menu alone resumes a paused run. The story waits where you left it, including during the collapse. To go back, press **Tab** then **F**. The room has no effect on registration, inventory or the lift ending.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
@@ -13,6 +13,8 @@ Open the development menu with **Tab** during The Last Quiet Night. Press **E** 
 | Drink a tonic | Q | Left shoulder (LB) |
 | Retry immediately, including after victory or defeat | R | Top face (Y) |
 | Quit | Escape | |
+
+With a controller, the small gold arrow at Jack’s feet shows your direction of travel. Release the stick and dodge to continue along that heading. Movement and dodging work between the eight painted views.
 
 Watch the floor. A **Cindermaw** charges along the orange arrows. Step aside or put a pump between you and the creature. A **Bellcap** fixes its spores on a patch of floor. Leave before the white ring meets the violet edge. Dodge gives a short window of protection. After a hit you have just over a second to recover. A tonic restores up to 45 health.
 

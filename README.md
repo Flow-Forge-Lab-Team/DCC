@@ -25,7 +25,18 @@ Run `scripts/try main` after merge. [The Last Quiet Night](docs/night.md) opens 
 
 After registering both contestants, use **I** to choose Jack’s outfit and **E** to enter [the first Underworks encounter](docs/underworks.md). Press E again when ready. Hold F to strike, press Space to dodge and Q to heal.
 
-Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a standalone Underworks room. Use E at a pump between waves. Press R to retry or Tab then F to resume the story. On a controller use Menu then the bottom face button to enter.
+**Which mode am I in?** Open the playtest menu with Tab, Menu or Options. Press the same button again to resume the current room. The three extras start fresh when selected. Their gear and rewards stay in that mode.
+
+| Choose | Keyboard | Xbox | PlayStation | What to expect |
+| --- | --- | --- | --- | --- |
+| Continue story | F | X | □ | Return to Jack and Duchess’s chapter. Only the story saves progress. |
+| Dungeon preview | G | RB | R1 | Try five rooms solo or together on a separate run. |
+| [Sump survival](docs/sump.md) | E | A | ✕ | Survive six waves with AI Duchess, then open the chest. |
+| Spillway training | I | B | ○ | Borrow four weapons and practice solo or together. Creatures return after a knockout. |
+
+**After the lift puzzle**, walk up and left from the control box to the marked doors. Press E, A or ✕ there. The staff pass also works at the doors. **At the waterwheel landing**, hear the keeper’s request and inspect the wheel, then follow the gold trail to the grate. [Both ways through](docs/underworks.md#service-passage) are available.
+
+Jack, Duchess and the announcers speak at selected moments. The other conversations are text only. All clips play locally. Press the interact button for the next line.
 
 ### The Pump Gallery
 
@@ -35,7 +46,7 @@ Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a s
 
 ### The Spillway
 
-Open the practice menu from the title or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. Interrupt a warning with a hit. A miss or getting caught breaks your own streak.
+Open the practice menu from the title or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. Each hit removes gold health segments. Every third consecutive hit does extra damage. At zero the target disappears and returns after 2.8 seconds. A miss or getting caught breaks your own streak.
 
 **Pair controllers on the Mac.** Put each supported gamepad in pairing mode and open [System Settings → Bluetooth](https://support.apple.com/en-us/111099). Connect each pad and return to the game. Press Tab, Menu or Options. The cyan line shows how many extended gamepads the game sees.
 
