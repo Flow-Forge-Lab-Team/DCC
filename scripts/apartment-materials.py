@@ -531,3 +531,17 @@ chapter_cue("Clank", .55, lambda t,w: (w + .36*sin(tau*122*t))*exp(-19*t) +
 chapter_cue("Bruise", .57, lambda t,w: (.59*sin(tau*(121-92*t)*t)+2*w)*exp(-9*t))
 chapter_cue("Chitter", .75, lambda t,w: (.18*sin(tau*(138+159*t)*t)+w)*sin(23*t)**2)
 chapter_cue("Bloom", 1.1, lambda t,w: (.25*sin(tau*(350+200*t)*t)+.1*w)*sin(2.85*t)**2)
+
+# Spillway contacts. Keep the first transient distinct even on small speakers.
+chapter_cue("Silver", .34, lambda t,w: .9*w*exp(-24*t) + .29*sin(tau*(1175-139*t)*t)*exp(-17*t)
+            + .11*(sin(tau*2349*t)+sin(tau*3520*t))*exp(-14*t))
+chapter_cue("Knock", .27, lambda t,w: (1.5*w + .56*sin(tau*(197-435*t)*t)
+            + .21*sin(tau*493*t))*exp(-23*t))
+chapter_cue("Bronze", .65, lambda t,w: w*(1.01+.63*sin(t*13)**2)*exp(-6*t)
+            + .23*sin(tau*(156-145*t)*t)*exp(-11*t)
+            + .23*sin(tau*(587-24*t)*t)*exp(-6*t)*min(1,t*36))
+chapter_cue("Peal", .89, lambda t,w: (1.55*w + .37*sin(tau*(107-126*t)*t))*exp(-15*t)
+            + sum(.13*sin(tau*146.83*m*t) for m in (.5,1,1.502,2.009,4.02))*exp(-5*t))
+chapter_cue("Spores", .86, lambda t,w: (w + .23*sin(tau*(173-240*t)*t))*exp(-14*t)
+            + sum(.18*sin(tau*hz*(t-d))*exp(-8*(t-d)) for d,hz in
+                  ((0,587.33),(.071,880),(.145,1174.66),(.196,1760)) if t>=d))

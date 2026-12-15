@@ -14,10 +14,10 @@ void TestSpillway()
             G.Advance(.01,{{1,0},true},{},true);
             assert(++Step<50);
         } while (!G.Jack.Streak);
-        assert(Step>Last && G.Mobs[0].Flash>0);
+        assert(Step>Last && G.Mobs[0].Flash>0 && G.Contact && G.Connected);
         Last=Step;
         for (int I=0; I<50; ++I) G.Advance(.01,{},{},true);
-        assert(G.Jack.Streak==1);
+        assert(G.Jack.Streak==1 && !G.Contact);
     }
 
     Spillway G;
@@ -38,9 +38,11 @@ void TestSpillway()
     H.Mobs[0].Pulse=.35;
     H.Advance(.08,{{1,0},true},{},true);
     for (int I=0; I<5; ++I) H.Advance(.08,{},{},true);
-    assert(H.Jack.Streak && !H.Jack.Hurt);
+    assert(H.Jack.Streak && !H.Jack.Hurt && H.Rush==H.Idle);
     H.Mobs[0].Pulse=.01;
     H.Advance(.04,{},{},true);
+    assert(H.Jack.Streak && H.Rush==H.Charging);
+    for (int I=0; I<4; ++I) H.Advance(.04,{},{},true);
     assert(!H.Jack.Streak && H.Jack.Hurt>0);
 
     // Taps during recovery are buffered, including a follow-up by the other player.
@@ -53,6 +55,58 @@ void TestSpillway()
     Pair.Advance(.04,{{1,0},true},{},true);
     for (int I=0; I<7; ++I) Pair.Advance(.04,{},{},true);
     assert(Pair.Jack.Streak==2);
+
+    // The central maw locks on to the nearer human, then stays committed
+    // while that player rolls out. Test both routes from the actual spawns.
+    for (bool Duchess : {false,true})
+        for (double Dt : {1./60,1./30,.08})
+        {
+            Spillway Room;
+            Room.Hidden=true;
+            Room.Links=2;
+            Room.Jack.Streak=5;
+            Room.Cat.Streak=3;
+            for (int I=0; I<100 && Room.Rush==Room.Idle; ++I)
+            {
+                if (Duchess) Room.Advance(Dt,{{-1,0}},{{-1,1}},true);
+                else Room.Advance(Dt,{{1,1}},{},false);
+            }
+            auto Target=Room.End;
+            assert(Room.Rush==Room.Aiming && Target.Y>540);
+            Spillway::Input Roll{{1,0},false,true};
+            for (int I=0; I<100 && Room.Time<2.35; ++I)
+            {
+                if (Duchess) Room.Advance(Dt,{},Roll,true);
+                else Room.Advance(Dt,Roll,{},false);
+                Roll.Dodge=false;
+                if (Room.Time>1.94) Roll.Stick={};
+            }
+            assert(Room.Gap(Target,Room.End)==0 && Room.Impact.Y>470);
+            assert(Room.Gap(Room.Post,Room.Mobs[0].At)<Room.Gap(Room.Post,Room.Impact));
+            assert(Room.Rush==Room.Down && Room.Tricks==1 && Room.Links==2);
+            assert(Room.Jack.Streak==5 && (!Duchess || Room.Cat.Streak==3));
+            for (int I=0; I<100 && Room.Time<3.95; ++I) Room.Advance(Dt,{},{},Duchess);
+            assert(Room.Rush==Room.Idle && Room.Tricks==1 && Room.Gap(Room.Post,Room.Mobs[0].At)==0);
+        }
+
+    // Neither a near miss nor the fading ring of an early pulse scores.
+    for (int Trial=0; Trial<3; ++Trial)
+    {
+        Spillway Miss;
+        if (Trial) Miss.Jack.At={740,536};
+        if (Trial==1) Miss.Mobs[6].Pulse=2.08;
+        if (Trial==2) Miss.Mobs[6].Pulse=2.53;
+        for (int I=0; I<38; ++I) Miss.Advance(.08,{},{},true);
+        assert(!Miss.Tricks && Miss.Rush!=Miss.Down);
+    }
+
+    Spillway Blocked;
+    Blocked.Jack.At={1100,685};
+    Blocked.Advance(.08,{{-1,0},true},{},false);
+    Blocked.Advance(.08,{},{},false);
+    assert(Blocked.Contact && !Blocked.Connected);
+    for (int I=0; I<14; ++I) Blocked.Advance(.08,{},{},false);
+    assert(Blocked.Rush==Blocked.Aiming && Blocked.End.X<882);
 
     // Sliding along a slanted ledge cannot double the dodge distance.
     Spillway::Point Edge{700,678.24};
