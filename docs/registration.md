@@ -18,7 +18,7 @@ The clerk keeps stamping forms while explaining rule one. Stay inside the circle
 
 The service starts filing Duchess as personal property. She cuts it off to complain about the wait in the tree. Her portrait and name appear with her first words. Read Jack's reply at your own pace. The Next prompt waits 1.2 seconds on her complaint and 1.1 seconds on his reaction. All dialogue works offline.
 
-Retry before Duchess speaks returns you to the lift doors with the route intact and both scans reset. Once she speaks, retry goes straight to the two-contestant card. Skip is available from the property line and ends at the same card. Neither action grants an item or shows audience figures. The clerk introduces [Jack’s inventory](equipment.md) on the card. Replay from the card starts a new chapter.
+Retry before Duchess speaks returns you to the lift doors with the route intact and both scans reset. Once she speaks, retry goes straight to the two-contestant card. Skip is available from the property line and ends at the same card. Neither action grants an item or shows audience figures. The clerk introduces [Jack’s inventory](equipment.md) on the card. Replay from the card returns to the [resume and new game menu](saves.md).
 
 ## Packaged Mac captures
 

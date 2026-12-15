@@ -1,4 +1,6 @@
 // Unified C++20 test runner combining unit, property, and formal-invariant suites (1 compile + 1 launch).
+#include "ChapterSlot.h"
+#include <chrono>
 #include "ChapterCheckpoint.h"
 #include "Listening.h"
 #include "NightExercise.h"

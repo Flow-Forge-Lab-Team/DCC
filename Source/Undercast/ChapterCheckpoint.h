@@ -10,15 +10,15 @@
 
 // Offline, versioned checkpoints for the opening chapter. A record is text:
 //
-//   undercast-checkpoint=1
+//   undercast-checkpoint=2
 //   chapter=opening
 //   place=ash
 //   ...one key=value line per durable fact...
 //   end
 //
-// Values are stable tokens, never enum ordinals or struct memory. Version 1
-// rejects unknown keys; later state (such as registration) arrives as new
-// keys under a higher version, which this reader refuses as unsupported.
+// Values are stable tokens, never enum ordinals or struct memory. Version 2
+// adds the two-contestant record and the single jacket slot. The earlier
+// in-memory format was never saved to disk.
 // Times, positions, puzzle progress and queued lines are never recorded.
 enum class CheckpointError { None, Malformed, Truncated, OutOfRange, Unsupported, Inconsistent };
 
@@ -29,9 +29,10 @@ struct ChapterCheckpoint
     Q::Route Route = Q::Unknown;
     bool Rescued = false, Seen = false, Dressed = false, Tester = false, Print = false;
     bool Found = false, Met = false, Diagram = false, Powered = false;
+    bool Registered = false, Jacket = false;
     bool operator==(const ChapterCheckpoint&) const = default;
 
-    static constexpr int Version = 1;
+    static constexpr int Version = 2;
     static constexpr std::size_t MaxBytes = 1024;
     static constexpr std::string_view Magic = "undercast-checkpoint=";
     static constexpr std::string_view Chapter = "opening";
@@ -39,7 +40,8 @@ struct ChapterCheckpoint
     // Only the walkable hubs are stable: Stairs, Tree and Collapse are mid-rescue.
     struct PlaceName { Q::Place Id; std::string_view Name; };
     static constexpr PlaceName Places[] = {
-        {Q::Home,"home"}, {Q::Ash,"ash"}, {Q::Crossing,"crossing"}, {Q::Station,"station"}};
+        {Q::Home,"home"}, {Q::Ash,"ash"}, {Q::Crossing,"crossing"}, {Q::Station,"station"},
+        {Q::Reception,"reception"}};
     struct RouteName { Q::Route Id; std::string_view Name; };
     static constexpr RouteName Routes[] = {
         {Q::Unknown,"unknown"}, {Q::Searching,"searching"}, {Q::Replied,"replied"},
@@ -49,7 +51,8 @@ struct ChapterCheckpoint
         {"seen",&ChapterCheckpoint::Seen}, {"dressed",&ChapterCheckpoint::Dressed},
         {"tester",&ChapterCheckpoint::Tester}, {"print",&ChapterCheckpoint::Print},
         {"found",&ChapterCheckpoint::Found}, {"met",&ChapterCheckpoint::Met},
-        {"diagram",&ChapterCheckpoint::Diagram}, {"powered",&ChapterCheckpoint::Powered}};
+        {"diagram",&ChapterCheckpoint::Diagram}, {"powered",&ChapterCheckpoint::Powered},
+        {"registered",&ChapterCheckpoint::Registered}, {"opening.jacket",&ChapterCheckpoint::Jacket}};
 
     static std::optional<std::string_view> NameOf(Q::Place Id)
     {
@@ -72,6 +75,8 @@ struct ChapterCheckpoint
         const bool AtHome = Place == Q::Home;
         const bool Decided = Route == Q::Together || Route == Q::Alone;
         if (!NameOf(Place) || !NameOf(Route) || Rescued == AtHome) return false;
+        if ((Registered && Place != Q::Reception) || (Jacket && !Registered)) return false;
+        if (Place == Q::Reception && !(Met && Decided && (Powered || Route == Q::Together))) return false;
         if (AtHome) return Route == Q::Unknown && !Print && !Found && !Met && !Diagram && !Powered;
         if (!Seen || !Dressed) return false;
         if (!Found && (Place != Q::Ash || Route != Q::Unknown || Met)) return false;
@@ -79,11 +84,13 @@ struct ChapterCheckpoint
         return !Powered || Diagram;
     }
 
-    // A checkpoint is taken only while Jack walks freely: no dialogue, choice,
-    // puzzle or reunion leap is pending.
+    // The completed desk is stable even with the bag open. Never persist a
+    // partial scan, property claim, dialogue, puzzle, leap or combat frame.
     static bool Safe(const Q& N)
     {
-        return NameOf(N.Scene) && N.Screen == Q::Walk && !N.Talking() && !(N.Reunion > 0);
+        return NameOf(N.Scene) && !N.Talking() && !N.Scanning && !(N.Reunion > 0)
+            && (N.Screen == Q::Walk || (N.Screen == Q::Inventory && N.Halted()))
+            && (N.Registered ? N.Halted() : N.Companion == Q::Unregistered);
     }
 
     static std::optional<ChapterCheckpoint> Capture(const Q& N)
@@ -93,6 +100,7 @@ struct ChapterCheckpoint
         C.Place = N.Scene; C.Route = N.Choice; C.Rescued = N.Scene != Q::Home;
         C.Seen = N.Seen; C.Dressed = N.Dressed; C.Tester = N.Tester; C.Print = N.Print;
         C.Found = N.Found; C.Met = N.Met; C.Diagram = N.Diagram; C.Powered = N.Powered;
+        C.Registered = N.Registered; C.Jacket = N.Gear.Equipped();
         if (!C.Consistent()) return std::nullopt;
         return C;
     }
@@ -134,7 +142,8 @@ struct ChapterCheckpoint
         if (Text.size() < HeadEnd + Trailer.size() || !Text.ends_with(Trailer)) return E::Truncated;
 
         ChapterCheckpoint C;
-        enum : unsigned { KChapter = 1u << 8, KPlace = 1u << 9, KRescue = 1u << 10, KRoute = 1u << 11 };
+        enum : unsigned { KChapter = 1u << std::size(Flags), KPlace = KChapter << 1,
+                          KRescue = KPlace << 1, KRoute = KRescue << 1 };
         constexpr unsigned All = KChapter | KPlace | KRescue | KRoute | ((1u << std::size(Flags)) - 1);
         unsigned Keys = 0;
         std::string_view Body = Text.substr(HeadEnd + 1, Text.size() - HeadEnd - Trailer.size());
@@ -203,7 +212,16 @@ struct ChapterCheckpoint
         N.Seen = C.Seen; N.Dressed = C.Dressed; N.Tester = C.Tester; N.Print = C.Print;
         N.Found = C.Found; N.Met = C.Met; N.Diagram = C.Diagram; N.Powered = C.Powered;
         if (N.Powered) std::copy(std::begin(Q::Targets), std::end(Q::Targets), N.Wheels.begin());
+        // Retry on a completed desk would replay the chapter. Spawn first,
+        // then restore both contestants without triggering the clerk again.
         N.Retry(R);
+        if (C.Registered)
+        {
+            R.X = Q::RingX; R.Y = Q::RingY;
+            N.Registered = true;
+            N.Companion = Q::Contestant;
+            N.Gear.SetEquipped(Equipment::Owner, C.Jacket);
+        }
         N.Speech.clear();
         N.Fade = 0;
         N.Sound = Q::Silent;
