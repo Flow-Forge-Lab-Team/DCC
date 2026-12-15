@@ -1,7 +1,23 @@
 #include "Spillway.h"
+#include "SpillwayPads.h"
 
 void TestSpillway()
 {
+    // A single pad can change seats without losing its family or button
+    // history. Connecting a second pad must not swap the two players.
+    SpillwayPads Pads;
+    Pads.One.Device=1;
+    Pads.One.Held=SpillwayPad::Menu;
+    Pads.One.PlayStation=true;
+    Pads.AssignSingle(true);
+    assert(!Pads.One.Device && !Pads.One.Held && Pads.Two.Device==1 && Pads.Two.PlayStation);
+    Pads.One.Device=2;
+    Pads.AssignSingle(false);
+    assert(Pads.One.Device==2 && Pads.Two.Device==1 && !Pads.One.PlayStation);
+    Pads.One={};
+    Pads.AssignSingle(false);
+    assert(Pads.One.Device==1 && Pads.One.Held==SpillwayPad::Menu && !Pads.Two.Device);
+
     // Input starts the take immediately. Only crossing its contact frame scores.
     int Last=0;
     for (int Gear=0; Gear<4; ++Gear)

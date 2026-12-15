@@ -1,9 +1,13 @@
 // Project the interface in the same 1672 x 941 safe area as the chapter.
 {
     const FLinearColor Coral(1,.19,.105), Mint(.29,1,.59);
-    const TCHAR* UseKey=Pad ? TEXT("A") : TEXT("E");
-    const TCHAR* MenuKey=Pad ? TEXT("Menu") : TEXT("Tab");
-    const TCHAR* RetryKey=Pad ? TEXT("Y") : TEXT("R");
+    auto Buttons=PadLabels::Current();
+#if !UE_BUILD_SHIPPING
+    if (Menu) Buttons=PadLabels::For(Walker.Pads.One.PlayStation);
+#endif
+    const TCHAR* UseKey=Pad ? Buttons.A : TEXT("E");
+    const TCHAR* MenuKey=Pad ? Buttons.Menu : TEXT("Tab");
+    const TCHAR* RetryKey=Pad ? Buttons.Y : TEXT("R");
     if (Story && G.State!=PumpRoom::Playing)
     {
         const bool Enter=G.State==PumpRoom::Arrival, Won=G.State==PumpRoom::Won;
@@ -24,7 +28,7 @@
             TEXT("Duchess    /    Step across the arrows. Get out of the violet ring."),
             396,791,32,1200,Ice);
         Label(Enter ? FString::Printf(TEXT("%s   Begin       /       %s   Move       /       Hold %s   Strike       /       %s   Dodge"),
-            UseKey,Pad ? TEXT("Left stick") : TEXT("WASD"),Pad ? TEXT("X") : TEXT("F"),Pad ? TEXT("B") : TEXT("Space")) :
+            UseKey,Pad ? TEXT("Left stick") : TEXT("WASD"),Pad ? Buttons.X : TEXT("F"),Pad ? Buttons.B : TEXT("Space")) :
             Won ? FString::Printf(TEXT("%s   Continue to the landing       /       %s   Replay encounter"),UseKey,RetryKey) :
             FString::Printf(TEXT("%s   Retry encounter"),RetryKey),
             396,870,28,1200,Accent);
@@ -46,17 +50,18 @@
             Detail=TEXT("Survive six waves in the Sump or try four loadouts in the Spillway.");
 #if PLATFORM_MAC && !UE_BUILD_SHIPPING
             const auto& Pads=Walker.Pads;
-            const TCHAR* Status=!Pads.One.Device && !Pads.Two.Device ?
+            FString Status=!Pads.One.Device && !Pads.Two.Device ?
                 TEXT("No controllers detected    /    Pair in Mac Bluetooth settings") :
-                !Pads.One.Device ? TEXT("Jack on keyboard    /    Controller 2 connected") :
-                !Pads.Two.Device ? TEXT("1 controller    /    Jack ready    /    Connect a second for Duchess") :
+                !Pads.One.Device ? TEXT("Jack on keyboard    /    Duchess on controller") :
+                !Pads.Two.Device ? TEXT("1 controller    /    J   Spillway co-op with keyboard and controller") :
                 Walker.Second ? TEXT("2 controllers    /    Jack and Duchess playing") :
-                TEXT("2 controllers    /    In the Spillway, press Menu on pad 2 to join as Duchess");
+                FString::Printf(TEXT("2 controllers    /    In the Spillway, press %s on pad 2 to join as Duchess"),
+                    PadLabels::For(Pads.Two.PlayStation).Menu);
             Label(Status,392,829,26,956,Ice);
 #endif
             Actions=FString::Printf(TEXT("%s   %s        %s   Spillway        %s   Resume story        %s   Back"),
-                UseKey, InRoom ? TEXT("Restart Sump") : TEXT("The Sump"), Pad ? TEXT("B") : TEXT("I"),
-                Pad ? TEXT("X") : TEXT("F"), MenuKey);
+                UseKey, InRoom ? TEXT("Restart Sump") : TEXT("The Sump"), Pad ? Buttons.B : TEXT("I"),
+                Pad ? Buttons.X : TEXT("F"), MenuKey);
         }
         else
         {
@@ -132,9 +137,9 @@
         Box(Left,909,Width*FMath::Clamp(Fill,0.f,1.f),3,Tint);
     };
     Action(251,192,Pad ? TEXT("Stick") : TEXT("WASD"),TEXT("Run"),Gold);
-    Action(446,215,Pad ? TEXT("Hold X") : TEXT("Hold F"),TEXT("Attack"),Coral,1-G.StrikeWait/G.StrikeCooldown());
-    Action(664,197,Pad ? TEXT("B") : TEXT("Space"),TEXT("Dodge"),Ice,1-G.DodgeWait/G.DodgeDelay);
-    Action(864,188,Pad ? TEXT("LB") : TEXT("Q"),FString::Printf(TEXT("Heal x%d"),G.Tonics),Mint,G.Tonics>0 ? 1 : 0);
+    Action(446,215,Pad ? *FString::Printf(TEXT("Hold %s"),Buttons.X) : TEXT("Hold F"),TEXT("Attack"),Coral,1-G.StrikeWait/G.StrikeCooldown());
+    Action(664,197,Pad ? Buttons.B : TEXT("Space"),TEXT("Dodge"),Ice,1-G.DodgeWait/G.DodgeDelay);
+    Action(864,188,Pad ? Buttons.LB : TEXT("Q"),FString::Printf(TEXT("Heal x%d"),G.Tonics),Mint,G.Tonics>0 ? 1 : 0);
     Action(1055,176,RetryKey,TEXT("Retry"),Gold);
     if (!Story) Action(1234,187,MenuKey,Pad ? TEXT("Pause") : TEXT("Menu"),Gold);
 
@@ -187,7 +192,7 @@
     }
     else if (T<6) Prompt=TEXT("Stay close to strike. Dodge out of marked areas.");
     else if (G.Health<=G.MaxHealth/3 && G.Tonics>0)
-        Prompt=Pad ? TEXT("LB    Drink a tonic") : TEXT("Q    Drink a tonic");
+        Prompt=FString::Printf(TEXT("%s    Drink a tonic"),Pad ? Buttons.LB : TEXT("Q"));
     if (!Prompt.IsEmpty())
     {
         float Width=FMath::Clamp(Prompt.Len()*14.f+36,240.f,1220.f);

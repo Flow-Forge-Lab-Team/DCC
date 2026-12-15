@@ -1,4 +1,5 @@
 #include "SnowScene.h"
+#include "PadLabels.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -520,6 +521,10 @@ void ASnowHUD::DrawHUD()
         DrawPump(*P);
         return;
     }
+    const auto Buttons=PadLabels::Current();
+    const TCHAR* ConfirmKey=P->Pad ? Buttons.A : TEXT("E");
+    const TCHAR* OtherKey=P->Pad ? Buttons.X : TEXT("F");
+    const TCHAR* RetryKey=P->Pad ? Buttons.Y : TEXT("R");
     const auto& R = P->Story;
     const double T = P->Clock;
     const auto Stage = R.Stage;
@@ -544,7 +549,7 @@ void ASnowHUD::DrawHUD()
     auto Soft = [&](float X,float Y,float W,float H,FLinearColor C,float Angle=0) {
         Tile(4,X-W/2,Y-H/2,W,H,C,0,0,1,1,Angle);
     };
-    auto Hint = [&](const TCHAR* Label,float X,float Y) {
+    auto Hint = [&](const FString& Label,float X,float Y) {
         auto* Font = GEngine->GetLargeFont();
         float W,H;
         GetTextSize(Label,W,H,Font,1);
@@ -552,7 +557,7 @@ void ASnowHUD::DrawHUD()
         W *= Scale;
         Box(X-W/2-21,Y-24,W+42,48,Ink);
         Box(X-W/2-21,Y-24,3,48,Gold);
-        DrawText(Label,White,X0+S*(X-W/2),Y0+S*(Y-15),Font,Scale*S);
+        PadLabels::Draw(*this,Label,White,X0+S*(X-W/2),Y0+S*(Y-15),Font,Scale*S);
     };
 
     const auto& N=P->Night;
@@ -573,7 +578,7 @@ void ASnowHUD::DrawHUD()
         float W,H;
         GetTextSize(Text,W,H,Font,1);
         float K=FMath::Min(Size/FMath::Max(H,1.f),Limit/FMath::Max(W,1.f));
-        DrawText(Text,C,X0+S*(Left-(Center ? K*W/2 : 0)),Y0+S*Top,Font,K*S);
+        PadLabels::Draw(*this,Text,C,X0+S*(Left-(Center ? K*W/2 : 0)),Y0+S*Top,Font,K*S);
     };
     auto Veil=[&](float Alpha){
         Box(0,0,1672,941,{.002,.003,.011,FMath::Clamp(Alpha,0.f,1.f)});
@@ -596,18 +601,18 @@ void ASnowHUD::DrawHUD()
             if (P->Slot.ConfirmNew)
             {
                 Label(TEXT("Replace your save at the next checkpoint?"),1280,793,28,680,White,true);
-                Hint(TEXT("E / A    Cancel         F / X    Replace"),1280,870);
+                Hint(FString::Printf(TEXT("E / %s    Cancel         F / %s    Replace"),Buttons.A,Buttons.X),1280,870);
             }
-            else Hint(TEXT("E / A    Resume         F / X    New game"),1280,846);
+            else Hint(FString::Printf(TEXT("E / %s    Resume         F / %s    New game"),Buttons.A,Buttons.X),1280,846);
         }
         else if (P->Slot.Status!=State::Disabled && !P->Slot.Writable())
         {
             Label(P->Slot.Status==State::Unsupported ? TEXT("Save needs another game version") :
                   P->Slot.Status==State::Damaged ? TEXT("Save damaged   /   File kept") :
                   TEXT("Cannot read save   /   Check access"),1280,793,28,680,White,true);
-            Hint(TEXT("E / A    Play without saving"),1280,870);
+            Hint(FString::Printf(TEXT("E / %s    Play without saving"),Buttons.A),1280,870);
         }
-        else Hint(P->Pad ? TEXT("A    Wake up") : TEXT("E    Wake up"),1450,846);
+        else Hint(FString::Printf(TEXT("%s    Wake up"),ConfirmKey),1450,846);
         return;
     }
     if (Falling && !N.ShowRuins())
@@ -635,7 +640,7 @@ void ASnowHUD::DrawHUD()
             }
         }
         Veil(.9*SnowRescue::Ease((U-10.6)/.8));
-        Hint(P->Pad ? TEXT("X    Skip") : TEXT("F    Skip"),1530,867);
+        Hint(FString::Printf(TEXT("%s    Skip"),OtherKey),1530,867);
         return;
     }
     int Background=High ? 18 : 0;
@@ -1025,7 +1030,7 @@ void ASnowHUD::DrawHUD()
     {
         Veil(.6+.4*SnowRescue::Ease((N.Time-14.5)/1.8));
         if (N.Time<12) Box(0,0,1672,941,{.76,.93,1,float((12-N.Time)*1.48)});
-        Hint(P->Pad ? TEXT("X    Skip") : TEXT("F    Skip"),1530,867);
+        Hint(FString::Printf(TEXT("%s    Skip"),OtherKey),1530,867);
         return;
     }
     if (Chapter && Scene==FNight::Stairs)
@@ -1042,17 +1047,17 @@ void ASnowHUD::DrawHUD()
             Label(TEXT("THE THRESHOLD"),836,723,34,1200,Ice,true);
             Label(N.Choice==FNight::Together ? TEXT("The gate stays open. Behind you, three sets of footsteps.")
                 : TEXT("The gates close behind you. Only the sound of her purring."),836,772,43,1510,White,true);
-            Label(P->Pad ? TEXT("End of chapter     /     A   Continue     /     Y   Play again") :
-                TEXT("End of chapter     /     E   Continue     /     R   Play again"),836,860,27,1100,Gold,true);
+            Label(FString::Printf(TEXT("End of chapter     /     %s   Continue     /     %s   Play again"),ConfirmKey,RetryKey),836,860,27,1100,Gold,true);
         }
         return;
     }
     if (Chapter && P->Slot.Status!=ChapterSlot::State::Disabled && ChapterCheckpoint::Safe(N))
     {
-        const TCHAR* Save=P->Pad ? TEXT("LB   Save") : TEXT("F5   Save");
+        const TCHAR* SaveKey=P->Pad ? Buttons.LB : TEXT("F5");
+        FString Save=FString::Printf(TEXT("%s   Save"),SaveKey);
         if (!P->Slot.Writable()) Save=TEXT("Saving disabled");
         else if (P->Slot.Message==ChapterSlot::Notice::Failed)
-            Save=P->Pad ? TEXT("Save failed   /   LB   Retry") : TEXT("Save failed   /   F5   Retry");
+            Save=FString::Printf(TEXT("Save failed   /   %s   Retry"),SaveKey);
         else if (P->SavedFor>0 && P->Slot.Message==ChapterSlot::Notice::Saved) Save=TEXT("Saved");
         Hint(Save,1445,N.Halted() || N.Time>=5 ? 67 : 128);
     }
@@ -1062,8 +1067,8 @@ void ASnowHUD::DrawHUD()
         const auto Item=Oil ? Coat::Oilskin : Coat::Jacket;
         const bool Worn=N.Gear.Equipped(Item);
         const bool Pending=Oil && N.Gear.Decision()==Offer::Pending;
-        const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
-        const TCHAR* Other=P->Pad ? TEXT("X") : TEXT("F");
+        const TCHAR* Bag=P->Pad ? Buttons.B : TEXT("I");
+        const TCHAR* Other=OtherKey;
         Veil(.63f);
         Box(272,161,1128,619,Ink);
         Box(272,161,1128,3,Ice);
@@ -1087,7 +1092,7 @@ void ASnowHUD::DrawHUD()
         Label(FString::FromInt(N.Gear.Constitution()),1060,555,48,130,White,true);
         Label(FString::FromInt(N.Gear.Constitution(true,Item)),1252,555,48,130,Ice,true);
         Box(328,665,1016,1,{.14,.22,.28});
-        Label(FString::Printf(TEXT("%s    %s"),P->Pad ? TEXT("A") : TEXT("E"),
+        Label(FString::Printf(TEXT("%s    %s"),ConfirmKey,
             Pending ? TEXT("Accept") : Worn ? TEXT("Remove") : TEXT("Equip")),328,702,31,300,Gold);
         if (Pending || N.Gear.Decision()==Offer::Accepted)
             Label(FString::Printf(TEXT("%s    %s"),Other,Pending ? TEXT("Decline") :
@@ -1097,7 +1102,7 @@ void ASnowHUD::DrawHUD()
     }
     if (Landing && N.CanInspect())
     {
-        const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
+        const TCHAR* Bag=P->Pad ? Buttons.B : TEXT("I");
         const auto XP=N.Progress();
         const bool Scout=N.PassageBy==FNight::Scouted;
         if (N.Screen==FNight::Inventory)
@@ -1136,14 +1141,14 @@ void ASnowHUD::DrawHUD()
                     XP.Jack.GainedLevel() ? TEXT("Jack") : TEXT("Duchess"),
                     XP.Jack.GainedLevel() ? XP.Jack.Level() : XP.Duchess.Level()),298,698,29,665,Gold);
             if (Inside)
-                Label(FString::Printf(TEXT("%s    %s"),P->Pad ? TEXT("X") : TEXT("F"),
+                Label(FString::Printf(TEXT("%s    %s"),OtherKey,
                     N.Gear.Decision()==Offer::Pending ? TEXT("View offer") : TEXT("Equipment")),1090,698,29,205,Ice,true);
             Label(FString(Bag)+TEXT("    Close"),1300,698,29,152,White,true);
             return;
         }
         const TCHAR* Options=!Inside ? TEXT("Progress") : N.Gear.Decision()==Offer::Pending ?
             TEXT("Progress   /   Keeper’s offer") : TEXT("Progress   /   Equipment");
-        Hint(*FString::Printf(TEXT("%s   %s"),Bag,Options),878,67);
+        Hint(FString::Printf(TEXT("%s   %s"),Bag,Options),878,67);
         if (N.ShowGain)
         {
             const char* ReactionText=N.Announcement();
@@ -1166,13 +1171,13 @@ void ASnowHUD::DrawHUD()
             };
             Label(Gain(TEXT("Jack"),XP.Jack,Inside),350,830,32,440,XP.Jack.GainedLevel() ? Gold : White);
             Label(Gain(TEXT("Duchess"),XP.Duchess,Inside),837,830,32,485,XP.Duchess.GainedLevel() ? Gold : White);
-            Label(P->Pad ? TEXT("A   Continue") : TEXT("E   Continue"),1154,Top+21,25,174,White);
+            Label(FString::Printf(TEXT("%s   Continue"),ConfirmKey),1154,Top+21,25,174,White);
         }
     }
     if (Office && N.Halted())
     {
         const bool Worn=N.Gear.Equipped();
-        const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
+        const TCHAR* Bag=P->Pad ? Buttons.B : TEXT("I");
         Box(0,694,1672,247,Ink);
         Box(0,694,1672,2,Ice);
         Paint(Clerk,12,624,317,317,White,0,.5,.5,.5);
@@ -1180,15 +1185,15 @@ void ASnowHUD::DrawHUD()
         Label(Worn ? TEXT("Jacket equipped. Looking warmer already, Jack.") :
             TEXT("Jack, your jacket is in inventory. Open it to pause and equip."),354,778,36,1240,White);
         Label(FString::Printf(TEXT("%s   Underworks       /       %s   Inventory       /       %s   Play again"),
-            P->Pad ? TEXT("A") : TEXT("E"),Bag,P->Pad ? TEXT("Y") : TEXT("R")),
+            ConfirmKey,Bag,RetryKey),
             354,862,28,780,Gold);
         Label(FString::Printf(TEXT("Jack    /    Constitution   %d"),N.Gear.Constitution()),1190,862,28,413,White);
         return;
     }
     if (Chapter && Scene!=FNight::Tree && Scene!=FNight::Escape)
     {
-        const TCHAR* Use=P->Pad ? TEXT("A") : TEXT("E");
-        const TCHAR* Alt=P->Pad ? TEXT("X") : TEXT("F");
+        const TCHAR* Use=ConfirmKey;
+        const TCHAR* Alt=OtherKey;
         if (N.Talking())
         {
             auto [Who,Words,Hold]=N.Speech.front();
@@ -1233,12 +1238,12 @@ void ASnowHUD::DrawHUD()
             case FNight::Release: Second=TEXT("Trip the brake"); break;
             default: break;
             }
-            if (First && Second) Hint(*FString::Printf(TEXT("%s   %s         %s   %s"),Use,First,Alt,Second),836,868);
-            else if (Second) Hint(*FString::Printf(TEXT("%s   %s"),Alt,Second),836,868);
+            if (First && Second) Hint(FString::Printf(TEXT("%s   %s         %s   %s"),Use,First,Alt,Second),836,868);
+            else if (Second) Hint(FString::Printf(TEXT("%s   %s"),Alt,Second),836,868);
         }
         else if (N.Screen==FNight::Decide)
         {
-            Hint(*FString::Printf(TEXT("%s   Check the pipe        %s   Leave with Duchess"),Use,Alt),836,848);
+            Hint(FString::Printf(TEXT("%s   Check the pipe        %s   Leave with Duchess"),Use,Alt),836,848);
         }
         else if (N.Screen==FNight::Echo || N.Screen==FNight::Balance)
         {
@@ -1266,7 +1271,7 @@ void ASnowHUD::DrawHUD()
         else
         {
             Hint(UTF8_TO_TCHAR(N.Objective()),350,67);
-            if (N.Time<5) Hint(P->Pad ? TEXT("Stick   Walk      Y   Retry") : TEXT("WASD   Walk      R   Retry"),1445,67);
+            if (N.Time<5) Hint(FString::Printf(TEXT("%s   Walk      %s   Retry"),P->Pad ? TEXT("Stick") : TEXT("WASD"),RetryKey),1445,67);
             auto Here=N.Nearby(R);
             for (auto Spot:N.Spots())
             {
@@ -1275,7 +1280,7 @@ void ASnowHUD::DrawHUD()
                     const char* Prompt=Spot.Name;
                     if (Here==FNight::Bench && !N.Found && N.Still<1.25) Prompt="Stand still and call softly";
                     if (Here==FNight::Lift && N.Choice==FNight::Together) Prompt="Use the staff pass";
-                    Hint(*FString::Printf(TEXT("%s    %s"),Use,UTF8_TO_TCHAR(Prompt)),836,868);
+                    Hint(FString::Printf(TEXT("%s    %s"),Use,UTF8_TO_TCHAR(Prompt)),836,868);
                     continue;
                 }
                 bool Goal=Spot.Id==N.Goal();
@@ -1305,14 +1310,14 @@ void ASnowHUD::DrawHUD()
         Tile(5,396,801,1260,79,White,0,Line/6.f,1,1.f/6);
         if (R.Free() && !Safe)
         {
-            if (N.Fright) Hint(P->Pad ? TEXT("Slow down    /    A   Coax") : TEXT("Slow down    /    E   Coax"),837,692);
+            if (N.Fright) Hint(FString::Printf(TEXT("Slow down    /    %s   Coax"),ConfirmKey),837,692);
             else if (!R.Called)
-                Hint(R.CanCatch() ? (P->Pad ? TEXT("A   Coax      X   Reach") : TEXT("E   Coax      F   Reach"))
-                                   : (P->Pad ? TEXT("A   Coax    /    Move closer to reach") : TEXT("E   Coax    /    Move closer to reach")),837,692);
+                Hint(R.CanCatch() ? (FString::Printf(TEXT("%s   Coax      %s   Reach"),ConfirmKey,OtherKey))
+                                   : (FString::Printf(TEXT("%s   Coax    /    Move closer to reach"),ConfirmKey)),837,692);
             else
-                Hint(R.CanCatch() ? (P->Pad ? TEXT("A   Catch Duchess") : TEXT("E   Catch Duchess"))
+                Hint(R.CanCatch() ? (FString::Printf(TEXT("%s   Catch Duchess"),ConfirmKey))
                                    : TEXT("Stand in the light beneath her"),837,692);
         }
     }
-    if (Safe && !Chapter) Hint(P->Pad ? TEXT("Duchess is safe     Y   Replay") : TEXT("Duchess is safe     R   Replay"),276,79);
+    if (Safe && !Chapter) Hint(FString::Printf(TEXT("Duchess is safe     %s   Replay"),RetryKey),276,79);
 }

@@ -29,26 +29,36 @@ Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a s
 
 ### The Spillway
 
-Press **Tab → I** or **Menu → B** from the opening or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. Interrupt a warning with a hit. A miss or getting caught breaks your own streak.
+Open the practice menu from the title or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. Interrupt a warning with a hit. A miss or getting caught breaks your own streak.
 
-**Pair controllers on the Mac.** Put each supported gamepad in pairing mode and open [System Settings → Bluetooth](https://support.apple.com/en-us/111099). Connect each pad and return to the game. Open the practice menu with Tab or the first pad’s Menu button. The cyan line shows which extended gamepads the game sees. Button names below use the Xbox layout. On PlayStation use Options for Menu, Square for X, Circle for B, Triangle for Y and L1/R1 for LB/RB.
+**Pair controllers on the Mac.** Put each supported gamepad in pairing mode and open [System Settings → Bluetooth](https://support.apple.com/en-us/111099). Connect each pad and return to the game. Press Tab, Menu or Options. The cyan line shows how many extended gamepads the game sees.
 
-| Action | Jack on keyboard | Jack on controller | Duchess on controller 2 |
+| Setup | How to enter the Spillway |
+| --- | --- |
+| Solo with AI Duchess | Tab → I, Xbox Menu → B or PlayStation Options → ○ |
+| Keyboard and one controller | **Tab → J** starts co-op. Jack uses the keyboard and Duchess gets the controller. Inside the room press J to switch between solo and co-op without restarting. |
+| Two controllers | Enter solo with the first pad. On the second, press Menu or Options to join as Duchess. |
+
+The game shows each player's own button symbols. DualShock 4 and DualSense use PlayStation symbols, and other extended pads use Xbox labels.
+
+| Action | Jack on keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |
 | Move and face | WASD | Left stick | Left stick |
-| Strike or pounce | F | X | X |
-| Dodge | Space | B | B |
-| Previous or next loadout | Q or E | LB or RB | — |
-| Hide or restore the HUD | H | D-pad down | — |
-| Reset with current gear | R | Y | — |
-| Return to the chapter | Tab → F | Menu → X | — |
-| Take over or release Duchess | — | — | Menu |
+| Strike or pounce | F | X | □ |
+| Dodge | Space | B | ○ |
+| Jack changes gear | Q or E | LB or RB | L1 or R1 |
+| Jack hides or restores the HUD | H | D-pad down | D-pad down |
+| Jack resets with current gear | R | Y | △ |
+| Jack returns to the chapter | Tab → F | Menu → X | Options → □ |
+| Hand Duchess back to the AI | J with one pad | Menu on Duchess’s pad | Options on Duchess’s pad |
 
 **Try the trick.** From reset, move Jack down-right toward the lower Bellcap. When the arrows appear, dodge right and keep moving clear of the purple ring. The charge follows the locked path. If the pulse catches the moving Cindermaw, stars appear over it until it gets back up. This earns a separate crossfire count. Neither companion actions nor the trick itself spend Jack’s streak.
 
 **Compare the four loadouts.** Try the sword, mace, greatsword and warhammer against the same target, then hide the HUD and compare the motion, trail and sound. The room keeps running. Gear changes wait until the current action ends.
 
-**Play together.** The first pad controls Jack. Press Menu on the second pad inside the Spillway to play Duchess. For her turn at the trick, move Jack left and Duchess down-left from reset. Dodge right as Duchess when the arrows appear. Both players can also hit the same creature while it is flashing to interrupt the entire room. Press Menu again on pad two or disconnect it to hand Duchess back to the AI. Practice scores and gear stay in the room.
+**Play together.** For Duchess's turn at the trick, move Jack left and Duchess down-left from reset. Dodge right as Duchess when the arrows appear. Both players can also hit the same creature while it is flashing to interrupt the entire room. If Duchess's controller disconnects, the AI takes over. For a single reconnected pad, press J to give it back to her. Practice scores and gear stay in the room.
+
+The packaged Mac exercise uses writable controller snapshots and simulated Xbox and PlayStation product categories. Physical pairing and input latency still need a couch test.
 
 ### Other launch options
 

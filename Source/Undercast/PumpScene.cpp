@@ -1,4 +1,5 @@
 #include "SnowScene.h"
+#include "PadLabels.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -45,16 +46,29 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
 #endif
     if (Exercising) DrillTest(PC);
     if (Second && !Pads.Two.Device) SetSecond(false);
+    if (!Second) Pads.AssignSingle(false);
+    const bool Focused=Exercising || FApp::HasFocus();
+    const bool KeyboardPair=Focused && Pads.Single() && Press(EKeys::J);
+    if (InDrill && KeyboardPair)
+    {
+        // The shortcut also works from a paused drill. Resume that room
+        // instead of going through the fresh room selection below.
+        bool Join=Menu || !Second;
+        Pads.AssignSingle(Join);
+        if (Join!=Second) SetSecond(Join);
+    }
     if (Pads.One.Device || Pads.Two.Device)
     {
         using Button=SpillwayPad;
         const auto& P=Pads.One;
-        bool Focused=Exercising || FApp::HasFocus();
-        Toggle=Focused && (Press(EKeys::Tab) || (P.Pressed & Button::Menu));
+        Toggle=Focused && (Press(EKeys::Tab) || (P.Pressed & Button::Menu) || (Menu && InDrill && KeyboardPair));
         if ((Menu || InDrill) && !Focused) return true;
         if (P.Pressed || std::abs(P.Horizontal)>.2 || std::abs(P.Vertical)>.2) Pad=true;
         if (Menu || InDrill)
         {
+            // A pad assigned to Duchess can still generate Unreal events for
+            // player one. Rebuild Jack's input solely from his own devices.
+            if (!P.Device) Pad=false;
             auto Down=[&](FKey K){ return double(PC.IsInputKeyDown(K)); };
             auto Axis=[](double V){ return std::abs(V)>.2 ? V : 0.; };
             Keys={Down(EKeys::D)-Down(EKeys::A)+Axis(P.Horizontal),Down(EKeys::S)-Down(EKeys::W)+Axis(P.Vertical),
@@ -120,11 +134,13 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
     if (Toggle || Menu)
     {
         if (Toggle) Menu=!Menu;
-        else if (Keys.Alt || Keys.Use || Keys.Bag)
+        else if (KeyboardPair || Keys.Alt || Keys.Use || Keys.Bag)
         {
             Menu=false;
-            InDrill=Keys.Bag;
-            Second=false;
+            InDrill=Keys.Bag || KeyboardPair;
+            Pads.AssignSingle(KeyboardPair);
+            Second=KeyboardPair;
+            if (KeyboardPair) Pad=false;
             if (InDrill) Drill={};
             InRoom=Keys.Use && !InDrill;
             if (InDrill || InRoom)
@@ -450,7 +466,7 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         float W,H;
         GetTextSize(Text,W,H,Font,1);
         float K=FMath::Min(Size/FMath::Max(H,1.f),Limit/FMath::Max(W,1.f));
-        DrawText(Text,C,X0+S*(Left-(Center ? K*W/2 : 0)),Y0+S*Top,Font,K*S);
+        PadLabels::Draw(*this,Text,C,X0+S*(Left-(Center ? K*W/2 : 0)),Y0+S*Top,Font,K*S);
     };
     auto Veil=[&](float Alpha){ DrawRect({.002,.003,.011,Alpha},0,0,Canvas->SizeX,Canvas->SizeY); };
 #include "PumpHUD.inl"

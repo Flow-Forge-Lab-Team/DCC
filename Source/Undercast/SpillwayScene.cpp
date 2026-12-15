@@ -1,4 +1,5 @@
 #include "SnowScene.h"
+#include "PadLabels.h"
 #if !UE_BUILD_SHIPPING
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -10,6 +11,11 @@
 void ASnowWalker::SetSecond(bool Enabled)
 {
     Second=Enabled;
+    if (!Second && Pads.Two.Device && !Pads.One.Device)
+    {
+        Pads.AssignSingle(false);
+        Pad=true;
+    }
     Drill.Cat.Strike=Drill.Cat.Buffer=0;
     Drill.Cat.Streak=0;
     for (auto& M : Drill.Mobs) M.Last=-1;
@@ -25,8 +31,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
             DrillEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
             if (!DrillEffects.Last()) UE_LOG(LogTemp,Fatal,TEXT("Missing sound %s"),Name);
         }
-    const auto& P=Pads.One;
-    const auto& Q=Pads.Two;
+    const auto P=Pads.One;
+    const auto Q=Pads.Two;
     if (Q.Pressed&Button::Menu) SetSecond(!Second);
     if (Keys.Retry)
     {
@@ -66,8 +72,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
 void ASnowWalker::DrillTest(APlayerController& PC)
 {
     const int Frame=DrillStep;
-    auto Key=[&](int At,FKey K) {
-        if (Frame==At || Frame==At+1)
+    auto Key=[&](int At,FKey K,int Frames=1) {
+        if (Frame==At || Frame==At+Frames)
             PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,K,
                 Frame==At ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
     };
@@ -84,7 +90,10 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     if (Frame==10) { Require(Menu && Pads.One.Device && Pads.Two.Device); PausedAt=Night.Time; }
     if (!GIsDumpingMovie && (Frame==7 || Frame==9 || Frame==12))
         FScreenshotRequest::RequestScreenshot(TEXT("Controllers"),false,true);
-    if (Frame==54) Require(InDrill && Second && Drill.Jack.At.X>600 && Drill.Cat.At.X<917);
+    if (Frame==54) Require(InDrill && Second && Drill.Jack.At.X>600 && Drill.Cat.At.X<917 &&
+        !Pads.One.PlayStation && Pads.Two.PlayStation);
+    if (!GIsDumpingMovie && (Frame==53 || Frame==604 || Frame==623 || Frame==681 || Frame==706))
+        FScreenshotRequest::RequestScreenshot(TEXT("PadLayout"),false,true);
     if (Frame==83) Require(Drill.Hidden && Drill.Jack.Streak==1 && Drill.Cat.Streak==1);
     if (Frame==225) Require(Drill.Links==1 && Drill.Together>0);
     if (Frame==311) Require(Drill.Gear==3 && Drill.Jack.Streak==4);
@@ -103,13 +112,35 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     if (Frame==574) Require(Second && Drill.Tricks==1);
     if (Frame==581) Require(!Second && !Pads.Two.Device && Drill.Tricks==1);
     if (Frame==595) Require(!Drill.Hidden && Drill.Rush==Spillway::Idle && Drill.Tricks==1);
-    Key(600,EKeys::Tab);
-    Key(606,EKeys::F);
-    if (Frame==608)
+    if (Frame==604) Require(Menu && Pad && Pads.One.PlayStation);
+    Key(607,EKeys::J);
+    if (Frame==612) Require(InDrill && Second && !Pad && !Pads.One.Device && Pads.Two.PlayStation && Drill.Tricks==1);
+    Key(612,EKeys::R);
+    Key(614,EKeys::E);
+    Key(613,EKeys::D,8);
+    if (Frame==625) Require(Drill.Jack.At.X>600 && Drill.Cat.At.X<920 && !Pad);
+    // Mirror the pad into Unreal's player-one stream as on a real Mac.
+    Key(626,EKeys::Gamepad_FaceButton_Left);
+    Key(644,EKeys::Gamepad_FaceButton_Top);
+    Key(645,EKeys::Gamepad_RightShoulder);
+    Key(648,EKeys::Gamepad_FaceButton_Right);
+    Key(671,EKeys::Gamepad_Special_Right);
+    if (Frame==644) Require(Drill.Cat.Streak==1 && !Drill.Jack.Strike && !Drill.Jack.Streak && !Pad);
+    Key(649,EKeys::F);
+    if (Frame==663) Require(Drill.Jack.Streak==1 && Drill.Cat.Dodge && !Drill.Jack.Dodge &&
+        !Drill.Hidden && !Drill.Gear && Drill.Time>.8);
+    if (Frame==675) Require(!Second && !Menu && Pads.One.PlayStation && Drill.Jack.Streak==1);
+    Key(686,EKeys::J);
+    if (Frame==690) Require(Second && !Pads.One.Device && Drill.Jack.Streak==1);
+    if (Frame==695) Require(!Second && !Pads.One.Device && !Pads.Two.Device && Drill.Time>1.3);
+    if (Frame==706) Require(!Second && Pads.One.PlayStation && Pad && Drill.Time>1.5);
+    Key(712,EKeys::Tab);
+    Key(718,EKeys::F);
+    if (Frame==720)
     {
         if (InDrill || Menu || InRoom || Slot.ConfirmNew || Night.Time!=PausedAt || Night.Scene!=QuietNight::Prologue)
             return Require(false);
-        UE_LOG(LogTemp,Display,TEXT("Spillway test passed (two devices, four takes, HUD toggle, AI handoff, crossfire, chapter untouched)"));
+        UE_LOG(LogTemp,Display,TEXT("Spillway test passed (mixed pads, keyboard pair, reconnect, four takes, HUD toggle, AI handoff, crossfire, chapter untouched)"));
         FPlatformMisc::RequestExit(false);
     }
 }
@@ -329,8 +360,8 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         GetTextSize(Str,Width,Height,Font,1);
         float Scale=S*Size/Height;
         float Left=L+S*X-Width*Scale/2, Up=Top+S*Y-Size*S/2;
-        DrawText(Str,Ink,Left+S,Up+2*S,Font,Scale);
-        DrawText(Str,C,Left,Up,Font,Scale);
+        PadLabels::Draw(*this,Str,Ink,Left+S,Up+2*S,Font,Scale,true);
+        PadLabels::Draw(*this,Str,C,Left,Up,Font,Scale);
     };
     const TCHAR* Names[]={TEXT("Sword"),TEXT("Mace"),TEXT("Greatsword"),TEXT("Warhammer")};
     Text(Names[G.Gear],245,851,30,White);
@@ -338,12 +369,26 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     Text(FString::Printf(TEXT("x%d"),G.Jack.Streak),325,806,27,Gold);
     if (Pair) Text(FString::Printf(TEXT("x%d"),G.Cat.Streak),1347,806,27,Ice);
     Text(FString::Printf(TEXT("x%d"),G.Links),915,853,25,White);
-    Text(W.Pad ? TEXT("LB / RB   Gear") : TEXT("Q / E   Gear"),225,904,23,Gold);
-    Text(W.Pad ? TEXT("Stick   Move     X   Strike     B   Dodge") : TEXT("WASD   Move     F   Strike     Space   Dodge"),535,904,23,White);
-    Text(Pair ? TEXT("Stick   Move     X   Pounce     B   Dodge") : TEXT("Use a second controller to play as Duchess"),1137,904,23,White);
-    Text(Pair ? TEXT("Menu   Leave") : TEXT("Menu   Join"),1463,904,23,Ice);
+    auto JackPad=PadLabels::For(W.Pads.One.PlayStation);
+    auto CatPad=PadLabels::For(W.Pads.Two.PlayStation);
+    Text(W.Pad ? FString::Printf(TEXT("%s / %s   Gear"),JackPad.LB,JackPad.RB) : TEXT("Q / E   Gear"),225,904,23,Gold);
+    Text(W.Pad ? FString::Printf(TEXT("Stick   Move     %s   Strike     %s   Dodge"),JackPad.X,JackPad.B) :
+        TEXT("WASD   Move     F   Strike     Space   Dodge"),535,904,23,White);
+    if (Pair || W.Pads.Two.Device)
+    {
+        Text(Pair ? FString::Printf(TEXT("Stick   Move     %s   Pounce     %s   Dodge"),CatPad.X,CatPad.B) :
+            TEXT("Use controller 2 to play as Duchess"),1137,904,23,White);
+        Text(FString::Printf(TEXT("%s   %s"),CatPad.Menu,Pair ? TEXT("Leave") : TEXT("Join")),1463,904,23,Ice);
+    }
+    else if (W.Pads.One.Device)
+    {
+        Text(TEXT("Jack on keys, Duchess on controller"),1137,904,23,White);
+        Text(TEXT("J   Join"),1463,904,23,Ice);
+    }
+    else Text(TEXT("Connect a controller to play as Duchess"),1270,904,23,White);
     Text(G.Together ? TEXT("Team stun!") : TEXT("Teamwork"),836,919,22,Ice);
-    Text(W.Pad ? TEXT("Y    Reset       Menu    Rooms") : TEXT("R    Reset       Tab    Rooms"),1475,86,23,White);
+    Text(W.Pad ? FString::Printf(TEXT("%s    Reset       %s    Rooms"),JackPad.Y,JackPad.Menu) :
+        TEXT("R    Reset       Tab    Rooms"),1475,86,23,White);
     Text(W.Pad ? TEXT("D-pad down    Hide HUD") : TEXT("H    Hide HUD"),163,86,23,White);
     Text(G.Rush==G.Down ? TEXT("Crossfire!") : Pair ? TEXT("Hit the same target together to stun the room.") :
         TEXT("Lead the charge into a purple pulse."),836,53,26,White);
