@@ -111,14 +111,18 @@ void ASnowWalker::Tick(float Delta)
                 FScreenshotRequest::RequestScreenshot(TEXT("SaveConfirm"),false,true);
             if (Trial==26)
             {
+                const bool Landing=FParse::Param(FCommandLine::Get(),TEXT("LandingResume"));
+                const bool AtCheckpoint=Landing ? Night.Scene==FNight::Landing && Night.Clear(Story.X,Story.Y)
+                                                : Night.Halted();
                 const bool Passed=Slot.Status==ChapterSlot::State::Ready && Pad==TestPad &&
                     (Fresh ? Night.Scene==FNight::Escape && !Night.Registered && !Night.Gear.Equipped()
-                           : Night.Halted() && Night.Choice==FNight::Together && Night.Tester &&
+                           : AtCheckpoint && Night.Registered && Night.Companion==FNight::Contestant &&
+                             Night.Choice==FNight::Together && Night.Tester &&
                              Night.Gear.Equipped() && Night.Gear.Constitution()==14);
                 if (Passed)
                 {
                     UE_LOG(LogTemp,Display,TEXT("Save restart test passed (%s, %s)"),
-                        Fresh ? TEXT("new game") : TEXT("resume"),TestPad ? TEXT("gamepad") : TEXT("keyboard"));
+                        Fresh ? TEXT("new game") : Landing ? TEXT("landing") : TEXT("desk"),TestPad ? TEXT("gamepad") : TEXT("keyboard"));
                     FPlatformMisc::RequestExit(false);
                 }
                 else FPlatformMisc::RequestExitWithStatus(false,1);
@@ -131,7 +135,9 @@ void ASnowWalker::Tick(float Delta)
             const bool TestPad=FParse::Param(FCommandLine::Get(),TEXT("NightPad"));
             const auto Keys=I;
             I=Route.Next(Night,Story,StepTime);
-            if (Night.Scene==FNight::Reception)
+            const bool Landing=Night.Scene==FNight::Landing;
+            const bool Saving=FParse::Param(FCommandLine::Get(),TEXT("SaveTest"));
+            if (Night.Scene==FNight::Reception || Landing || Night.Scene==FNight::Underworks)
             {
                 // Queue each action through the real binding for the next tick.
                 auto Queue=[PC](FKey Key,bool Held){
@@ -141,10 +147,21 @@ void ASnowWalker::Tick(float Delta)
                 };
                 Queue(TestPad ? EKeys::Gamepad_FaceButton_Bottom : EKeys::E,I.Use);
                 Queue(TestPad ? EKeys::Gamepad_FaceButton_Right : EKeys::I,I.Bag);
-                if (FParse::Param(FCommandLine::Get(),TEXT("SaveTest")))
-                    Queue(TestPad ? EKeys::Gamepad_LeftShoulder : EKeys::F5,Route.Jacket==NightExercise::Finished);
+                if (Saving)
+                {
+                    const bool AtDesk=Night.Halted() && Route.Jacket==NightExercise::Finished;
+                    Queue(TestPad ? EKeys::Gamepad_LeftShoulder : EKeys::F5,AtDesk || (Landing && Night.Time>2));
+                }
                 I.Use=Keys.Use;
                 I.Bag=Keys.Bag;
+            }
+            if (Landing && Night.Time>8 && Story.Distance>1000 && Pad==TestPad &&
+                Night.Registered && Night.Companion==FNight::Contestant && Night.Gear.Equipped() &&
+                (Film || LastShot==32) && (!Saving || Slot.Message==ChapterSlot::Notice::Saved))
+            {
+                UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, two contestants, jacket, defeat, retry, clear, walk to bridge)"),
+                    Pad ? TEXT("gamepad") : TEXT("keyboard"));
+                FPlatformMisc::RequestExit(false);
             }
             TrialTime+=StepTime;
             if (TrialTime>300)
@@ -186,6 +203,10 @@ void ASnowWalker::Tick(float Delta)
                     break;
                 case FNight::Station: if (Story.X>665) Shot(15,TEXT("NightLift")); break;
                 case FNight::End: if (Night.Time>3) Shot(16,TEXT("NightEnd")); break;
+                case FNight::Landing:
+                    Shot(31,TEXT("NightLanding"));
+                    if (Story.X>1335 && Story.Y<510) Shot(32,TEXT("NightBridge"));
+                    break;
                 case FNight::Reception:
                     Shot(17,TEXT("NightReception"));
                     if (!Night.Talking() && !Night.Scanning && Night.Nearby(Story)==FNight::Desk) Shot(18,TEXT("NightDesk"));
@@ -222,6 +243,8 @@ void ASnowWalker::Tick(float Delta)
 #if !UE_BUILD_SHIPPING
             if (FParse::Param(FCommandLine::Get(),TEXT("SaveTest")) && Night.Halted() && Night.Gear.Equipped())
                 UE_LOG(LogTemp,Display,TEXT("Manual save test passed"));
+            if (FParse::Param(FCommandLine::Get(),TEXT("SaveTest")) && Night.Scene==FNight::Landing)
+                UE_LOG(LogTemp,Display,TEXT("Landing manual save test passed"));
 #endif
         }
         else SavedFor=FMath::Max(0.,SavedFor-Dt);
@@ -236,7 +259,8 @@ void ASnowWalker::Tick(float Delta)
         }
         if (Night.Sound==FNight::Impact) Disaster=UGameplayStatics::SpawnSound2D(this,Effects[Night.Sound]);
         else if (Night.Sound!=FNight::Silent) UGameplayStatics::PlaySound2D(this,Effects[Night.Sound],.68f);
-        if (Night.Scene==FNight::Underworks) StartMachinery();
+        if (Night.Scene==FNight::Underworks || (Night.Scene==FNight::Landing && Previous==FNight::Prologue))
+            StartMachinery();
         if (Paused || InBag) return;
     }
     else if (I.Retry) Story={};
@@ -434,6 +458,7 @@ void ASnowHUD::DrawHUD()
     const bool High=Chapter && (Scene==FNight::Home || Scene>=FNight::Tree);
     const bool Indoor=Chapter && Scene==FNight::Home;
     const bool Falling=Chapter && Scene==FNight::Collapse;
+    const bool Landing=Chapter && Scene==FNight::Landing;
     const bool Office=Chapter && Scene==FNight::Reception;
     const bool Safe=Stage==FBeat::Safe || (Chapter && N.Carry());
     const float Scale=High ? .86f : 1.f;
@@ -513,8 +538,24 @@ void ASnowHUD::DrawHUD()
     if (Chapter && N.ShowRuins()) Background=12;
     if (Chapter && Scene==FNight::Crossing) Background=13;
     if (Chapter && (Scene==FNight::Station || Scene==FNight::End)) Background=14;
-    if (Office) Background=-1;
-    if (Office) Paint(Hall,0,0,1672,941,White);
+    if (Office || Landing) Background=-1;
+    if (Landing)
+    {
+        if (!Quay) Quay=Painting(TEXT("Landing"));
+        Paint(Quay,0,0,1672,941,White);
+        // Lantern spill and drifting foam at the wheel and sluice.
+        for (float Lamp : {1222.f,1468.f})
+            Soft(Lamp,249,160,186,{1,.38,.04,float(.25+.045*sin(T*4+Lamp))});
+        for (int J=0; J<54; ++J)
+        {
+            const double Age=fmod(J*.137+T*.73,1.);
+            const float Fall=J%2 ? 882 : 396;
+            const float Surface=J%2 ? 326 : 369;
+            Soft(Fall+41*sin(J*47.)+Age*65,Surface+9*sin(31.*J)-53*Age*(1-Age),
+                7+11*Age,6,{.56,1,1,float(.78*(1-Age))});
+        }
+    }
+    else if (Office) Paint(Hall,0,0,1672,941,White);
     else Tile(Background,0,0,1672,941,White);
     if (Indoor) Soft(303,239,460,413,{.09,.26,1,float(.25+.09*sin(T*8))});
     if (Background==0 || Background==18)
@@ -550,7 +591,7 @@ void ASnowHUD::DrawHUD()
     if (Background==13) Soft(363,382,287,271,{1,.29,.02,float(.31+.09*sin(T*15))});
     for (const auto& Mark : P->Tracks)
     {
-        if (Indoor || Office || Background==14) break;
+        if (Indoor || Office || Landing || Background==14) break;
         Soft(Mark.X+1,Mark.Y+3,36,16,{.92,.78,.68,.46},Mark.Z);
         Soft(Mark.X,Mark.Y,36,17,{.065,.038,.13,.72},Mark.Z);
     }
@@ -636,6 +677,13 @@ void ASnowHUD::DrawHUD()
             Contestant(X-128*Scale,Y-259*Scale-Breath,Scale,R.Facing);
             return;
         }
+        if (Landing && !N.Gear.Equipped())
+        {
+            if (!ThermalWalk) ThermalWalk=Painting(TEXT("ThermalWalk"));
+            Paint(ThermalWalk,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
+                  Cell/16.f,R.Facing/8.f,1/16.f,1/8.f);
+            return;
+        }
         float Rows=High || Indoor ? 8.f : 11.f;
         int Sheet=Indoor && !N.Dressed ? 16 : High || Indoor ? 17 : 1;
         Tile(Sheet,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
@@ -645,8 +693,8 @@ void ASnowHUD::DrawHUD()
     {
         // Project from the warm lamp. Broaden the penumbra with height and
         // keep the sole contact tight, including during the lifted foot phase.
-        const float DX = X-(Background==14 ? 1184 : Office ? LampX : Indoor ? 523 : 412);
-        const float DY = Y-(Background==14 ? 276 : Office ? LampY : Indoor ? 262 : 578);
+        const float DX = X-(Landing ? 1345 : Background==14 ? 1184 : Office ? LampX : Indoor ? 523 : 412);
+        const float DY = Y-(Landing ? 249 : Background==14 ? 276 : Office ? LampY : Indoor ? 262 : 578);
         const float Range = FMath::Sqrt(DX*DX+4*DY*DY);
         const float CastScale = (High ? .61f : 1.45f)/FMath::Max(300.f,Range);
         if (High)
@@ -766,7 +814,7 @@ void ASnowHUD::DrawHUD()
 
     if (BenchBehind) DrawJack();
     People(true);
-    int Flakes=Indoor || Office || Background==14 ? 0 : 155;
+    int Flakes=Indoor || Office || Landing || Background==14 ? 0 : 155;
     for (int I=1; I<=Flakes; ++I)
     {
         float FX = fmod(I*733.+T*19+21*sin(I+T*.88)+50,1654.)+9;

@@ -1,4 +1,5 @@
 #include "NightExercise.h"
+#include "PumpExercise.h"
 #include <cassert>
 #include <cstdio>
 using Q=QuietNight;
@@ -313,8 +314,58 @@ static void underworks(bool help)
         help ? "public" : "maintenance",n.Gear.Constitution());
 }
 
+static void landing(bool help)
+{
+    Q n;
+    SnowRescue r;
+    NightExercise route{help,!help};
+    const Q::Input use{0,0,true}, retry{0,0,false,false,true};
+    for (int tick=0; tick<6000 && n.Scene!=Q::Underworks; ++tick)
+        n.Advance(r,.08,!help && n.Halted() ? use : route.Next(n,r,.08));
+    assert(n.Scene==Q::Underworks);
+    auto& room=n.Encounter;
+    PumpExercise fight;
+    bool lost=false;
+    for (int tick=0; tick<1500 && room.State!=PumpRoom::Won; ++tick)
+    {
+        lost |= room.State==PumpRoom::Lost;
+        n.Advance(r,.08,use);
+        assert(n.Scene==Q::Underworks);
+        room.Advance(.08,fight.Next(room,.08));
+    }
+    assert(lost && room.State==PumpRoom::Won);
+    n.Advance(r,5,{1,1,false,true});
+    assert(n.Scene==Q::Underworks);
+    Q replay=n;
+    replay.Advance(r,.08,retry);
+    assert(replay.Scene==Q::Underworks && replay.Encounter.State==PumpRoom::Arrival);
+    assert(replay.Gear.Equipped()==help && replay.Companion==Q::Contestant);
+    Q practice=n;
+    practice.Encounter=PumpRoom();
+    practice.Encounter.State=PumpRoom::Won;
+    practice.Advance(r,.08,use);
+    assert(practice.Scene==Q::Underworks);
+
+    n.Advance(r,.08,use);
+    assert(n.Scene==Q::Landing && n.Clear(r.X,r.Y) && !r.Opening && !r.Distance);
+    assert(n.Registered && n.Companion==Q::Contestant && n.Carry() && !n.Halted());
+    assert(n.Choice==(help ? Q::Together : Q::Alone) && n.Powered!=help && !room.Scrap);
+    assert(n.Gear.Equipped()==help && n.Gear.Constitution()==(help ? 14 : 12));
+    const auto spawn=r;
+    n.Advance(r,12,{1,-1});
+    assert(r.X>1500 && r.Y<500 && n.Clear(r.X,r.Y) && !r.Moving);
+    n.Advance(r,12,{-1,1});
+    assert(r.X<160 && r.Y>730 && n.Clear(r.X,r.Y) && !r.Moving);
+    n.Advance(r,.08,retry);
+    assert(n.Scene==Q::Landing && r.X==spawn.X && r.Y==spawn.Y && !r.Distance);
+    printf("Landing via %s, Constitution %d, both contestants and walk bounds passed\n",
+        help ? "public gate" : "maintenance lift",n.Gear.Constitution());
+}
+
 int main()
 {
+    landing(true);
+    landing(false);
     underworks(true);
     underworks(false);
     jacketOwnership();

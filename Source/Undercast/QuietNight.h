@@ -9,7 +9,7 @@
 // Portable chapter rules. Positions use the same painted floor as SnowRescue.
 struct QuietNight
 {
-    enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End, Reception, Underworks };
+    enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End, Reception, Underworks, Landing };
     enum Action { None, Forecast, Clock, Tools, Window, Clothes, Door, Lamp, Scarf, Bench,
                   Fence, Return, Neighbor, Driver, Shelter, Bus, Tunnel, Pipe, Back, Motor, Panel, Lift,
                   Desk, Kiosk };
@@ -55,6 +55,12 @@ struct QuietNight
         return DX*DX+DY*DY < RingRadius*RingRadius;
     }
     bool Halted() const { return Scene==Reception && Registered && Companion==Contestant && !Talking(); }
+    bool LeavingFloor(Input I) const
+    {
+        return Scene==Underworks && Encounter.IsStory() && Encounter.State==PumpRoom::Won
+            && I.Use && !I.Retry;
+    }
+    void EnterLanding(SnowRescue& R) { Go(R,Landing,323,655,0); }
     bool ShowRuins() const { return Scene==Ash || (Scene==Collapse && Time>=11.4); }
     bool BenchCatBehind(double FeetY) const
     {
@@ -93,6 +99,7 @@ struct QuietNight
         case Ash: Go(R,Ash,800,650,7); break;
         case Crossing: Go(R,Crossing,145,665); break;
         case Station: Go(R,Station,164,649); break;
+        case Landing: EnterLanding(R); break;
         case Underworks: Encounter=PumpRoom::FirstFloor(); break;
         case Reception:
             if (Halted()) { *this = {}; R = {}; break; }
@@ -156,6 +163,7 @@ struct QuietNight
     }
     const char* Objective() const
     {
+        if (Scene==Landing) return "Settlement ahead at the lit bridge";
         switch (Goal())
         {
         case Window: return "Find out where Duchess went";
@@ -340,6 +348,8 @@ struct QuietNight
 
     bool Clear(double X, double Y) const
     {
+        // Keep both feet on the quay, between the canal lip and the near pipes.
+        if (Scene==Landing) return X>=115 && X<=1555 && Y>=477 && Y<=765;
         if (Scene==Ash)
         {
             if (Y<335 && X<1340) return false;
@@ -392,7 +402,11 @@ struct QuietNight
             Sound=Latch;
             return;
         }
-        if (Scene==Underworks) return;
+        if (Scene==Underworks)
+        {
+            if (LeavingFloor(I)) EnterLanding(R);
+            return;
+        }
         if (!std::isfinite(I.X)) I.X = 0.0;
         if (!std::isfinite(I.Y)) I.Y = 0.0;
         // Substep large frames so movement cannot tunnel through obstacles and Echo notes cannot be skipped.

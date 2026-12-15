@@ -473,7 +473,7 @@ bpy.ops.render.render(write_still=True)
 # The entry descent and the standalone courtyard keep the original lens.
 # Reproject each walking pose from its geometry for the higher chapter view.
 high = True
-for sheet in ("Overhead", "Thermal", "Fight", "ThermalFight"):
+for sheet in ("Overhead", "Thermal", "ThermalWalk", "Fight", "ThermalFight"):
     indoor = sheet.startswith("Thermal")
     barefoot = sheet == "Thermal"
     # Add idle and fallen poses with clogs in the last row. All contacts

@@ -14,9 +14,11 @@ The game keeps one local checkpoint for this Mac user. Quit with Escape. The nex
 
 ## Where you return
 
-Autosave runs when a stable chapter fact changes. Home, the ruins, the street, the lift station and reception have fixed return points. Explore freely and use the save prompt to write the current checkpoint again. During a conversation, rescue, puzzle or timed scan, finish the action first. A return starts at the area's entry point, with your decisions and collected items intact.
+Autosave runs when a stable chapter fact changes. Home, the ruins, the street, the lift station, reception and the Underworks landing have fixed return points. Explore freely and use the save prompt to write the current checkpoint again. During a conversation, rescue, puzzle or timed scan, finish the action first. A return starts at the area's entry point, with your decisions and collected items intact.
 
-Once both contestants register, resume goes straight to the completed desk. Changing the jacket saves even with inventory open. Returning closes inventory and applies the outfit once. The Underworks fight, its retries and the practice room leave the checkpoint alone. After quitting in combat, resume at the desk and enter a fresh encounter.
+Once both contestants register, resume goes straight to the completed desk. Changing the jacket saves even with inventory open. Returning closes inventory and applies the outfit once. The Underworks fight, its retries and the practice room leave the checkpoint alone. If you quit in combat or on **Passage cleared**, resume at the desk and enter a fresh encounter.
+
+Continue from victory with **E** or **A** to autosave on the landing. You can also save there with **F5** or the left shoulder. Resume places both contestants beside the waterwheel, with the same outfit and lift choice, even if you walked to the bridge before quitting. The fight stays behind you. The landing uses the existing version 2 record with `place=landing`.
 
 ## Recover a save
 
@@ -26,4 +28,4 @@ If a save is unreadable, damaged or from an unsupported version, the game leaves
 
 ## Verification
 
-`scripts/check` uses temporary directories to exercise both lifts, registration, equipment changes, failed writes, bad data and replacement. `scripts/mac --test` points the packaged chapter at a separate `Saved/SaveExercise` folder in a unique temporary directory inside the app sandbox. The script moves the results to its SamsungDev session after the checks. It saves at the desk, finishes combat, exits, then launches separate processes for Resume and New game with keyboard and simulated gamepad input. Each relaunch checks the original file byte for byte before any new checkpoint. Ordinary development exercises and unattended launches do not open the player slot.
+`scripts/check` uses temporary directories to exercise both lifts, registration, equipment changes, failed writes, bad data and replacement. `scripts/mac --test` points the packaged chapter at a separate `Saved/SaveExercise` folder in a unique temporary directory inside the app sandbox. The script moves the results to its SamsungDev session after the checks. One run quits during combat with a desk save. A second run continues from victory, saves on the landing and quits. For each slot the script launches separate processes for Resume and New game with keyboard and simulated gamepad input. Each relaunch checks the original file byte for byte before any new checkpoint. Ordinary development exercises and unattended launches do not open the player slot.

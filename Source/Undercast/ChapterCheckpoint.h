@@ -41,7 +41,7 @@ struct ChapterCheckpoint
     struct PlaceName { Q::Place Id; std::string_view Name; };
     static constexpr PlaceName Places[] = {
         {Q::Home,"home"}, {Q::Ash,"ash"}, {Q::Crossing,"crossing"}, {Q::Station,"station"},
-        {Q::Reception,"reception"}};
+        {Q::Reception,"reception"}, {Q::Landing,"landing"}};
     struct RouteName { Q::Route Id; std::string_view Name; };
     static constexpr RouteName Routes[] = {
         {Q::Unknown,"unknown"}, {Q::Searching,"searching"}, {Q::Replied,"replied"},
@@ -75,8 +75,9 @@ struct ChapterCheckpoint
         const bool AtHome = Place == Q::Home;
         const bool Decided = Route == Q::Together || Route == Q::Alone;
         if (!NameOf(Place) || !NameOf(Route) || Rescued == AtHome) return false;
-        if ((Registered && Place != Q::Reception) || (Jacket && !Registered)) return false;
-        if (Place == Q::Reception && !(Met && Decided && (Powered || Route == Q::Together))) return false;
+        const bool PastLift = Place == Q::Reception || Place == Q::Landing;
+        if ((Registered && !PastLift) || ((Jacket || Place == Q::Landing) && !Registered)) return false;
+        if (PastLift && !(Met && Decided && (Powered || Route == Q::Together))) return false;
         if (AtHome) return Route == Q::Unknown && !Print && !Found && !Met && !Diagram && !Powered;
         if (!Seen || !Dressed) return false;
         if (!Found && (Place != Q::Ash || Route != Q::Unknown || Met)) return false;
@@ -90,7 +91,8 @@ struct ChapterCheckpoint
     {
         return NameOf(N.Scene) && !N.Talking() && !N.Scanning && !(N.Reunion > 0)
             && (N.Screen == Q::Walk || (N.Screen == Q::Inventory && N.Halted()))
-            && (N.Registered ? N.Halted() : N.Companion == Q::Unregistered);
+            && (N.Scene == Q::Landing ? N.Registered && N.Companion == Q::Contestant
+                                      : N.Registered ? N.Halted() : N.Companion == Q::Unregistered);
     }
 
     static std::optional<ChapterCheckpoint> Capture(const Q& N)
@@ -217,7 +219,7 @@ struct ChapterCheckpoint
         N.Retry(R);
         if (C.Registered)
         {
-            R.X = Q::RingX; R.Y = Q::RingY;
+            if (C.Place == Q::Reception) { R.X = Q::RingX; R.Y = Q::RingY; }
             N.Registered = true;
             N.Companion = Q::Contestant;
             N.Gear.SetEquipped(Equipment::Owner, C.Jacket);
