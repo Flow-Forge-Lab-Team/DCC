@@ -215,8 +215,82 @@ static void companion()
     complete(n);
 }
 
+static void jacketOwnership()
+{
+    using Who=Equipment::Contestant;
+    Equipment gear;
+    const int base=Equipment::BaseConstitution, worn=base+Equipment::JacketBonus;
+    gear.SetEquipped(Who::Duchess,true);
+    assert(!gear.Equipped() && gear.Constitution()==base && gear.Constitution(true)==worn);
+    for (int i=0;i<2;++i)
+    {
+        gear.SetEquipped(Who::Jack,true);
+        gear.SetEquipped(Who::Jack,true);
+        gear.SetEquipped(Who::Duchess,false);
+        assert(gear.Equipped() && gear.Constitution()==worn && gear.Constitution(true)==base);
+        gear.SetEquipped(Who::Jack,false);
+        gear.SetEquipped(Who::Jack,false);
+        assert(!gear.Equipped() && gear.Constitution()==base);
+    }
+}
+
+static void inventory()
+{
+    Q n;
+    SnowRescue r;
+    Q::Input bag{0,0,false,false,false,true}, retry{0,0,false,false,true};
+    n.Dressed=true;
+    n.Choice=Q::Alone;
+    n.Go(r,Q::Reception,Q::RingX,Q::RingY);
+    n.Advance(r,.05,{0,0,true});
+    for (int i=0;i<200 && n.Companion!=Q::Property;++i)
+    {
+        n.Advance(r,.05,bag);
+        assert(n.Screen==Q::Walk);
+        if (n.Talking()) n.Advance(r,.05,{0,0,true});
+    }
+    assert(n.Companion==Q::Property);
+    n.Advance(r,.05,bag);
+    assert(n.Screen==Q::Walk && n.Talking());
+    n.Advance(r,.05,{0,0,false,true}); // Skip straight to the clerk's card.
+    assert(n.Halted());
+    const double time=n.Time;
+    auto before=r;
+    n.Advance(r,.5,bag);
+    assert(n.Screen==Q::Inventory && !n.Gear.Equipped());
+    n.Advance(r,3,{1,1,false,true,true});
+    assert(n.Screen==Q::Inventory && !n.Gear.Equipped());
+    n.Advance(r,1,{1,1,true});
+    assert(n.Gear.Equipped());
+    n.Advance(r,.5,bag);
+    assert(n.Halted() && n.Screen==Q::Walk && n.Time==time && n.Choice==Q::Alone);
+    assert(r.X==before.X && r.Y==before.Y && r.Time==before.Time && r.Facing==before.Facing);
+    n.Advance(r,.05,{});
+    assert(n.Time>time);
+    n.Advance(r,.05,bag);
+    assert(n.Screen==Q::Inventory && n.Gear.Equipped());
+    n.Advance(r,.05,bag);
+    n.Advance(r,.05,retry);
+    assert(n.Scene==Q::Prologue && !n.Gear.Equipped());
+}
+
+static void equipmentRoute(bool help)
+{
+    Q n;
+    SnowRescue r;
+    NightExercise route{help,!help};
+    for (int i=0;i<6000 && route.Jacket!=NightExercise::Finished;++i)
+        n.Advance(r,.05,route.Next(n,r,.05));
+    assert(route.Jacket==NightExercise::Finished && route.StayedPaused);
+    assert(n.Screen==Q::Walk && n.Halted() && n.Time>route.PausedAt && n.Gear.Equipped());
+}
+
 int main()
 {
+    jacketOwnership();
+    inventory();
+    equipmentRoute(true);
+    equipmentRoute(false);
     companion();
     aftermath();
     struct Case { double dt; int help, solo; };

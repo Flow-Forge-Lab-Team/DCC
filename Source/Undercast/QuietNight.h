@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Equipment.h"
 #include "SnowRescue.h"
 #include <array>
 #include <vector>
@@ -14,7 +15,7 @@ struct QuietNight
     enum Speaker { Jack, Woman, Operator, Service, Radio, Registrar, Duchess };
     enum CompanionStatus { Unregistered, Property, Contestant };
     enum Route { Unknown, Searching, Replied, Together, Alone };
-    enum Mode { Walk, Decide, Echo, Balance };
+    enum Mode { Walk, Decide, Echo, Balance, Inventory };
     enum Cue { Silent, Cry, Latch, Low, High, Wrong, Chord, Impact };
     struct Line { Speaker Who; const char* Words; double Hold=0; };
     struct Spot { Action Id; double X, Y; const char* Name; };
@@ -25,7 +26,7 @@ struct QuietNight
         const Spot* begin() const { return Items.data(); }
         const Spot* end() const { return Items.data() + Count; }
     };
-    struct Input { double X=0, Y=0; bool Use=false, Alt=false, Retry=false; };
+    struct Input { double X=0, Y=0; bool Use=false, Alt=false, Retry=false, Bag=false; };
 
     Place Scene = Prologue;
     Mode Screen = Walk;
@@ -35,6 +36,7 @@ struct QuietNight
     bool Seen = false, Dressed = false, Tester = false, Found = false, Print = false;
     bool Met = false, Diagram = false, Powered = false;
     bool Scanning = false, Registered = false;
+    Equipment Gear;
     CompanionStatus Companion = Unregistered;
     int EchoIndex = 0, Dial = 0, Misses = 0;
     std::array<int,3> Wheels{0,0,0};
@@ -364,6 +366,19 @@ struct QuietNight
     void Advance(SnowRescue& R, double Dt, Input I)
     {
         Sound=Silent;
+        // Consume the whole frame, including on open and close. No substep
+        // may advance the chapter or replay it from behind the inventory.
+        if (Screen==Inventory || (I.Bag && Halted()))
+        {
+            if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+            if (I.Bag) Screen=Screen==Inventory ? Walk : Inventory;
+            else if (I.Use)
+            {
+                Gear.SetEquipped(Equipment::Contestant::Jack,!Gear.Equipped());
+                Sound=Latch;
+            }
+            return;
+        }
         if (I.Retry) { Retry(R); return; }
         if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
         if (!std::isfinite(I.X)) I.X = 0.0;

@@ -55,17 +55,20 @@ void ASnowWalker::Tick(float Delta)
         return FMath::Abs(V) > .2 ? V : 0.;
     };
     double SX = Stick(EKeys::Gamepad_LeftX), SY = Stick(EKeys::Gamepad_LeftY);
-    if (SX || SY || Press(EKeys::Gamepad_FaceButton_Top) || Press(EKeys::Gamepad_FaceButton_Bottom) || Press(EKeys::Gamepad_FaceButton_Left)) Pad = true;
-    if (Press(EKeys::R) || Down(EKeys::W) || Down(EKeys::S) || Down(EKeys::A) || Down(EKeys::D) || Press(EKeys::E) || Press(EKeys::F)) Pad = false;
+    if (SX || SY || Press(EKeys::Gamepad_FaceButton_Right) || Press(EKeys::Gamepad_FaceButton_Top) ||
+        Press(EKeys::Gamepad_FaceButton_Bottom) || Press(EKeys::Gamepad_FaceButton_Left)) Pad = true;
+    if (Press(EKeys::I) || Press(EKeys::R) || Down(EKeys::W) || Down(EKeys::S) ||
+        Down(EKeys::A) || Down(EKeys::D) || Press(EKeys::E) || Press(EKeys::F)) Pad = false;
     if (Press(EKeys::Escape)) FPlatformMisc::RequestExit(false);
     FNight::Input I{Down(EKeys::D)-Down(EKeys::A)+SX, Down(EKeys::S)-Down(EKeys::W)-SY,
         Press(EKeys::E)||Press(EKeys::Gamepad_FaceButton_Bottom),
         Press(EKeys::F)||Press(EKeys::Gamepad_FaceButton_Left),
-        Press(EKeys::R)||Press(EKeys::Gamepad_FaceButton_Top)};
+        Press(EKeys::R)||Press(EKeys::Gamepad_FaceButton_Top),
+        Press(EKeys::I)||Press(EKeys::Gamepad_FaceButton_Right)};
+    const bool Paused=Night.Screen==FNight::Inventory;
 #if !UE_BUILD_SHIPPING
-    if (Chapter && PumpTick(*PC,Dt,I)) return;
+    if (Chapter && !Paused && PumpTick(*PC,Dt,I)) return;
 #endif
-    Clock += Dt;
     const auto Before = Story;
     auto Previous = Night.Scene;
     if (Chapter)
@@ -77,18 +80,23 @@ void ASnowWalker::Tick(float Delta)
             bool Film=FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
             if (!Film && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) StepTime=.08;
             const bool TestPad=FParse::Param(FCommandLine::Get(),TEXT("NightPad"));
-            const bool Used=I.Use;
+            const auto Keys=I;
             I=Route.Next(Night,Story,StepTime);
             if (Night.Scene==FNight::Reception)
             {
-                // Queue the desk and dialogue presses through the real binding for the next tick.
-                const FKey Key=TestPad ? EKeys::Gamepad_FaceButton_Bottom : EKeys::E;
-                if (PC->IsInputKeyDown(Key)!=I.Use)
-                    PC->InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,Key,
-                        I.Use ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
-                I.Use=Used;
+                // Queue each action through the real binding for the next tick.
+                auto Queue=[PC](FKey Key,bool Held){
+                    if (PC->IsInputKeyDown(Key)!=Held)
+                        PC->InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,Key,
+                            Held ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
+                };
+                Queue(TestPad ? EKeys::Gamepad_FaceButton_Bottom : EKeys::E,I.Use);
+                Queue(TestPad ? EKeys::Gamepad_FaceButton_Right : EKeys::I,I.Bag);
+                I.Use=Keys.Use;
+                I.Bag=Keys.Bag;
             }
-            if (Clock>300)
+            TrialTime+=StepTime;
+            if (TrialTime>300)
             {
                 UE_LOG(LogTemp,Error,TEXT("Night timeout in %d"),int(Night.Scene));
                 FPlatformMisc::RequestExitWithStatus(false,1);
@@ -141,21 +149,30 @@ void ASnowWalker::Tick(float Delta)
                         if (LastShot==23 && Who==FNight::Service) Shot(24,TEXT("NightIndependent"));
                     }
                     if (LastShot==24 && Night.Halted()) Shot(25,TEXT("NightRegistered"));
+                    if (LastShot==25 && Paused && !Night.Gear.Equipped()) Shot(26,TEXT("NightInventory"));
+                    if (LastShot==26 && Paused && Night.Gear.Equipped()) Shot(27,TEXT("NightEquipped"));
+                    if (LastShot==27 && Paused && !Night.Gear.Equipped()) Shot(28,TEXT("NightRemoved"));
+                    if (LastShot==28 && Paused && Night.Gear.Equipped()) Shot(29,TEXT("NightReequipped"));
+                    if (LastShot==29 && !Paused && Night.Gear.Equipped()) Shot(30,TEXT("NightResumed"));
                     break;
                 default: break;
                 }
             }
-            if (Night.Halted() && (Film || LastShot==25) && Pad==TestPad) Done+=StepTime;
+            if (Route.Jacket==NightExercise::Finished && Route.StayedPaused && Night.Halted() &&
+                !Paused && Night.Gear.Equipped() && Night.Time>Route.PausedAt && (Film || LastShot==30) &&
+                Pad==TestPad) Done+=StepTime;
             if (Done>1 && Painted && Night.Choice==FNight::Together)
             {
-                UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, two contestants)"),
+                UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, two contestants, jacket equipped/removed/re-equipped, paused and resumed)"),
                     Pad ? TEXT("gamepad") : TEXT("keyboard"));
                 FPlatformMisc::RequestExit(false);
             }
         }
 #endif
         Night.Advance(Story,StepTime,I);
-        if (Previous!=Night.Scene || I.Retry)
+        const bool InBag=Night.Screen==FNight::Inventory;
+        if (Ambience && Paused!=InBag) Ambience->SetPaused(InBag);
+        if (Previous!=Night.Scene || (I.Retry && !Paused && !InBag))
         {
             if (Disaster) { Disaster->Stop(); Disaster=nullptr; }
             if (Ambience) Ambience->SetVolumeMultiplier(Night.Scene==FNight::Home ||
@@ -164,9 +181,11 @@ void ASnowWalker::Tick(float Delta)
         }
         if (Night.Sound==FNight::Impact) Disaster=UGameplayStatics::SpawnSound2D(this,Effects[Night.Sound]);
         else if (Night.Sound!=FNight::Silent) UGameplayStatics::PlaySound2D(this,Effects[Night.Sound],.68f);
+        if (Paused || InBag) return;
     }
     else if (I.Retry) Story={};
     else Story.Advance(Dt,I.X,I.Y,I.Use,I.Alt);
+    Clock += Dt;
     if (I.Retry || Previous!=Night.Scene) Tracks.Reset();
     else
     {
@@ -530,7 +549,20 @@ void ASnowHUD::DrawHUD()
         Tile(6,Anchor-34*Scale,Rest-34*Scale,68*Scale,68*Scale,White,(V%2+int(Left))*.5f,V/2*.5f,Left ? -.5f : .5f,.5);
     };
     const bool BenchBehind=Chapter && N.BenchCatBehind(R.Y);
+    // At the desk Jack stands still. Both chapter sheets share the idle
+    // pose. Row 224 falls between cuffs and clogs in all eight views.
+    auto Contestant=[&](float Left,float Top,float K,int Facing) {
+        const float Split=N.Gear.Equipped() ? 0.f : 224.f/320;
+        if (Split) Tile(16,Left,Top,256*K,320*K*Split,White,0,Facing/8.f,1/16.f,Split/8);
+        Tile(17,Left,Top+320*K*Split,256*K,320*K*(1-Split),White,
+            0,(Facing+Split)/8,1/16.f,(1-Split)/8);
+    };
     auto DrawJack = [&]() {
+        if (N.Halted())
+        {
+            Contestant(X-128*Scale,Y-259*Scale-Breath,Scale,R.Facing);
+            return;
+        }
         float Rows=High || Indoor ? 8.f : 11.f;
         int Sheet=Indoor && !N.Dressed ? 16 : High || Indoor ? 17 : 1;
         Tile(Sheet,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
@@ -703,12 +735,43 @@ void ASnowHUD::DrawHUD()
     }
     if (Office && N.Halted())
     {
+        const bool Worn=N.Gear.Equipped();
+        const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
+        if (N.Screen==FNight::Inventory)
+        {
+            Veil(.63f);
+            Box(272,161,1128,619,Ink);
+            Box(272,161,1128,3,Ice);
+            Label(TEXT("INVENTORY"),328,200,32,560,Ice);
+            Label(TEXT("PAUSED"),1268,202,26,150,Gold,true);
+            Box(328,258,1016,1,{.14,.22,.28});
+            Soft(515,462,428,455,{.03,.31,.43,.45});
+            Soft(515,625,201,40,{.04,.69,.86,.53});
+            Contestant(515-128*1.85f,625-259*1.85f,1.85f,1);
+            Label(TEXT("OWNER    /    JACK"),745,306,27,580,Ice);
+            Label(TEXT("Winter jacket"),742,353,52,600,White);
+            Label(Worn ? TEXT("EQUIPPED") : TEXT("IN INVENTORY"),745,424,27,580,Gold);
+            Box(745,492,599,1,{.14,.22,.28});
+            Label(TEXT("Constitution"),745,562,33,245,White);
+            Label(TEXT("Now"),1060,520,24,120,White,true);
+            Label(Worn ? TEXT("After removal") : TEXT("After equip"),1252,520,24,184,Ice,true);
+            Label(FString::FromInt(N.Gear.Constitution()),1060,555,48,130,White,true);
+            Label(FString::FromInt(N.Gear.Constitution(true)),1252,555,48,130,Ice,true);
+            Box(328,665,1016,1,{.14,.22,.28});
+            Label(FString::Printf(TEXT("%s    %s"),P->Pad ? TEXT("A") : TEXT("E"),
+                Worn ? TEXT("Remove jacket") : TEXT("Equip jacket")),328,702,31,540,Gold);
+            Label(FString(Bag)+TEXT("    Close"),1252,702,31,184,White,true);
+            return;
+        }
         Box(0,694,1672,247,Ink);
         Box(0,694,1672,2,Ice);
-        Label(TEXT("REGISTRATION"),836,723,34,1200,Ice,true);
-        Label(TEXT("Two contestants registered. Jack and Duchess."),836,772,43,1510,White,true);
-        Label(P->Pad ? TEXT("To be continued     /     Y   Play again") :
-            TEXT("To be continued     /     R   Play again"),836,860,27,1100,Gold,true);
+        Paint(Clerk,12,624,317,317,White,0,.5,.5,.5);
+        Label(TEXT("REGISTRATION CLERK     /     JACK AND DUCHESS REGISTERED"),354,725,28,1200,Ice);
+        Label(Worn ? TEXT("Jacket equipped. Looking warmer already, Jack.") :
+            TEXT("Jack, your jacket is in inventory. Open it to pause and equip."),354,778,36,1240,White);
+        Label(FString::Printf(TEXT("%s   Inventory       /       %s   Play again"),Bag,P->Pad ? TEXT("Y") : TEXT("R")),
+            354,862,28,780,Gold);
+        Label(FString::Printf(TEXT("Jack    /    Constitution   %d"),N.Gear.Constitution()),1190,862,28,413,White);
         return;
     }
     if (Chapter && Scene!=FNight::Tree && Scene!=FNight::Escape)
