@@ -63,8 +63,10 @@ void ProveQuietNightStateSpace()
     for (State s : reach)
     {
         auto [sc, seen, dr, fnd, ch, met, dg, pw] = s;
-        if (sc >= Q::Stairs) assert(seen && dr); if (sc >= Q::Crossing) assert(fnd);
-        if (sc >= Q::Station) assert((ch == Q::Together || ch == Q::Alone) && met); if (sc == Q::End) assert(pw || ch == Q::Together);
+        if (sc >= Q::Stairs) assert(seen && dr);
+        if (sc >= Q::Crossing) assert(fnd);
+        if (sc >= Q::Station) assert((ch == Q::Together || ch == Q::Alone) && met);
+        if (sc == Q::End) assert(pw || ch == Q::Together);
         Q n; n.Scene = Q::Place(sc); n.Seen = seen; n.Dressed = dr; n.Found = fnd; n.Choice = Q::Route(ch); n.Met = met; n.Diagram = dg; n.Powered = pw;
         if (sc == Q::Home || sc == Q::Ash || sc == Q::Crossing || sc == Q::Station)
         {
