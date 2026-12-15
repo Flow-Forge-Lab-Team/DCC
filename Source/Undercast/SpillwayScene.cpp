@@ -7,27 +7,40 @@
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 
+void ASnowWalker::SetSecond(bool Enabled)
+{
+    Second=Enabled;
+    Drill.Cat.Strike=Drill.Cat.Buffer=0;
+    Drill.Cat.Streak=0;
+    for (auto& M : Drill.Mobs) M.Last=-1;
+}
+
 void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Keys)
 {
     using Button=SpillwayPad;
+    if (!DrillEffects.Num())
+        for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Peal"),TEXT("Spores")})
+        {
+            auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
+            DrillEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
+            if (!DrillEffects.Last()) UE_LOG(LogTemp,Fatal,TEXT("Missing sound %s"),Name);
+        }
     const auto& P=Pads.One;
     const auto& Q=Pads.Two;
-    if (Q.Pressed&Button::Menu)
-    {
-        Second=!Second;
-        Drill.Cat.Strike=Drill.Cat.Buffer=0;
-        Drill.Cat.Streak=0;
-        for (auto& M : Drill.Mobs) M.Last=-1;
-    }
+    if (Q.Pressed&Button::Menu) SetSecond(!Second);
     if (Keys.Retry)
     {
         int Gear=Drill.Gear;
+        bool Hidden=Drill.Hidden;
         Drill={};
         Drill.Gear=Gear;
+        Drill.Hidden=Hidden;
         return;
     }
     auto Press=[&](FKey K){ return PC.WasInputKeyJustPressed(K); };
     const bool Native=P.Device || Q.Device;
+    if (Press(EKeys::H) || (Native ? P.Pressed&Button::ToggleHUD : Press(EKeys::Gamepad_DPad_Down)))
+        Drill.Hidden=!Drill.Hidden;
     if (Keys.Use || (Native ? P.Pressed&Button::Right : Press(EKeys::Gamepad_RightShoulder))) Drill.Pending=1;
     if (Press(EKeys::Q) || (Native ? P.Pressed&Button::Left : Press(EKeys::Gamepad_LeftShoulder))) Drill.Pending=-1;
     Spillway::Input One{{Keys.X,Keys.Y},Keys.Alt || PC.IsInputKeyDown(EKeys::F) ||
@@ -42,7 +55,9 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     auto Sound=[&](int Index,float Pitch) { UGameplayStatics::PlaySound2D(this,PumpEffects[Index],.54f,Pitch); };
     if (Drill.Jack.Dodge>Was.Jack.Dodge || Drill.Cat.Dodge>Was.Cat.Dodge) Sound(1,.84f);
     if (Drill.Jack.Strike && !Was.Jack.Strike) Sound(1,1.38f-.17f*Drill.Gear);
-    if (Drill.Jack.Streak>Was.Jack.Streak) Sound(2,1.23f-.18f*Drill.Gear);
+    if (Drill.Contact) UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear],Drill.Connected ? .8f : .27f);
+    if (Drill.Rush==Spillway::Charging && Was.Rush!=Drill.Rush) Sound(1,.71f);
+    if (Drill.Tricks>Was.Tricks) UGameplayStatics::PlaySound2D(this,DrillEffects[4],.86f);
     if (Drill.Cat.Streak>Was.Cat.Streak) Sound(4,1.46f);
     if (Drill.Jack.Hurt>Was.Jack.Hurt || Drill.Cat.Hurt>Was.Cat.Hurt) Sound(3,.94f);
     if (Drill.Links>Was.Links) Sound(5,1.24f);
@@ -64,9 +79,13 @@ void ASnowWalker::DrillTest(APlayerController& PC)
             FPlatformMisc::RequestExitWithStatus(false,1);
         }
     };
-    if (Frame==10) { Require(Menu); PausedAt=Night.Time; }
+    if (Frame==7) Require(Menu && Pads.One.Device && !Pads.Two.Device);
+    if (Frame==9) Require(Menu && !Pads.One.Device && !Pads.Two.Device);
+    if (Frame==10) { Require(Menu && Pads.One.Device && Pads.Two.Device); PausedAt=Night.Time; }
+    if (!GIsDumpingMovie && (Frame==7 || Frame==9 || Frame==12))
+        FScreenshotRequest::RequestScreenshot(TEXT("Controllers"),false,true);
     if (Frame==54) Require(InDrill && Second && Drill.Jack.At.X>600 && Drill.Cat.At.X<917);
-    if (Frame==83) Require(Drill.Jack.Streak==1 && Drill.Cat.Streak==1);
+    if (Frame==83) Require(Drill.Hidden && Drill.Jack.Streak==1 && Drill.Cat.Streak==1);
     if (Frame==225) Require(Drill.Links==1 && Drill.Together>0);
     if (Frame==311) Require(Drill.Gear==3 && Drill.Jack.Streak==4);
     if (!GIsDumpingMovie && (Frame==73 || Frame==149 || Frame==225 || Frame==306 || Frame==336))
@@ -75,13 +94,22 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     if (Frame==355) Require(!Second && Drill.Time>5);
     Key(360,EKeys::R);
     if (Frame==366) Require(Drill.Time<.15 && !Drill.Jack.Streak && Drill.Gear==3);
-    Key(374,EKeys::Tab);
-    Key(380,EKeys::F);
-    if (Frame==382)
+    if (Frame==456) Require(Drill.Rush==Spillway::Aiming && Drill.Hidden);
+    if (Frame==495) Require(Drill.Rush==Spillway::Charging && Drill.Mobs[0].At.Y>460);
+    if (Frame==510) Require(Drill.Rush==Spillway::Down && Drill.Tricks==1 && !Drill.Jack.Hurt);
+    if (!GIsDumpingMovie && (Frame==456 || Frame==494 || Frame==504 || Frame==570))
+        FScreenshotRequest::RequestScreenshot(TEXT("Crossfire"),false,true);
+    Key(545,EKeys::H);
+    if (Frame==574) Require(Second && Drill.Tricks==1);
+    if (Frame==581) Require(!Second && !Pads.Two.Device && Drill.Tricks==1);
+    if (Frame==595) Require(!Drill.Hidden && Drill.Rush==Spillway::Idle && Drill.Tricks==1);
+    Key(600,EKeys::Tab);
+    Key(606,EKeys::F);
+    if (Frame==608)
     {
         if (InDrill || Menu || InRoom || Slot.ConfirmNew || Night.Time!=PausedAt || Night.Scene!=QuietNight::Prologue)
             return Require(false);
-        UE_LOG(LogTemp,Display,TEXT("Spillway test passed (two devices, four takes, AI handoff, chapter untouched)"));
+        UE_LOG(LogTemp,Display,TEXT("Spillway test passed (two devices, four takes, HUD toggle, AI handoff, crossfire, chapter untouched)"));
         FPlatformMisc::RequestExit(false);
     }
 }
@@ -123,11 +151,19 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         const auto& T=Spillway::Takes[Kind];
         int Frame=5-std::abs(int(G.Time*7)%10-5);
         if (P.Dodge) Frame=36+int(12*(1-P.Dodge/Spillway::DodgeTime));
-        else if (P.Strike) Frame=P.Strike<T.Contact ? 20+int(6*P.Strike/T.Contact) :
-            26+int(10*(P.Strike-T.Contact)/(T.End-T.Contact));
+        else if (P.Strike)
+        {
+            bool Windup=P.Strike<T.Contact;
+            double Beat=Windup ? P.Strike/T.Contact : (P.Strike-T.Contact)/(T.End-T.Contact);
+            // Hold the hammer high, let its weight settle, snap the mace back.
+            if (Kind==3) Beat=Windup ? 1-(1-Beat)*(1-Beat) : Beat*Beat;
+            if (Kind==1 && !Windup) Beat*=1.55-.55*Beat;
+            Frame=Windup ? 20+std::min(5,int(6*Beat)) : 26+std::min(9,int(10*Beat));
+        }
         else if (P.Running) Frame=6+int(P.Distance*14/(Cat ? 109 : 118))%14;
         if (P.Hurt) Soft(X,Y-38,165,154,{1,.06,.03,float(P.Hurt*1.9)});
         Sprite(Kind,48*Facing(P.Look)+Frame,24,X,Y,Cat ? 1.17f : 1.54f);
+        if (G.Hidden) return;
         float H=Y-(Cat ? 114 : 139)-(P.Dodge ? 13 : 0);
         for (int Width : {7,3})
             for (int D : {-1,1})
@@ -141,7 +177,32 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         float X=E.At.X,Y=E.At.Y,R=G.Radius(I);
         Actors[I+2]={E.At,I};
         Soft(X,Y,112,39,Ink);
-        if (E.Pulse<G.Warning || E.Burst>0)
+        if (!I && (G.Rush==G.Aiming || G.Rush==G.Charging))
+        {
+            Spillway::Point Side{-G.Lane.Y,G.Lane.X};
+            auto Mark=[&](auto A,auto B) {
+                Line(A.X,A.Y,B.X,B.Y,8,Ink);
+                Line(A.X,A.Y,B.X,B.Y,4,{1,.24,.035});
+            };
+            for (int D : {-1,1})
+                Mark(G.Along(E.At,Side,D*G.LaneRadius),G.Along(G.End,Side,D*G.LaneRadius));
+            auto Rim=[&](double Angle) {
+                auto P=G.Along(G.End,G.Lane,G.LaneRadius*cos(Angle));
+                return G.Along(P,Side,G.LaneRadius*sin(Angle));
+            };
+            for (int J=-9; J<9; ++J)
+            {
+                auto A=Rim(J*PI/18), B=Rim((J+1)*PI/18);
+                Line(A.X,A.Y,B.X,B.Y,4,{1,.24,.035});
+            }
+            for (double D=24+fmod(G.Time*112,54.); D<G.Gap(E.At,G.End); D+=54)
+            {
+                auto Tip=G.Along(E.At,G.Lane,D);
+                auto Back=G.Along(Tip,G.Lane,-15);
+                for (int Sign : {-1,1}) Mark(G.Along(Back,Side,Sign*20),Tip);
+            }
+        }
+        else if (I && (E.Pulse<G.Warning || E.Burst>0))
         {
             FLinearColor C=I<5 ? FLinearColor(1,.23,.06) : FLinearColor(.85,.22,1);
             Ring(X,Y,R,6,Ink);
@@ -155,6 +216,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     {
         auto P=Actors[I].At;
         Soft(P.X,P.Y,138,52,Ink);
+        if (G.Hidden) continue;
         Ring(P.X,P.Y,39,5,Ink);
         Ring(P.X,P.Y,39,2,I ? Ice : Gold);
     }
@@ -167,24 +229,99 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         bool Cap=A.Index>=5;
         auto Target=G.Gap(A.At,G.Jack.At)<G.Gap(A.At,G.Cat.At) ? G.Jack.At : G.Cat.At;
         int Frame=E.Flash>0 ? 10+int((.46-E.Flash)*13) : int(G.Time*8+A.Index*3)%10;
+        if (!A.Index && G.Rush!=G.Idle)
+        {
+            Target=G.Rush==G.Returning ? G.Post : G.End;
+            if (G.Rush==G.Charging) Frame=int(G.Elapsed*30)%10;
+        }
         if (Cap && E.Pulse<1) Frame=10+int(6*(1-E.Pulse));
         auto Covers=[&](auto P) {
             return A.At.Y>=P.Y && A.At.Y-P.Y<63 && std::abs(A.At.X-P.X)<61;
         };
-        float Alpha=Covers(G.Jack.At) || Covers(G.Cat.At) ? .42f : 1.f;
+        bool Overlap=Cap && (G.Rush==G.Charging || G.Rush==G.Down) && Covers(G.Mobs[0].At);
+        float Alpha=Covers(G.Jack.At) || Covers(G.Cat.At) || Overlap ? .42f : 1.f;
+        bool Stunned=!A.Index && G.Rush==G.Down;
+        double Lift=Stunned ? 24*sin(PI*std::min(1.,G.Elapsed/.24)) : 0;
         Sprite(Cap ? 6 : 5,Cap ? Frame : 16*Facing(G.To(A.At,Target))+Frame,Cap ? 1 : 8,
-            A.At.X,A.At.Y,1.16f,{1,1,1,Alpha});
+            A.At.X,A.At.Y-Lift,Stunned ? 1.04f : 1.16f,Stunned ? FLinearColor(.9,.62,1,Alpha) : FLinearColor(1,1,1,Alpha));
         if (E.Flash>0)
+            Soft(A.At.X,A.At.Y-25,88,53,{1,.52,.13,float(E.Flash*.68)});
+    }
+    if (G.Rush==G.Down)
+    {
+        auto P=G.Mobs[0].At;
+        Soft(P.X,P.Y-81,197,113,{.59,.08,1,.72});
+        for (int J=0; J<3; ++J)
         {
-            float V=E.Flash/.46;
-            Soft(A.At.X,A.At.Y-33,104,86,{1,.52,.13,V*.84f});
-            for (int J=0; J<9; ++J)
+            double A=G.Elapsed*6+J*2*PI/3;
+            float X=P.X+50*cos(A), Y=P.Y-90+14*sin(A);
+            Soft(X,Y,39,39,Gold);
+            for (int Ray=0; Ray<5; ++Ray)
             {
-                float X=A.At.X+cos(7*J)*(73-47*V),Y=A.At.Y-39+sin(7*J)*(61-47*V);
-                Line(X,Y,X+7*V*cos(7*J),Y+7*V*sin(7*J),3*V,White);
+                double B=Ray*2*PI/5+A*.35;
+                Line(X,Y,X+10*cos(B),Y+10*sin(B),4,White);
             }
         }
     }
+    // Anchor the trail to Jack's pose, even on a miss or a shared hit.
+    const double Age=G.Jack.Strike-G.Takes[G.Gear].Contact;
+    constexpr double Hold[]={.115,.15,.19,.23};
+    if (Age>=0 && Age<Hold[G.Gear])
+    {
+        double U=Age/Hold[G.Gear], A=Facing(G.Jack.Look)*PI/4;
+        auto Tip=[&](double R,double Turn,double Lift) {
+            auto P=G.Along(G.Jack.At,{sin(A+Turn),cos(A+Turn)},R);
+            P.Y-=Lift;
+            return P;
+        };
+        auto Glint=[&](auto P,auto Q,float Width,FLinearColor C) {
+            Line(P.X,P.Y,Q.X,Q.Y,Width*(1-.76*U*U),C);
+        };
+        if (G.Gear==0)
+        {
+            auto P=Tip(81+U*44,0,61);
+            Soft(P.X,P.Y,56,38,{.32,.83,1,float(.7*(1-U))});
+            Glint(P,Tip(117+U*29,0,65),5,White);
+            Glint(Tip(102+U*30,0,63),Tip(150+U*12,0,68),2,Ice);
+        }
+        else if (G.Gear==1)
+        {
+            auto P=Tip(85,0,37);
+            for (int J=0; J<5; ++J)
+            {
+                double B=J*2*PI/5+.37, R=18+26*U;
+                Spillway::Point Q{P.X+cos(B)*R,P.Y+sin(B)*R-19*U};
+                Soft(Q.X,Q.Y,27,27,{.09,.83,1,float(.9*(1-U))});
+                Glint(Q,Spillway::Point{Q.X+cos(B)*11,Q.Y+sin(B)*11},5,Ice);
+                Glint(Q,Spillway::Point{Q.X+cos(B)*7,Q.Y+sin(B)*7},2,White);
+            }
+        }
+        else if (G.Gear==2)
+        {
+            auto Sweep=[&](double V){ return Tip(126+U*14,1.13-1.85*V-.42*U,33+42*V); };
+            for (int J=0; J<32; ++J)
+            {
+                auto P=Sweep(J/32.), Q=Sweep((J+1)/32.);
+                if (J%3==0) Soft(P.X,P.Y,44,40,{1,.26,.025,float(.4*(1-U))});
+                Glint(P,Q,1+8*sin(PI*J/32),{1,.42,.055});
+            }
+            for (int J=6; J<32; ++J) Glint(Sweep(J/32.),Sweep((J+1)/32.),1+3*sin(PI*J/32),White);
+        }
+        else
+        {
+            auto P=Tip(86,0,6);
+            Soft(P.X,P.Y,137,69,{1,.39,.07,float(.72*(1-U))});
+            for (int J=0; J<8; ++J)
+            {
+                double B=PI*J/4, R=43+36*U+9*(J%2);
+                auto Q=G.Along(P,{sin(B),cos(B)},R*.56);
+                auto Edge=G.Along(P,{sin(B+.18),cos(B+.18)},R);
+                Glint(G.Along(P,{sin(B+.3),cos(B+.3)},R*.21),Q,4,Gold);
+                Glint(Q,Edge,2,White);
+            }
+        }
+    }
+    if (G.Hidden) return;
     DrawTexture(DrillArt[8],L,Top,1672*S,941*S,0,0,1,1);
     auto Text=[&](FString Str,float X,float Y,float Size,FLinearColor C) {
         auto* Font=GEngine->GetLargeFont();
@@ -207,7 +344,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     Text(Pair ? TEXT("Menu   Leave") : TEXT("Menu   Join"),1463,904,23,Ice);
     Text(G.Together ? TEXT("Team stun!") : TEXT("Teamwork"),836,919,22,Ice);
     Text(W.Pad ? TEXT("Y    Reset       Menu    Rooms") : TEXT("R    Reset       Tab    Rooms"),1475,86,23,White);
-    Text(Pair ? TEXT("Hit the same target together to stun the room.") :
-        TEXT("Strike before the rings burst."),836,53,26,White);
+    Text(W.Pad ? TEXT("D-pad down    Hide HUD") : TEXT("H    Hide HUD"),163,86,23,White);
+    Text(G.Rush==G.Down ? TEXT("Crossfire!") : Pair ? TEXT("Hit the same target together to stun the room.") :
+        TEXT("Lead the charge into a purple pulse."),836,53,26,White);
+    if (G.Tricks) Text(FString::Printf(TEXT("Crossfires    %d"),G.Tricks),836,87,22,Gold);
 }
 #endif

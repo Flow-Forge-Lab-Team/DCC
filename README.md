@@ -29,7 +29,9 @@ Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a s
 
 ### The Spillway
 
-Press **Tab → I** or **Menu → B** from the opening or during the chapter in the Mac development build. The chapter pauses. Practice against seven stationary creatures that pulse on different timers. Hit one before its inner ring reaches the rim to interrupt it. A miss or a pulse that catches you breaks your own streak.
+Press **Tab → I** or **Menu → B** from the opening or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. Interrupt a warning with a hit. A miss or getting caught breaks your own streak.
+
+**Pair controllers on the Mac.** Put each supported gamepad in pairing mode and open [System Settings → Bluetooth](https://support.apple.com/en-us/111099). Connect each pad and return to the game. Open the practice menu with Tab or the first pad’s Menu button. The cyan line shows which extended gamepads the game sees. Button names below use the Xbox layout. On PlayStation use Options for Menu, Square for X, Circle for B, Triangle for Y and L1/R1 for LB/RB.
 
 | Action | Jack on keyboard | Jack on controller | Duchess on controller 2 |
 | --- | --- | --- | --- |
@@ -37,11 +39,16 @@ Press **Tab → I** or **Menu → B** from the opening or during the chapter in 
 | Strike or pounce | F | X | X |
 | Dodge | Space | B | B |
 | Previous or next loadout | Q or E | LB or RB | — |
+| Hide or restore the HUD | H | D-pad down | — |
 | Reset with current gear | R | Y | — |
 | Return to the chapter | Tab → F | Menu → X | — |
 | Take over or release Duchess | — | — | Menu |
 
-Face the same creature and compare the sword, mace, greatsword and warhammer. A gear change finishes the current action first. Try a dodge along the railing. For co-op, use two Mac controllers with extended gamepad profiles. The first controls Jack. On the second, press Menu inside the Spillway to take over Duchess. Hit the same creature while it is still flashing to interrupt the entire room. Press Menu again on the second pad to return control to the AI. Practice scores and gear stay in the room.
+**Try the trick.** From reset, move Jack down-right toward the lower Bellcap. When the arrows appear, dodge right and keep moving clear of the purple ring. The charge follows the locked path. If the pulse catches the moving Cindermaw, stars appear over it until it gets back up. This earns a separate crossfire count. Neither companion actions nor the trick itself spend Jack’s streak.
+
+**Compare the four loadouts.** Try the sword, mace, greatsword and warhammer against the same target, then hide the HUD and compare the motion, trail and sound. The room keeps running. Gear changes wait until the current action ends.
+
+**Play together.** The first pad controls Jack. Press Menu on the second pad inside the Spillway to play Duchess. For her turn at the trick, move Jack left and Duchess down-left from reset. Dodge right as Duchess when the arrows appear. Both players can also hit the same creature while it is flashing to interrupt the entire room. Press Menu again on pad two or disconnect it to hand Duchess back to the AI. Practice scores and gear stay in the room.
 
 ### Other launch options
 

@@ -39,10 +39,12 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
     const bool Exercising=FParse::Param(FCommandLine::Get(),TEXT("DrillTest"));
     if (Exercising) ++DrillStep;
 #if PLATFORM_MAC
+    const bool HadPrimary=Pads.One.Device!=0;
     if (Exercising || !FApp::IsUnattended()) Pads.Read(DrillStep);
+    if (HadPrimary!=bool(Pads.One.Device) && (Menu || InDrill)) Pad=Pads.One.Device!=0;
 #endif
     if (Exercising) DrillTest(PC);
-    if (!Pads.Two.Device) Second=false;
+    if (Second && !Pads.Two.Device) SetSecond(false);
     if (Pads.One.Device || Pads.Two.Device)
     {
         using Button=SpillwayPad;

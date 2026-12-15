@@ -44,6 +44,16 @@
         {
             Title=TEXT("Practice rooms");
             Detail=TEXT("Survive six waves in the Sump or try four loadouts in the Spillway.");
+#if PLATFORM_MAC && !UE_BUILD_SHIPPING
+            const auto& Pads=Walker.Pads;
+            const TCHAR* Status=!Pads.One.Device && !Pads.Two.Device ?
+                TEXT("No controllers detected    /    Pair in Mac Bluetooth settings") :
+                !Pads.One.Device ? TEXT("Jack on keyboard    /    Controller 2 connected") :
+                !Pads.Two.Device ? TEXT("1 controller    /    Jack ready    /    Connect a second for Duchess") :
+                Walker.Second ? TEXT("2 controllers    /    Jack and Duchess playing") :
+                TEXT("2 controllers    /    In the Spillway, press Menu on pad 2 to join as Duchess");
+            Label(Status,392,829,26,956,Ice);
+#endif
             Actions=FString::Printf(TEXT("%s   %s        %s   Spillway        %s   Resume story        %s   Back"),
                 UseKey, InRoom ? TEXT("Restart Sump") : TEXT("The Sump"), Pad ? TEXT("B") : TEXT("I"),
                 Pad ? TEXT("X") : TEXT("F"), MenuKey);
@@ -60,7 +70,7 @@
             TEXT("THE SUMP    /    DEFEAT"),392,681,26,930,Accent);
         Label(Title,390,712,64,949,White);
         Label(Detail,392,791,30,956,White);
-        Label(Actions,392,863,29,956,Accent);
+        Label(Actions,392,Menu ? 875 : 863,29,956,Accent);
         return;
     }
 
