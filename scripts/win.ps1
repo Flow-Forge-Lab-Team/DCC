@@ -41,10 +41,49 @@ function Invoke-Checked {
         [string[]]$Arguments,
         [string]$StepName
     )
-    & $FilePath @Arguments
+    $log = Join-Path $Session "$StepName.log"
+    # Keep a separate transcript for each invocation. UBT reuses its default log.
+    # Windows PowerShell treats redirected native stderr as error records.
+    & {
+        "== $StepName =="
+        $ErrorActionPreference = 'Continue'
+        & $FilePath @Arguments 2>&1
+    } | ForEach-Object { [string]$_ } | Tee-Object -LiteralPath $log | Out-Host
     if ($LASTEXITCODE -ne 0) {
-        throw "$StepName failed with exit code $LASTEXITCODE."
+        $code = $LASTEXITCODE
+        $details = Select-String -LiteralPath $log -Pattern 'error[: ]|fatal error|modifies the values|unable to|exception:|failed to compile' |
+            Select-Object -ExpandProperty Line -Unique -First 25
+        if (-not $details) { $details = Get-Content -LiteralPath $log -Tail 10 }
+        throw "$StepName failed (exit $code). Log: $log`n$($details -join [Environment]::NewLine)"
     }
+}
+
+function Stop-OnFailures {
+    param([string[]]$Failures)
+    if ($Failures.Count -eq 0) { return }
+    $report = Join-Path $Session 'failures.txt'
+    $Failures | Set-Content -LiteralPath $report -Encoding UTF8
+    Write-Host ($Failures -join [Environment]::NewLine)
+    throw "$($Failures.Count) step(s) failed. See $report"
+}
+
+function Invoke-Targets {
+    param([switch]$CheckOnly)
+    $phase = if ($CheckOnly) { 'Check' } else { 'Build' }
+    $failures = @()
+    foreach ($target in @('Undercast', 'UndercastEditor')) {
+        $buildArgs = @(
+            $target, 'Win64', 'Development', "-Project=$ProjectFile",
+            "-UBARootDir=$(Join-Path $Session 'uba')", '-UBADisableRemote', '-WaitMutex'
+        )
+        if ($CheckOnly) { $buildArgs += '-SkipBuild' }
+        try {
+            Invoke-Checked -FilePath $BuildBat -StepName "$phase-$target" -Arguments $buildArgs
+        } catch {
+            $failures += $_.Exception.Message
+        }
+    }
+    Stop-OnFailures $failures
 }
 
 function Resolve-BlenderPath {
@@ -88,7 +127,11 @@ function Invoke-SmokeTest {
     $argLine = Join-WinArgs $allArgs
     $proc = Start-Process -FilePath $Executable -ArgumentList $argLine -NoNewWindow -PassThru
     $null = $proc.Handle
-    $proc.WaitForExit()
+    if (-not $proc.WaitForExit(600000)) {
+        $proc.Kill()
+        $proc.WaitForExit()
+        throw "Smoke test timed out after 10 minutes. Log: $LogPath"
+    }
     if ($proc.ExitCode -ne 0) {
         throw "Smoke test ($ExpectedLine) exited with code $($proc.ExitCode). Log: $LogPath"
     }
@@ -108,7 +151,21 @@ function Invoke-SmokeTest {
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 
 if (-not $UeRoot) {
-    $UeRoot = if ($env:UE_ROOT) { $env:UE_ROOT } else { 'C:\Program Files\Epic Games\UE_5.8' }
+    $UeRoot = $env:UE_ROOT
+}
+if (-not $UeRoot) {
+    $candidates = foreach ($version in @('5.8', '5.9')) {
+        foreach ($base in @($env:ProgramFiles, $env:USERPROFILE)) {
+            $candidate = Join-Path $base "Epic Games\UE_$version"
+            if ((Test-Path -LiteralPath (Join-Path $candidate 'Engine\Build\BatchFiles\Build.bat')) -and
+                (Test-Path -LiteralPath (Join-Path $candidate 'Engine\Build\BatchFiles\RunUAT.bat')) -and
+                (Test-Path -LiteralPath (Join-Path $candidate 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'))) {
+                $candidate
+            }
+        }
+    }
+    $UeRoot = $candidates | Select-Object -First 1
+    if (-not $UeRoot) { throw 'Unreal Engine not found. Set -UeRoot or $env:UE_ROOT.' }
 }
 $Engine = Join-Path $UeRoot 'Engine'
 $BuildBat = [System.IO.Path]::Combine($Engine, 'Build', 'BatchFiles', 'Build.bat')
@@ -116,7 +173,7 @@ $EditorCmd = [System.IO.Path]::Combine($Engine, 'Binaries', 'Win64', 'UnrealEdit
 $RunUat = [System.IO.Path]::Combine($Engine, 'Build', 'BatchFiles', 'RunUAT.bat')
 foreach ($required in @($BuildBat, $EditorCmd, $RunUat)) {
     if (-not (Test-Path -LiteralPath $required)) {
-        throw "Missing Unreal Engine 5.8 tool: $required (set -UeRoot or `$env:UE_ROOT)."
+        throw "Missing Unreal Engine tool: $required (set -UeRoot or `$env:UE_ROOT)."
     }
 }
 
@@ -146,7 +203,7 @@ $Project = Join-Path $Session 'Undercast'
 $CastDir = [System.IO.Path]::Combine($Project, 'Content', 'Cast')
 New-Item -ItemType Directory -Path $CastDir -Force | Out-Null
 
-Write-Host "Packaging in $Session"
+Write-Host "Packaging in $Session using $UeRoot"
 
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Source') -Destination $Project -Recurse
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'Config') -Destination $Project -Recurse
@@ -157,6 +214,10 @@ Copy-Item -LiteralPath ([System.IO.Path]::Combine($RepoRoot, 'Art', 'Rescue')) -
 
 $ProjectFile = Join-Path $Project 'Undercast.uproject'
 $ScriptsDir = Join-Path $RepoRoot 'scripts'
+# Validate both sets of shared build rules before spending time on C++ or asset bakes.
+Invoke-Targets -CheckOnly
+Invoke-Targets
+
 $BakeSpecs = @(
     @{
         Name = 'rescue-poses.py'
@@ -205,16 +266,6 @@ try {
     }
 }
 
-foreach ($target in @('UndercastEditor', 'Undercast')) {
-    Invoke-Checked -FilePath $BuildBat -StepName "Build $target" -Arguments @(
-        $target, 'Win64', 'Development',
-        "-Project=$ProjectFile",
-        "-UBARootDir=$(Join-Path $Session 'uba')",
-        '-UBADisableRemote',
-        '-WaitMutex'
-    )
-}
-
 $ZenPath = Join-Path $Session 'Zen'
 $DdcPath = Join-Path $Session 'ddc'
 
@@ -223,7 +274,7 @@ Invoke-Checked -FilePath $EditorCmd -StepName 'apartment-materials.py' -Argument
     '-run=pythonscript',
     "-script=$(Join-Path $Project 'apartment-materials.py')",
     '-EnablePlugins=PythonScriptPlugin',
-    '-unattended', '-NoSound', '-NoSplash', '-nullrhi', '-stdout',
+    '-unattended', '-NoSound', '-NoSplash', '-AllowCommandletRendering', '-stdout',
     "-ZenDataPath=$ZenPath"
 )
 
@@ -247,24 +298,32 @@ $TestExe = if (Test-Path -LiteralPath $BinExe) { $BinExe } else { $Exe }
 Write-Output $Exe
 
 if ($Test) {
-    Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'snow.log') `
-        -Arguments @('-SnowTest', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') `
-        -ExpectedLine 'Snow test passed'
-    Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'test.log') `
-        -Arguments @('-RescueTest', '-RenderOffscreen', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') `
-        -ExpectedLine 'Rescue test passed'
-    Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'apartment.log') `
-        -Arguments @('-ApartmentTest', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') `
-        -ExpectedLine 'Apartment test passed'
-    Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'portrait.log') `
-        -Arguments @('-ApartmentTest', '-PortraitTest', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') `
-        -ExpectedLine 'Portrait test passed'
-    Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'night.log') `
-        -Arguments @('-NightTest', '-unattended', '-windowed', '-ForceRes', '-ResX=1920', '-ResY=1080', '-NoSplash', '-NoSound') `
-        -ExpectedLine 'Night test passed'
-    Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'pump.log') `
-        -Arguments @('-PumpTest', '-unattended', '-windowed', '-ForceRes', '-ResX=1920', '-ResY=1080', '-NoSplash', '-NoSound') `
-        -ExpectedLine 'Pump test passed'
+    $tests = @(
+        @{ Log = 'snow.log'; Expected = 'Snow test passed'
+           Args = @('-SnowTest', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') }
+        @{ Log = 'test.log'; Expected = 'Rescue test passed'
+           Args = @('-RescueTest', '-RenderOffscreen', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') }
+        @{ Log = 'apartment.log'; Expected = 'Apartment test passed'
+           Args = @('-ApartmentTest', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') }
+        @{ Log = 'portrait.log'; Expected = 'Portrait test passed'
+           Args = @('-ApartmentTest', '-PortraitTest', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') }
+        @{ Log = 'night.log'; Expected = 'Night test passed'
+           Args = @('-NightTest', '-unattended', '-windowed', '-ForceRes', '-ResX=1920', '-ResY=1080', '-NoSplash', '-NoSound') }
+        @{ Log = 'pump.log'; Expected = 'Pump test passed'
+           Args = @('-PumpTest', '-unattended', '-windowed', '-ForceRes', '-ResX=1920', '-ResY=1080', '-NoSplash', '-NoSound') }
+    )
+    $failures = @()
+    foreach ($case in $tests) {
+        try {
+            Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session $case.Log) `
+                -Arguments $case.Args -ExpectedLine $case.Expected
+            Write-Host $case.Expected
+        } catch {
+            $failures += "$($case.Log): $($_.Exception.Message)"
+        }
+    }
+    Stop-OnFailures $failures
+    Write-Host "All smoke tests passed. Launch with: & '$Exe'"
 }
 
 if ($Play) {
