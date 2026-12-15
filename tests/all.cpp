@@ -1,4 +1,5 @@
 // Unified C++20 test runner combining unit, property, and formal-invariant suites (1 compile + 1 launch).
+#include "ChapterCheckpoint.h"
 #include "Listening.h"
 #include "NightExercise.h"
 #include "PumpExercise.h"
@@ -36,13 +37,19 @@ namespace SuitePump {
 #include "pump.cpp"
 }
 #undef main
+#define main main_checkpoint
+namespace SuiteCheckpoint {
+#include "checkpoint.cpp"
+}
+#undef main
 #include "properties.cpp"
 #include "invariants.cpp"
 int main()
 {
     SuiteRescue::main_rescue(); SuiteListening::main_listening(); SuiteSnow::main_snow();
-    SuiteNight::main_night(); SuitePump::main_pump();
+    SuiteNight::main_night(); SuitePump::main_pump(); SuiteCheckpoint::main_checkpoint();
     PropRescue(); PropListening(); PropSnowRescue(); PropQuietNight(); PropPumpRoom();
     ProveQuietNightStateSpace(); ProveSpatialConnectivity(); ProvePumpGeometryAndBounds();
     ProveAtlasAndOctantInvariants(); ProveListeningSmoothness();
+    return 0;
 }
