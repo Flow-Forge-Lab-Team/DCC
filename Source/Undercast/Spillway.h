@@ -12,6 +12,7 @@ struct Spillway
         Point At, Look;
         double Distance=0, Strike=0, Dodge=0, Rest=0, Hurt=0, Buffer=0;
         int Streak=0;
+        double Grace=0;
         bool Running=false;
     };
     struct Mob
@@ -19,6 +20,8 @@ struct Spillway
         Point At;
         double Pulse, Flash=0, Burst=0;
         int Last=-1, Life=-1; // Negative for endlessly reusable practice targets.
+        Point Heading{};
+        double Fading=0;
     };
     struct Take { double Contact, End, Reach, Cone, Stun; };
     // Atlas order is sword, mace, greatsword, warhammer, Duchess.
@@ -34,7 +37,8 @@ struct Spillway
     Point Origin=Post, EchoAt{};
     double Decoy=0;
     static bool Cap(int I) { return I==5 || I==6; }
-    // Only the central Cindermaw breaks formation.
+    enum Chamber { Intake, Nursery, Scales, Confluence, Gallery } Zone=Gallery;
+    int Damage=0, BloomHits=0;
     enum Phase { Idle, Aiming, Charging, Down, Returning };
     Phase Rush=Idle;
     Point Lane, End, Impact;
@@ -91,6 +95,12 @@ struct Spillway
             X<510 ? 497.+(510-X)*.39 : X<608 ? 467. : X<706 ? 397. : 0.);
         return X>=268 && X<=1448 && Y>=Back && Y<=std::min({750.,546+.36*X,1470-.685*X});
     }
+    bool Floor(Point P) const
+    {
+        if (Zone==Gallery) return Deck(P);
+        double Side=std::abs(P.X-836);
+        return Side<=565 && P.Y>=std::max(304.,191+.39*Side) && P.Y<=std::min(778.,976-.53*Side);
+    }
     Point Travel(Point P,Point V,double D) const
     {
         if (!StoryRoom) return Walk(P,V,D);
@@ -98,8 +108,8 @@ struct Spillway
         for (;D>0;D-=3)
         {
             Point Next=Along(P,V,std::min(D,3.));
-            if (Deck({Next.X,P.Y})) P.X=Next.X;
-            if (Deck({P.X,Next.Y})) P.Y=Next.Y;
+            if (Floor({Next.X,P.Y})) P.X=Next.X;
+            if (Floor({P.X,Next.Y})) P.Y=Next.Y;
         }
         return P;
     }
@@ -120,8 +130,48 @@ struct Spillway
         }
         Rush=Aiming;
     }
-    static void Hurt(Player& P)
+    void Pursue(double Dt)
     {
+        for (int I=1; I<10; ++I)
+        {
+            auto& E=Mobs[I];
+            E.Heading={};
+            if (!E.Life || Cap(I) || E.Flash || E.Burst || E.Pulse<=Warning) continue;
+            // Pursuers draw the pair forward. The second rank cuts across
+            // their path, then commits to a fixed, interruptible windup.
+            const auto& Mark=(I==2 || I==4 || I==8) ? Cat : Jack;
+            bool Bait=Decoy && Gap(E.At,EchoAt)<360;
+            Point Goal=Bait ? EchoAt : Mark.At;
+            if (!Bait && (I==3 || I==4 || I==9) && Gap(E.At,Goal)>153)
+            {
+                Goal=Along(Goal,Mark.Look,64);
+                Goal=Along(Goal,{-Mark.Look.Y,Mark.Look.X},I==4 ? -105 : 105);
+            }
+            Point V=Gap(E.At,Goal)>84 ? PumpRoom::Unit(To(E.At,Goal)) : Point{};
+            for (const auto& Other:Mobs)
+            {
+                if (!Other.Life || &Other==&E) continue;
+                double D=Gap(E.At,Other.At);
+                if (D>=110) continue;
+                auto Repel=PumpRoom::Unit(To(Other.At,E.At));
+                V.X+=Repel.X*(110-D)/48;
+                V.Y+=Repel.Y*(110-D)/48;
+            }
+            if (PumpRoom::Length(V)<.16) continue;
+            auto Dir=PumpRoom::Unit(V);
+            Point Next=Travel(E.At,Dir,Dt*(I>=7 ? 184 : 156));
+            if (Gap(E.At,Next)>.01) E.Heading=Dir;
+            E.At=Next;
+        }
+    }
+    void Hurt(Player& P,bool Coop)
+    {
+        if (StoryRoom && (P.Grace || P.Hurt)) return;
+        if (StoryRoom && (&P==&Jack || Coop))
+        {
+            ++Damage;
+            P.Grace=1.25;
+        }
         P.Hurt=.43;
         P.Streak=0;
     }
@@ -143,7 +193,7 @@ struct Spillway
             Elapsed+=Dt;
             M.At=Along(Origin,Lane,Gap(Origin,End)*std::min(1.,Elapsed/ChargeTime));
             for (auto* P : {&Jack,&Cat})
-                if (!P->Dodge && !P->Hurt && Gap(P->At,M.At)<=LaneRadius) Hurt(*P);
+                if (!P->Dodge && !P->Hurt && Gap(P->At,M.At)<=LaneRadius) Hurt(*P,Coop);
             if (Elapsed>=ChargeTime) Rush=Returning;
         }
         else if (Rush==Down)
@@ -163,6 +213,9 @@ struct Spillway
     bool CanTarget(const Mob& E,bool Companion) const
     {
         if (!Live || E.Life==0) return false;
+        // Keep the leader's finishing blow for a player. Otherwise the
+        // companion can clear a whole intake wave while the human idles.
+        if (Companion && Zone!=Gallery && &E==&Mobs[1] && E.Life==1) return false;
         if (StoryRoom && Companion && &E==&Mobs[5]) return false;
         // Leave the charge and lower pulse available for a human lure,
         // including when a companion pounce could catch a second creature.
@@ -176,6 +229,7 @@ struct Spillway
         auto Dir=PumpRoom::Unit(I.Stick);
         double Speed=std::min(1.,PumpRoom::Length(I.Stick));
         P.Rest=std::max(0.,P.Rest-Dt);
+        P.Grace=std::max(0.,P.Grace-Dt);
         P.Hurt=std::max(0.,P.Hurt-Dt);
         if (I.Attack) P.Buffer=.12;
         else if (P.Strike || P.Dodge) P.Buffer=std::max(0.,P.Buffer-Dt);
@@ -245,12 +299,28 @@ struct Spillway
                     if (Rush==Aiming) Rush=Idle;
                     if (Rush==Charging) Rush=Returning;
                 }
-                if (E.Life>0 && --E.Life==0 && &E==Mobs) Rush=Idle;
+                if (E.Life>0)
+                {
+                    bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
+                    E.Life=std::max(0,E.Life-1-int(Bonus));
+                    if (!E.Life)
+                    {
+                        E.Fading=.32;
+                        if (&E==Mobs) Rush=Idle;
+                    }
+                }
+                if (StoryRoom && E.Life && &E!=Mobs && !Cap(int(&E-Mobs)))
+                {
+                    // A third hit pushes the pack out of its surround. The
+                    // same shove can set up a jet or a Bellcap crossfire.
+                    double Shove=(!Feline || Coop) && (P.Streak+1)%3==0 ? 120 : 38;
+                    E.At=Travel(E.At,PumpRoom::Unit(V),Shove);
+                }
                 E.Last=Feline;
                 E.Flash=.46;
                 E.Pulse=std::max(E.Pulse,T.Stun);
             }
-            P.Streak=Hit ? P.Streak+1 : 0;
+            if (Live) P.Streak=Hit ? P.Streak+1 : 0;
             if (!Feline) { Contact=true; Connected=Hit; }
         }
         if (P.Strike>=T.End) P.Strike=0;
@@ -272,7 +342,7 @@ struct Spillway
             // charge or either Bellcap that the players may need for the plate.
             Point Target=Jack.At;
             auto Above=[](Point P){return P.Y<274 || (P.X>1280 && P.Y<417);};
-            if (Above(Cat.At) || Above(Jack.At))
+            if (Zone==Gallery && (Above(Cat.At) || Above(Jack.At)))
             {
                 // A direct line across the water would strand her at the rail.
                 auto Clear=[&](Point B) {
@@ -314,6 +384,7 @@ struct Spillway
         }
         Act(Cat,Two,4,Dt,Coop);
         if (!Live) return;
+        if (StoryRoom) Pursue(Dt);
         // Resolve the moving target at the instant each pulse lands, even
         // when both the charge and the pulse start in one long frame.
         while (Dt>0)
@@ -329,7 +400,13 @@ struct Spillway
                 E.Burst=std::max(0.,E.Burst-Step);
                 if (!I || (E.Pulse-=Step)>0) continue;
                 for (Player* P : {&Jack,&Cat})
-                    if (!P->Dodge && Gap(P->At,E.At)<=Radius(I)) Hurt(*P);
+                    if (!P->Dodge && Gap(P->At,E.At)<=Radius(I)) Hurt(*P,Coop);
+                if (Zone==Nursery && Cap(I) &&
+                    (Gap(Jack.At,E.At)<236 || (Coop && Gap(Cat.At,E.At)<236)))
+                {
+                    for (int J=1; J<10; ++J)
+                        if (!Cap(J) && Mobs[J].Life && Gap(E.At,Mobs[J].At)<=Radius(I)) ++BloomHits;
+                }
                 if (Cap(I) && Rush==Charging && Gap(Mobs[0].At,E.At)<=Radius(I))
                 {
                     ++Tricks;

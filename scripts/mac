@@ -155,7 +155,11 @@ if [[ ${1:-} == --test ]]; then
           -NoSplash -NoSound -stdout > "$log" 2>&1
         grep -F 'Gallery test passed' "$log"
         if [[ $run == GalleryPreview ]]; then cmp "$slot" "$session/gallery-$stop"
-        else grep -Fx 'gallery.pump=running' "$slot"; fi
+        else
+          grep -Fx 'gallery.pump=running' "$slot"
+          grep -Fx 'gallery.rooms=4' "$slot"
+          grep -Fx 'gallery.badges=31' "$slot"
+        fi
       done
     fi
     mv "$exercise" "$session/save-test-$stop"

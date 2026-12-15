@@ -70,6 +70,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.StoryRoom) Close=Drill.Live || std::min(Drill.Jack.At.Y,Drill.Cat.At.Y)<310 ? 0. : std::min(Close,.32);
     Zoom+=(1+.14*Close-Zoom)*(1-exp(-3*Dt));
     auto Sound=[&](int Index,float Pitch) { UGameplayStatics::PlaySound2D(this,PumpEffects[Index],.54f,Pitch); };
+    if (Drill.Progress.Badges!=Was.Progress.Badges || Drill.Clever>Was.Clever) Sound(5,1.32f);
+    if (Drill.Spray>Was.Spray || Drill.Plates>Was.Plates) Sound(2,.88f);
     if (Drill.Notice>Was.Notice) Sound(Drill.Last==PumpGallery::Finish ? 5 : 2,1.1f);
     if (Drill.Pressure && !Was.Pressure) Sound(2,.72f);
     if (Drill.Decoy>Was.Decoy) Sound(5,1.47f);
@@ -163,6 +165,7 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     }
 }
 
+#include "UnderworksDriver.h"
 #include "GalleryExercise.inl"
 #endif
 
@@ -172,7 +175,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     const auto& Bag=G.Preview ? W.PreviewGear : W.Night.Gear;
     const bool Coat=G.StoryRoom && Bag.Equipped(Equipment::Coat::Oilskin);
     const bool Flow=G.StoryRoom && G.Progress.Stage==Drainage::Running;
-    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==11)) DrillArt.Reset();
+    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==15)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
         CoatArt=Coat;
@@ -186,6 +189,8 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         {
             DrillArt.Add(Painting(TEXT("GalleryFlow")));
             DrillArt.Add(Painting(Coat ? TEXT("EchoOilskin") : TEXT("EchoJacket")));
+            for (auto Name : {TEXT("RunIntake"),TEXT("RunNursery"),TEXT("RunScales"),TEXT("RunConfluence")})
+                DrillArt.Add(Painting(Name));
         }
     }
     const bool Pair=W.Second;
@@ -197,7 +202,8 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         DrawTexture(DrillArt[Layer],L,Top,1672*S,941*S,800*(Z-1)/(1672*Z),441*(Z-1)/(941*Z),1/Z,1/Z,{1,1,1,Opacity});
     };
     float Water=Flow ? (G.Last==PumpGallery::Finish ? std::min(1.,G.RestoredFor*2.2) : 1) : 0;
-    if (Water<1) RoomArt(7,1);
+    const bool Approach=G.Zone!=G.Gallery;
+    if (Water<1) RoomArt(Approach ? 11+int(G.Zone) : 7,1);
     if (Water) RoomArt(9,Water);
     auto Soft=[&](float X,float Y,float Width,float Height,FLinearColor C) {
         DrawTexture(Art[4],X0+(X-Width/2)*K,Y0+(Y-Height/2)*K,Width*K,Height*K,0,0,1,1,C);
@@ -256,7 +262,11 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
                     if (Cat) Line(X,H+4*B+5,X+9*D,H+4*B-2,Width,Width==7 ? Ink : C);
                     else Line(X,H+9*B,X+7*D,H,Width,Width==7 ? Ink : C);
     };
-    if (G.StoryRoom)
+    if (Approach)
+    {
+#include "UnderworksFX.inl"
+    }
+    else if (G.StoryRoom)
     {
         auto Shine=[&](float X,float Y,FLinearColor C) {
             Soft(X,Y,78,78,{C.R,C.G,C.B,.49f});
@@ -270,7 +280,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             Soft(X+D,Y-15,15,15,White);
         };
         if (G.Progress.Gem==Drainage::Missing) Shine(G.Bench.X,147,Ice);
-        if (!G.Live && !Flow)
+        if (!G.Live && !Flow && !G.Defeated)
         {
             if (G.Scout)
             {
@@ -330,7 +340,20 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     for (int I=0; I<(G.StoryRoom ? 10 : 7); ++I)
     {
         const auto& E=G.Mobs[I];
-        if (!E.Life || (G.StoryRoom && G.Progress.Stage==Drainage::Cold)) continue;
+        if (E.Fading>0 && !E.Life)
+        {
+            float Fade=std::min(1.,E.Fading*3);
+            float X=E.At.X,Y=E.At.Y-25*(1-Fade);
+            auto Glow=Approach && G.Zone==G.Nursery ? FLinearColor(.86,.29,1,Fade) : FLinearColor(.16,.92,1,Fade);
+            Sprite(G.Cap(I) ? 6 : 5,G.Cap(I) ? 14 : 16*Facing(G.To(E.At,G.Jack.At))+14,
+                G.Cap(I) ? 1 : 8,X,Y,1,{.65,.86,1,Fade*.72f});
+            for (int J=0; J<9; ++J)
+            {
+                float D=(1-Fade)*95+25;
+                Soft(X+D*sin(J*2.4),Y-20-D*(.46+.35*cos(J*2.4)),9,13,Glow);
+            }
+        }
+        if (!E.Life || (G.StoryRoom && !Approach && G.Progress.Stage==Drainage::Cold)) continue;
         float X=E.At.X,Y=E.At.Y,R=G.Radius(I);
         Actors[Count++]={E.At,I};
         Soft(X,Y,112,39,Ink);
@@ -385,7 +408,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         const auto& E=G.Mobs[A.Index];
         bool Cap=G.Cap(A.Index);
         auto Target=G.Gap(A.At,G.Jack.At)<G.Gap(A.At,G.Cat.At) ? G.Jack.At : G.Cat.At;
-        int Frame=E.Flash>0 ? 10+int((.46-E.Flash)*13) : int(G.Time*8+A.Index*3)%10;
+        bool Moving=G.Live && !E.Flash && PumpRoom::LengthSq(E.Heading)>.01;
+        if (Moving) Target=G.Along(A.At,E.Heading,1);
+        int Frame=E.Flash>0 ? 10+int((.46-E.Flash)*13) : int(G.Time*(Moving ? 15 : 8)+A.Index*3)%10;
         if (!A.Index && G.Rush!=G.Idle)
         {
             Target=G.Rush==G.Returning ? G.Origin : G.End;
@@ -396,11 +421,26 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             return A.At.Y>=P.Y && A.At.Y-P.Y<63 && std::abs(A.At.X-P.X)<61;
         };
         bool Overlap=Cap && (G.Rush==G.Charging || G.Rush==G.Down) && Covers(G.Mobs[0].At);
-        float Alpha=Covers(G.Jack.At) || Covers(G.Cat.At) || Overlap ? .42f : 1.f;
+        float Alpha=Covers(G.Jack.At) || Covers(G.Cat.At) || Overlap ? .31f : 1.f;
         bool Stunned=!A.Index && G.Rush==G.Down;
         double Lift=Stunned ? 24*sin(PI*std::min(1.,G.Elapsed/.24)) : 0;
+        bool Fast=G.StoryRoom && A.Index>=7;
+        float Scale=Stunned ? 1.04f : !G.StoryRoom || Cap ? 1.16f :
+            !A.Index ? 1.42f : Fast ? .86f : 1.09f;
+        auto Tint=Stunned ? FLinearColor(.9,.62,1,Alpha) :
+            Fast ? FLinearColor(.57,.84,1,Alpha) : FLinearColor(1,1,1,Alpha);
         Sprite(Cap ? 6 : 5,Cap ? Frame : 16*Facing(G.To(A.At,Target))+Frame,Cap ? 1 : 8,
-            A.At.X,A.At.Y-Lift,Stunned ? 1.04f : 1.16f,Stunned ? FLinearColor(.9,.62,1,Alpha) : FLinearColor(1,1,1,Alpha));
+            A.At.X,A.At.Y-Lift,Scale,Tint);
+        if (G.StoryRoom && G.Live && E.Flash && !G.Hidden)
+        {
+            float Y=A.At.Y-70*Scale;
+            for (int J=0; J<E.Life; ++J)
+            {
+                float X=A.At.X+8*(J-(E.Life-1)*.5);
+                Line(X-3,Y,X+3,Y,7,Ink);
+                Line(X-2,Y,X+2,Y,3,Gold);
+            }
+        }
         if (E.Flash>0)
             Soft(A.At.X,A.At.Y-25,88,53,{1,.52,.13,float(E.Flash*.68)});
     }
@@ -478,12 +518,12 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             }
         }
     }
-    if (G.Hidden) return;
+    if (G.Hidden && !G.Defeated) return;
     Marker(G.Jack,false,Gold);
     Marker(G.Cat,true,Ice);
     // The catwalk passes behind the upper-right vignette. Fade just that
     // section of the HUD while either player climbs, including on a split.
-    const float Upper=G.StoryRoom ? std::clamp((321-std::min(G.Jack.At.Y,G.Cat.At.Y))/93,0.,1.) : 0;
+    const float Upper=G.StoryRoom && !Approach ? std::clamp((321-std::min(G.Jack.At.Y,G.Cat.At.Y))/93,0.,1.) : 0;
     if (!Upper) DrawTexture(DrillArt[8],L,Top,1672*S,941*S,0,0,1,1);
     else
     {
@@ -500,6 +540,8 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         float Width,Height;
         GetTextSize(Str,Width,Height,Font,1);
         float Scale=S*Size/Height;
+        if (G.StoryRoom && Y<=100 && X>380 && X<1240)
+            Scale=std::min(Scale,S*(876.f-Upper*286)/std::max(1.f,Width));
         float Left=L+S*X-Width*Scale/2, Up=Top+S*Y-Size*S/2;
         PadLabels::Draw(*this,Str,Ink,Left+S,Up+2*S,Font,Scale,true);
         PadLabels::Draw(*this,Str,C,Left,Up,Font,Scale);

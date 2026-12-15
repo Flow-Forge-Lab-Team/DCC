@@ -13,6 +13,47 @@
         if (G.Notice && G.Last==Room::Finish) Hint=G.Preview ? TEXT("Preview complete") : TEXT("Jack   +40 XP        Duchess   +40 XP");
         else if (G.Notice && (G.Last==Room::Wind || G.Last==Room::Pull)) Hint=TEXT("Line primed   /   The mechanism is latched");
         else if (G.Rush==G.Down) Hint=TEXT("Crossfire!");
+        const TCHAR* Rooms[]={TEXT("THE INTAKE"),TEXT("BELL GARDENS"),TEXT("COUNTERWEIGHTS"),
+            TEXT("CONFLUENCE"),TEXT("PUMP GALLERY")};
+        Text(Rooms[G.Zone],191,48,26,Gold);
+        if (Approach)
+        {
+            const TCHAR* Tasks[]={TEXT("Catch two hunters in the water jet"),
+                TEXT("Draw hunters into the violet pulse"),TEXT("Lure a charge across the brass seal"),
+                TEXT("Stand on both plates until they turn blue")};
+            Goal=FString::Printf(TEXT("%d / 5     %s"),int(G.Zone)+1,Tasks[G.Zone]);
+            Hint=FString::Printf(TEXT("Seal %d / 3     %s"),G.Seal+1,
+                G.Interval ? TEXT("Guard replenished") : G.Zone==Room::Intake ?
+                    TEXT("Use a lit valve or defeat the pack") : TEXT("Or defeat the pack"));
+            if ((G.Zone==Room::Scales && !G.Mobs[0].Life) || (G.Zone==Room::Nursery && !G.Mobs[5].Life))
+                Goal=TEXT("Defeat the remaining hunters");
+            if (G.Interval)
+                Goal=G.Clever ? TEXT("Seal broken    /    Tideglass secured on room clear") :
+                    TEXT("Seal broken    /    The next pack is closing in");
+            if (G.Cleared)
+            {
+                Goal=TEXT("Door open    /    Take the lit stairs together");
+                Hint=TEXT("Pack defeated    /    Guard refills in the next room");
+            }
+        }
+        else if (G.Live && (G.Mobs[5].Life || G.Mobs[6].Life))
+        {
+            Goal=TEXT("5 / 5     Break the Bellcaps to unlock the plate");
+            Hint=G.Progress.Active(Bag) ? TEXT("Or dodge off the plate to leave a double") :
+                TEXT("Or let the violet pulse stun a charging beast on the plate");
+        }
+        const TCHAR* Cheers[]={TEXT("The crowd roars at the flood!"),TEXT("They’re chanting for the mushrooms!"),
+            TEXT("The stands shake with every charge!"),TEXT("The balcony erupts in applause!"),
+            TEXT("The whole gallery is on its feet!")};
+        if ((Approach || (G.Notice && G.Last==Room::Finish)) && (G.Progress.Badges&(1<<G.Zone)))
+        {
+            Goal=FString::Printf(TEXT("%s    /    Tideglass +1    /    Max guard +1"),UTF8_TO_TCHAR(Drainage::Honors[G.Zone]));
+            Hint=FString::Printf(TEXT("%s    %s"),Cheers[G.Zone],Flow ? TEXT("Pumps running   +40 XP each") : TEXT("Take the lit stairs"));
+            if (Flow && G.Preview) Hint=TEXT("Pumps running    /    Preview complete");
+        }
+        if (Flow && !(G.Notice && G.Last==Room::Finish))
+            Hint=G.Preview ? TEXT("Preview complete") : TEXT("The lower houses are safe");
+        if (G.Defeated) Goal=TEXT("Guard broken    /    Your completed rooms are safe");
         auto Action=G.Available(G.Jack.At,false);
         auto Partner=Pair ? G.Available(G.Cat.At,true) : Room::None;
         bool Assist=Partner!=Room::None && (Action==Room::None || Action==Room::Fit);
@@ -23,10 +64,20 @@
                 Coat ? TEXT("Fit to oilskin   /   Dodge leaves a double") :
                     Bag.Equipped() ? TEXT("Fit to jacket   /   Dodge leaves a double") :
                                      TEXT("Put on jacket and fit   /   Dodge leaves a double"),
-                TEXT("Workshop   /   Recover crystal")};
+                TEXT("Workshop   /   Recover crystal"),TEXT(""),TEXT("Release jet"),
+                TEXT("Continue together"),TEXT("Retry this room")};
             Hint=FString::Printf(TEXT("%s%s   %s"),Assist ? TEXT("Duchess   ") : TEXT(""),
                 Assist ? CatPad.A : Pad ? JackPad.A : TEXT("E"),Actions[Action]);
         }
+        if (Action==Room::Flush)
+            Hint+=FString::Printf(TEXT("     %d in the current"),G.Caught());
         if (!G.Preview && W.Slot.Message==ChapterSlot::Notice::Failed) Hint=TEXT("Save failed   /   F5 to retry");
+        bool Hit=G.Jack.Hurt || (Pair && G.Cat.Hurt);
+        auto Color=Hit || G.Guard()<=2 ? FLinearColor(1,.27,.11) : Ice;
+        Text(FString::Printf(TEXT("Guard   %d / %d"),G.Guard(),G.Capacity()),543,850,24,Color);
+        Text(FString::Printf(TEXT("Tideglass   %d"),G.Progress.Shards()),1135,850,24,Gold);
+        for (int J=0; J<G.Capacity(); ++J)
+            DrawRect(J<G.Guard() ? Color : FLinearColor(.19,.2,.3),L+S*(543+17*(J-.5*G.Capacity())),
+                Top+868*S,14*S,4*S);
         Text(Goal,836-216*Upper,49,29,White);
         Text(Hint,836-216*Upper,86,24,Action!=Room::None ? Gold : Ice);

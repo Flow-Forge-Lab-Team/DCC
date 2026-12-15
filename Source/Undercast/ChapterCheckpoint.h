@@ -88,7 +88,10 @@ struct ChapterCheckpoint
             || (PassageBy!=Q::Scouted && PassageBy!=Q::Bypassed))) return false;
         if ((Reward!=Oilskin::Pending && PassageBy==Q::Blocked)
             || (Reward==Oilskin::Worn && Jacket)) return false;
-        if ((PassageBy==Q::Blocked && Drain!=Drainage{}) ||
+        if (Drain.Rooms<0 || Drain.Rooms>4 ||
+            (Drain.Rooms<4 && (Drain.Stage!=Drainage::Cold || Drain.Gem!=Drainage::Missing)) ||
+            Drain.Badges<0 || Drain.Badges>=(1<<(Drain.Rooms+(Drain.Stage==Drainage::Running))) ||
+            (PassageBy==Q::Blocked && Drain!=Drainage{}) ||
             (Drain.Gem==Drainage::Oilskin && Reward!=Oilskin::Stored && Reward!=Oilskin::Worn) ||
             (Drain.Learned && (Drain.Gem==Drainage::Missing || Drain.Stage==Drainage::Cold))) return false;
         if (AtHome) return Route == Q::Unknown && !Print && !Found && !Met && !Diagram && !Powered;
@@ -152,6 +155,8 @@ struct ChapterCheckpoint
             Out += "\nlanding.oilskin=";
             Out += Reward==Oilskin::Declined ? "declined" : Reward==Oilskin::Worn ? "worn" : "stored";
         }
+        if (Drain.Rooms) Out += "\ngallery.rooms="+std::to_string(Drain.Rooms);
+        if (Drain.Badges) Out += "\ngallery.badges="+std::to_string(Drain.Badges);
         if (Drain.Stage!=Drainage::Cold)
             Out += Drain.Stage==Drainage::Primed ? "\ngallery.pump=primed" : "\ngallery.pump=running";
         if (Drain.Gem!=Drainage::Missing)
@@ -188,7 +193,8 @@ struct ChapterCheckpoint
         enum : unsigned { KChapter = 1u << std::size(Flags), KPlace = KChapter << 1,
                           KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1, KPassage = KClues << 1,
                           KOilskin = KPassage << 1, KPump = KOilskin << 1,
-                          KGem = KPump << 1, KDiscovery = KGem << 1 };
+                          KGem = KPump << 1, KDiscovery = KGem << 1,
+                          KRooms = KDiscovery << 1, KBadges = KRooms << 1 };
         constexpr unsigned All = KChapter | KPlace | KRescue | KRoute | ((1u << std::size(Flags)) - 1);
         unsigned Keys = 0;
         std::string_view Body = Text.substr(HeadEnd + 1, Text.size() - HeadEnd - Trailer.size());
@@ -240,6 +246,14 @@ struct ChapterCheckpoint
                 else if (Value == "worn") C.Reward=Oilskin::Worn;
                 else Bad = E::OutOfRange;
             }
+            else if (Key=="gallery.rooms" || Key=="gallery.badges")
+            {
+                Bit=Key=="gallery.rooms" ? KRooms : KBadges;
+                int& Field=Bit==KRooms ? C.Drain.Rooms : C.Drain.Badges;
+                auto [End,Error]=std::from_chars(Value.data(),Value.data()+Value.size(),Field);
+                if (Error!=std::errc() || End!=Value.data()+Value.size() || Field<=0 || Value.front()=='0')
+                    Bad=E::OutOfRange;
+            }
             else if (Key == "gallery.pump")
             {
                 Bit = KPump;
@@ -282,6 +296,9 @@ struct ChapterCheckpoint
             Keys |= Bit;
         }
         if ((Keys & All) != All) return E::Malformed;
+        // Earlier v2 saves reached the gallery directly. A pump or workshop
+        // fact is proof they got there, even without an approach record.
+        if (!(Keys & (KRooms|KBadges)) && (Keys & (KPump|KGem))) C.Drain.Rooms=4;
         if (!C.Consistent()) return E::Inconsistent;
         Out = C;
         return E::None;
