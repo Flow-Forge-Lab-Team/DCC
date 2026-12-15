@@ -180,6 +180,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
@@ -1000,8 +1001,10 @@ def cited(cite, criteria, head, root):
     return 'no-citation'
 
 
-def read_reply(name, reply, error, check=None, confirm_fix=None, root=''):
+def read_reply(name, reply, error, check=None, confirm_fix=None, root='', token=None):
     """A seat's result from its reply text.
+
+    With `token`, a reply that does not hold it never opened the round's diff and is no review.
 
     A finding is kept only when it is a blocker or should and `check(text)`
     finds its citation sound; in confirm-only round 2 (`confirm_fix` is a dict
@@ -1045,6 +1048,8 @@ def read_reply(name, reply, error, check=None, confirm_fix=None, root=''):
             followups[first.group(1).lower()] = follow.group(1).lower()
     # A reply whose findings were all dropped is a review with no finding, not a failed seat.
     asks = findings or dropped or 'still open' in followups.values()
+    if error is None and token and token not in reply:
+        error = 'did not show it read the change'
     if error is None and (not verdict or (verdict.upper() == 'CHANGES' and not asks)):
         error = "reply is not in the brief's format"
     if error:
@@ -2007,10 +2012,15 @@ class Work:
         confirm, _, confirm_r2 = confirm.partition('---confirm-only-r2---')
         block, earlier = '\n', []
 
+        # The diff this round reviews opens with the round's token; the brief only says where it is.
+        shown = 'change.diff' if plan['kind'] == 'full' else 'fix.diff'
+        token = plan.setdefault('token', secrets.token_hex(8))
+
         def diff(since, name):
             # Saved for the seats that cannot run git; made by this command.
             text = 'git diff %s..HEAD' % since
-            (folder / name).write_text(git('diff', '%s..HEAD' % since) + '\n', encoding='utf-8')
+            first = 'READ: %s\n' % token if name == shown else ''
+            (folder / name).write_text(first + git('diff', '%s..HEAD' % since) + '\n', encoding='utf-8')
             return '%s`, saved as `%s' % (text, folder / name)
 
         if plan['kind'] == 'confirm':
@@ -2022,7 +2032,8 @@ class Work:
             lines = ((line, OUTCOME.match(line)) for line in (plan['ledger'] or '').splitlines())
             ledger = [line for line, match in lines if match and match.group(1).lower() in ids]
             text = confirm.strip() + '\n'
-            for old, new in (('{repo}', self.root), ('{fix}', diff(plan['since'], 'fix.diff')),
+            for old, new in (('{repo}', self.root), ('{read}', str(folder / shown)),
+                             ('{fix}', diff(plan['since'], 'fix.diff')),
                              ('{earlier}', '\n'.join(mine) or '(none)'), ('{ledger}', '\n'.join(ledger))):
                 text = text.replace(old, new)
             return text
@@ -2040,14 +2051,16 @@ class Work:
             lines = ((line, OUTCOME.match(line)) for line in (plan['ledger'] or '').splitlines())
             ledger = [line for line, match in lines if match and match.group(1).lower() in ids]
             text = confirm_r2.strip() + '\n'
-            for old, new in (('{repo}', self.root), ('{fix}', diff(plan['since'], 'fix.diff')),
+            for old, new in (('{repo}', self.root), ('{read}', str(folder / shown)),
+                             ('{fix}', diff(plan['since'], 'fix.diff')),
                              ('{intent}', plan['intent'] + proof_lines(plan['proof'])),
                              ('{earlier}', '\n'.join(mine) or '(none)'),
                              ('{ledger}', '\n'.join(ledger) or (plan['ledger'] or '')),
                              ('{seat}', seat), ('{next}', str(max(numbers or [0]) + 1))):
                 text = text.replace(old, new)
             return text
-        swaps = [('{repo}', self.root), ('{diff}', diff(plan['base'], 'change.diff'))]
+        swaps = [('{repo}', self.root), ('{read}', str(folder / shown)),
+                 ('{diff}', diff(plan['base'], 'change.diff'))]
         if plan['kind'] == 'fix':
             council = plan['council'] or {'rounds': []}
             # Ids from a set-aside round are not given out again.
@@ -2831,6 +2844,7 @@ def cmd_round(args):
         if marks:
             entry.setdefault('overrides', {}).update(marks)
         folder = work.round_folder(plan, names)
+        plan['token'] = secrets.token_hex(8)
         briefs = {seat['name']: work.brief(plan, seat['name']) for seat in seats}
         before = (work.head, '')
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(seats)) as pool:
@@ -2851,7 +2865,8 @@ def cmd_round(args):
             reading = machine.plan_of(reviewer_of(seat['name']))
             sat_on = kept_reading(reading) if reading else (entry['seats'].get(seat['name']) or {}).get('usage')
             entry['seats'][seat['name']] = dict(
-                read_reply(seat['name'], reply, error, check, confirm_fix=confirm_fix, root=work.root),
+                read_reply(seat['name'], reply, error, check, confirm_fix=confirm_fix, root=work.root,
+                           token=plan['token']),
                 family=seat['family'], model=seat['model'], model_by=seat.get('model_by'),
                 seconds=seconds, tries=tries, why=seat['why'], **({'usage': sat_on} if sat_on else {}))
             if plan['kind'] == 'confirm':

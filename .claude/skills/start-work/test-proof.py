@@ -164,7 +164,8 @@ def unittest_failures(output):
     """[(test, FAIL or ERROR, exception line, frames)] from unittest's text report."""
     found = []
     for block in re.split(r'(?m)^={20,}\n', output)[1:]:
-        head = re.match(r'(FAIL|ERROR): (.*)\n-{20,}\n', block)
+        # unittest prints the first line of a test's docstring between the header and the rule.
+        head = re.match(r'(FAIL|ERROR): (.*)\n(?:.*\n)??-{20,}\n', block)
         if head:
             body = block[head.end():].split('\n' + '-' * 70 + '\nRan ', 1)[0]
             found.append((head.group(2), head.group(1)) + last_exception(body, head.group(1) == 'FAIL'))
