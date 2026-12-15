@@ -9,7 +9,7 @@ hash_files() {
 }
 key=$({ printf '%s\n' "$(command -v "$cxx")" "${flags[@]}"; \
   hash_files Source/Undercast/Rescue.h Source/Undercast/Listening.h \
-             Source/Undercast/SnowRescue.h Source/Undercast/Equipment.h Source/Undercast/QuietNight.h \
+             Source/Undercast/SnowRescue.h Source/Undercast/Equipment.h Source/Undercast/Progression.h Source/Undercast/QuietNight.h \
              Source/Undercast/NightExercise.h Source/Undercast/PumpRoom.h \
              Source/Undercast/PumpExercise.h Source/Undercast/ChapterCheckpoint.h Source/Undercast/ChapterSlot.h \
              tests/all.cpp tests/rescue.cpp tests/listening.cpp tests/snow.cpp \

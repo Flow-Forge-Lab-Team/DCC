@@ -500,8 +500,48 @@ static void localSaves()
     printf("Local save tests passed (two routes, registration, gear, restart, failed and protected writes)\n");
 }
 
+static void progressRestore()
+{
+    // Literal version 2 records from before XP, including a pre-investigation landing.
+    const std::string prefix="undercast-checkpoint=2\nchapter=opening\nplace=landing\nrescue=caught\n"
+        "route=together\nseen=yes\ndressed=yes\ntester=no\nprint=no\nfound=yes\nmet=yes\ndiagram=no\n"
+        "powered=no\nregistered=yes\nopening.jacket=no\n";
+    const auto dir=std::filesystem::temp_directory_path()/("undercast-progress-"+
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    assert(std::filesystem::create_directory(dir));
+    const auto file=dir/"opening.sav";
+    Q n; SnowRescue r;
+    for (auto solution:{Q::Scouted,Q::Bypassed,Q::Blocked})
+    {
+        const auto text=prefix+(solution==Q::Blocked ? "" : solution==Q::Scouted ?
+            "landing.clues=both\nlanding.passage=scouted\n" : "landing.clues=both\nlanding.passage=bypassed\n")+"end\n";
+        const Progression expected=solution==Q::Blocked ? Progression{{60,0},{40,0}} :
+            solution==Q::Scouted ? Progression{{60,20},{40,60}} : Progression{{60,40},{40,0}};
+        std::ofstream(file,std::ios::binary)<<text;
+        assert(CP::Restore(text,n,r)==E::None && n.Progress()==expected);
+        for (int pass=0;pass<3;++pass)
+        {
+            ChapterSlot slot;
+            slot.Open(dir,"progress");
+            n={};
+            slot.Advance(n,r,Dt,{0,0,true});
+            assert(n.Scene==Q::Landing && !n.ShowGain && !n.Talking() && n.Progress()==expected);
+            slot.Advance(n,r,Dt,{0,0,false,false,false,true});
+            assert(n.Screen==Q::Inventory && CP::Snapshot(n)==text);
+            slot.Save(n,true);
+            assert(slot.Message==ChapterSlot::Notice::Saved);
+            assert(CP::Restore(text,n,r)==E::None && n.Screen==Q::Walk && n.Progress()==expected);
+        }
+    }
+    assert(CP::Restore(with(prefix+"end\n","place","reception"),n,r)==E::None);
+    assert(n.Halted() && n.Progress()==Progression{});
+    std::filesystem::remove_all(dir);
+    printf("Legacy progress passed (isolated slot, repeated restores, both gallery routes, desk reset)\n");
+}
+
 int main()
 {
+    progressRestore();
     localSaves();
     routes();
     clean();

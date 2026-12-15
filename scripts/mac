@@ -122,12 +122,15 @@ if [[ ${1:-} == --test ]]; then
       grep -F 'Night test passed' "$log"
       grep -Fx 'landing.clues=both' "$slot"
       grep -Fx "landing.passage=$solution" "$slot"
+      progress=$(grep -o 'Story progress .*' "$log")
+      echo "$progress"
       cp "$slot" "$session/gallery-$stop"
       log="$session/gallery-$stop.log"
       "$app/Contents/MacOS/Undercast" -LLM -ResumeTest -GalleryResume "${args[@]}" "$history" \
         -UserDir="$exercise" -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
         -NoSplash -NoSound -stdout > "$log" 2>&1
       grep -F 'Save restart test passed (gallery' "$log"
+      grep -F "$progress" "$log"
       cmp "$slot" "$session/gallery-$stop"
     fi
     mv "$exercise" "$session/save-test-$stop"

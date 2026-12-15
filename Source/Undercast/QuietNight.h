@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Equipment.h"
+#include "Progression.h"
 #include "PumpRoom.h"
 #include "SnowRescue.h"
 #include <array>
@@ -41,6 +42,7 @@ struct QuietNight
     bool Scanning = false, Registered = false;
     bool HeardRequest = false, InspectedWheel = false;
     Solution PassageBy = Blocked;
+    bool ShowGain = false;
     Equipment Gear;
     PumpRoom Encounter=PumpRoom::FirstFloor();
     CompanionStatus Companion = Unregistered;
@@ -59,6 +61,19 @@ struct QuietNight
         return DX*DX+DY*DY < RingRadius*RingRadius;
     }
     bool Halted() const { return Scene==Reception && Registered && Companion==Contestant && !Talking(); }
+    Progression Progress() const
+    {
+        // Continuing to the landing commits story victory. Practice, the
+        // victory card and intermediate puzzle screens never change either fact.
+        if (Scene!=Landing) return {};
+        return Progression::AfterFight(PassageBy==Scouted ? Progression::ScoutRelease :
+            PassageBy==Bypassed ? Progression::BrakeBypass : Progression::Award{});
+    }
+    bool CanInspect() const
+    {
+        return Halted() || (Scene==Landing && Registered && Companion==Contestant && !Talking()
+            && (Screen==Walk || Screen==Inventory));
+    }
     bool LeavingFloor(Input I) const
     {
         return Scene==Underworks && Encounter.IsStory() && Encounter.State==PumpRoom::Won
@@ -67,8 +82,9 @@ struct QuietNight
     bool Raising() const { return Screen==RaisingByRing || Screen==RaisingByBrake; }
     bool Away() const { return Screen==Scouting || Screen==Returning || Screen==Recalling; }
     static constexpr double ScoutSeconds = 1.55, RaiseSeconds = 1.45;
-    void EnterLanding(SnowRescue& R)
+    void EnterLanding(SnowRescue& R,bool NewAward=false)
     {
+        ShowGain=NewAward;
         PuzzleTime=0;
         if (PassageBy==Blocked) Go(R,Landing,323,655,0);
         else Go(R,Landing,836,641,6);
@@ -445,10 +461,15 @@ struct QuietNight
         Sound=Silent;
         // Consume the whole frame, including on open and close. No substep
         // may advance the chapter or replay it from behind the inventory.
-        if (Screen==Inventory || (I.Bag && Halted()))
+        if (Screen==Inventory || (I.Bag && CanInspect()))
         {
             if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+            ShowGain=false;
             if (I.Bag) Screen=Screen==Inventory ? Walk : Inventory;
+            else if (Scene==Landing)
+            {
+                if (I.Use || I.Alt) Screen=Walk;
+            }
             else if (I.Use)
             {
                 Gear.SetEquipped(Equipment::Contestant::Jack,!Gear.Equipped());
@@ -468,7 +489,7 @@ struct QuietNight
         }
         if (Scene==Underworks)
         {
-            if (LeavingFloor(I)) EnterLanding(R);
+            if (LeavingFloor(I)) EnterLanding(R,true);
             return;
         }
         if (!std::isfinite(I.X)) I.X = 0.0;
@@ -527,7 +548,7 @@ private:
             if (R.Y<=280)
             {
                 PassageBy=Screen==RaisingByRing ? Scouted : Bypassed;
-                EnterLanding(R);
+                EnterLanding(R,true);
                 Sound=Chord;
             }
             return;
@@ -554,6 +575,7 @@ private:
     {
         double Previous=Time;
         Time+=Dt;
+        if (ShowGain && (Time>=6 || I.X || I.Y || I.Use || I.Alt)) ShowGain=false;
         Fade=std::max(0.,Fade-Dt);
         Reunion=std::max(0.,Reunion-Dt);
         R.Moving=false;
