@@ -8,6 +8,10 @@ struct NightExercise
     bool Help=true, Skip=false;
     double Held=0;
     using Q=QuietNight;
+    enum Step { Open, Equip, Remove, Reequip, Close, Finished };
+    Step Jacket=Open;
+    double PausedAt=0, DeskX=0, DeskY=0;
+    bool StayedPaused=true;
     Q::Input Next(const Q& N,const SnowRescue& R,double Dt)
     {
         Held+=Dt;
@@ -37,6 +41,36 @@ struct NightExercise
         }
         // Continue past the threshold card, then stand in the scan circle until it closes.
         if (N.Scene==Q::End) return N.Time>1.8 ? Tap(false,5.5) : Q::Input{};
+        if (N.Halted() && Jacket!=Finished)
+        {
+            if (N.Screen==Q::Inventory)
+            {
+                if (Jacket==Open)
+                {
+                    Jacket=Equip;
+                    PausedAt=N.Time; DeskX=R.X; DeskY=R.Y;
+                }
+                StayedPaused &= N.Time==PausedAt && R.X==DeskX && R.Y==DeskY;
+                if (Jacket==Equip && N.Gear.Equipped()) Jacket=Remove;
+                else if (Jacket==Remove && !N.Gear.Equipped()) Jacket=Reequip;
+                else if (Jacket==Reequip && N.Gear.Equipped()) Jacket=Close;
+                if (Jacket!=Close)
+                {
+                    auto I=Tap(false,1.4);
+                    I.X=1; // Keep trying to walk while the inventory is open.
+                    return I;
+                }
+            }
+            else if (Jacket==Close)
+            {
+                StayedPaused &= N.Time==PausedAt && R.X==DeskX && R.Y==DeskY;
+                Jacket=Finished;
+                return {};
+            }
+            Q::Input I;
+            I.Bag=Tap(false,1.4).Use;
+            return I;
+        }
         if (N.Scene==Q::Reception && N.Scanning)
         {
             Held=0; // Give the clerk's closing line a full read after the timed scan.
