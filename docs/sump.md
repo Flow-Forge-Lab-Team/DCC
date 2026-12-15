@@ -34,7 +34,15 @@ A dodge is protected for its whole length. Long cyan streaks show the bound and 
 
 ### Motion review
 
-Packaged Mac captures for this section are pending. They will come from `scripts/mac --test` and a `-DumpMovie` run of the same route. The `-PumpTest` route now also saves `PumpWindup`, a strike before contact, and `PumpEvade`, the first dodge that turns away a threat. `PumpAttack` now waits for a strike that lands.
+These untouched 1920 × 1080 frames come from `scripts/mac --test` (`-PumpTest`, alternating gamepad and keyboard waves) after rebuilding `Fight.png` and `Fight.bin` in Blender. All six packaged checks (`Snow`, `Rescue`, `Apartment`, `Portrait`, `Night` and `Pump`) passed with the same portable route step counts and timings as before.
+
+| [Strike wind-up](sump/Windup.png) | [Confirmed contact](sump/Attack.png) |
+| --- | --- |
+| ![Jack cocks his fist back with a glint beside a charge lane](sump/Windup.png) | ![Jack lands a strike with an impact arc and spark over active floor hazards](sump/Attack.png) |
+| [Successful evade](sump/Evade.png) | [Crowd hit & damage gauge](sump/Hit.png) |
+| ![Cyan evade ring and braced landing streaks clearing overlapping hazards](sump/Evade.png) | ![Four simultaneous threats with clear depth order and pale recent-loss bar](sump/Hit.png) |
+
+[Royal distraction in a crowd](sump/Cat.png) · `-PumpTest` now fires each combat screenshot independently on its first occurrence (`PumpWindup`, `PumpEvade`, `PumpAttack` on confirmed contact, `PumpCat`, `PumpHit`, `PumpDodge`) so later cues never suppress earlier ones.
 
 ## Packaged Mac playtest
 
