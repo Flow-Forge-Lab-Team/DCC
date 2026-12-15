@@ -206,7 +206,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         Action(EKeys::Q,EKeys::Gamepad_LeftShoulder,Expected.Heal);
         if (NightTest && Room.State==PumpRoom::Won && (WinTime+=Dt)>1 && Done>1 && Painted &&
             PumpRoute.Retried && Night.Registered && Night.Companion==QuietNight::Contestant &&
-            Night.Choice==QuietNight::Together && Night.Gear.Equipped() && Room.IsStory() &&
+            Night.Choice==(Route.Help ? QuietNight::Together : QuietNight::Alone) && Night.Gear.Equipped() && Room.IsStory() &&
             !Room.Scrap && !Room.Alive() && (Film || PumpShot==62))
             Expected.Use=true;
         Action(EKeys::E,EKeys::Gamepad_FaceButton_Bottom,Expected.Use);

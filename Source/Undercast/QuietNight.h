@@ -12,8 +12,8 @@ struct QuietNight
     enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End, Reception, Underworks, Landing };
     enum Action { None, Forecast, Clock, Tools, Window, Clothes, Door, Lamp, Scarf, Bench,
                   Fence, Return, Neighbor, Driver, Shelter, Bus, Tunnel, Pipe, Back, Motor, Panel, Lift,
-                  Desk, Kiosk };
-    enum Speaker { Jack, Woman, Operator, Service, Radio, Registrar, Duchess };
+                  Desk, Kiosk, Resident, Waterwheel, Passage };
+    enum Speaker { Jack, Woman, Operator, Service, Radio, Registrar, Duchess, Keeper };
     enum CompanionStatus { Unregistered, Property, Contestant };
     enum Route { Unknown, Searching, Replied, Together, Alone };
     enum Mode { Walk, Decide, Echo, Balance, Inventory };
@@ -37,6 +37,7 @@ struct QuietNight
     bool Seen = false, Dressed = false, Tester = false, Found = false, Print = false;
     bool Met = false, Diagram = false, Powered = false;
     bool Scanning = false, Registered = false;
+    bool HeardRequest = false, InspectedWheel = false;
     Equipment Gear;
     PumpRoom Encounter=PumpRoom::FirstFloor();
     CompanionStatus Companion = Unregistered;
@@ -130,6 +131,11 @@ struct QuietNight
             {Panel,1356,586,"Open the control box"}, {Lift,1102,422,"Call the lift"}}}, 4}; break;
         case Reception: Out = {{{{Desk,940,470,Scanning?"Ask about the circle":"Begin the scan"},
             {Kiosk,1480,665,"Read the terminal"}}}, 2}; break;
+        case Landing:
+            Out = {{{{Resident,1260,514,"Talk to the pump keeper"},
+                {Waterwheel,225,501,"Inspect the waterwheel"},
+                {Passage,880,493,"Check the service grate"}}}, 3};
+            break;
         default: break;
         }
         return Out;
@@ -158,14 +164,19 @@ struct QuietNight
             Choice==Searching ? Return : !Met ? Driver : Tunnel;
         case Station: return Powered || Choice==Together ? Lift : !Diagram ? Motor : Panel;
         case Reception: return Registered ? None : Desk;
+        case Landing:
+            if (!HeardRequest && (Choice==Together || InspectedWheel)) return Resident;
+            return InspectedWheel ? Passage : Waterwheel;
         default: return None;
         }
     }
     const char* Objective() const
     {
-        if (Scene==Landing) return "Settlement ahead at the lit bridge";
         switch (Goal())
         {
+        case Resident: return "Meet the pump keeper by the bridge";
+        case Waterwheel: return "Inspect the smoking waterwheel";
+        case Passage: return "Check the blocked service passage";
         case Window: return "Find out where Duchess went";
         case Clothes: return "Get dressed by the door";
         case Door: return "Catch up with Duchess";
@@ -325,6 +336,36 @@ struct QuietNight
                 Sound=Chord; Go(R,End,1102,422,6);
             }
             else Say(Jack,"Dead call button. I'll have to bring the car up myself.");
+            break;
+        case Resident:
+            if (HeardRequest)
+                Say(Keeper,"Please get the drain pump running. Our hands are raw from bailing.");
+            else
+            {
+                HeardRequest=true;
+                if (Choice==Together)
+                    Say(Keeper,"The woman at desk nine sent word. Said you heard her brother through a pipe.");
+                Say(Keeper,"Can you get our drain pump running? The lower houses are taking water.");
+                Say(Jack,"How are you keeping them dry?");
+                Say(Keeper,"Buckets. We pass them up the stairs all night. Look at my hands.");
+            }
+            break;
+        case Waterwheel:
+            if (InspectedWheel)
+                Say(Jack,"Seized bearing. The pump drive is behind that service grate.");
+            else
+            {
+                InspectedWheel=true;
+                if (Choice==Alone)
+                    Say(Jack,"Same scorched brass as the lift winch. Something's dragging.");
+                Say(Duchess,"All that water and the wheel hasn't moved an inch.");
+                Say(Jack,"Bearing's seized. See the smoke? The pump drive runs behind that grate.");
+            }
+            break;
+        case Passage:
+            Say(Jack,HeardRequest && InspectedWheel
+                ? "Service passage. The grate's jammed shut. The drive is on the other side."
+                : "That grate's stuck. Water's still getting through.");
             break;
         case Kiosk:
             Say(Service,"Welcome, contestant. Merchandise unlocks after your first broadcast.");

@@ -362,8 +362,66 @@ static void landing(bool help)
         help ? "public gate" : "maintenance lift",n.Gear.Constitution());
 }
 
+static void investigation()
+{
+    const Q::Input use{0,0,true}, skip{0,0,false,true}, retry{0,0,false,false,true};
+    for (bool publicGate:{false,true}) for (bool keeperFirst:{false,true})
+    {
+        Q n;
+        SnowRescue r;
+        n.Choice=publicGate ? Q::Together : Q::Alone;
+        n.Found=n.Registered=true;
+        n.Companion=Q::Contestant;
+        n.EnterLanding(r);
+        auto approach=[&](Q::Action target) {
+            for (auto spot:n.Spots()) if (spot.Id==target)
+            {
+                n.Advance(r,std::abs(spot.X-r.X)/185.,{spot.X>r.X?1.:-1.,0});
+                n.Advance(r,std::abs(spot.Y-r.Y)/(185.*.766),{0,spot.Y>r.Y?1.:-1.});
+            }
+            assert(n.Nearby(r)==target && n.Clear(r.X,r.Y));
+            n.Advance(r,.08,use);
+            assert(n.Talking());
+        };
+        assert(n.Goal()==(publicGate ? Q::Resident : Q::Waterwheel));
+        approach(Q::Passage);
+        n.Advance(r,.08,skip);
+        assert(!n.HeardRequest && !n.InspectedWheel);
+        for (bool first:{true,false})
+        {
+            const bool keeper=first==keeperFirst;
+            const auto target=keeper ? Q::Resident : Q::Waterwheel;
+            approach(target);
+            // Each history adds context to just one exchange. The essential
+            // conversation still follows, including the change of speaker.
+            if (keeper==publicGate)
+            {
+                assert(n.Speech.front().Who==(keeper ? Q::Keeper : Q::Jack));
+                n.Advance(r,.08,use);
+            }
+            assert(n.Speech.front().Who==(keeper ? Q::Keeper : Q::Duchess));
+            n.Advance(r,.08,use);
+            assert(n.Speech.front().Who==Q::Jack);
+            if (first) n.Advance(r,.08,skip);
+            else while (n.Talking()) n.Advance(r,.08,use);
+            assert(!n.Talking() && n.HeardRequest==(keeper || !first) && n.InspectedWheel==(!keeper || !first));
+            const auto next=first ? (keeper ? Q::Waterwheel : Q::Resident) : Q::Passage;
+            assert(n.Goal()==next);
+            approach(target);
+            assert(n.Speech.size()==1);
+            n.Advance(r,.08,retry);
+            assert(!n.Talking() && n.Scene==Q::Landing && n.Goal()==next);
+        }
+        approach(Q::Passage);
+        n.Advance(r,.08,use);
+        assert(!n.Talking() && n.Goal()==Q::Passage && n.Scene==Q::Landing);
+    }
+    printf("Settlement investigation passed (both orders, both histories, skip, repeat and retry)\n");
+}
+
 int main()
 {
+    investigation();
     landing(true);
     landing(false);
     underworks(true);

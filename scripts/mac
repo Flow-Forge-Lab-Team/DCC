@@ -71,23 +71,31 @@ if [[ ${1:-} == --test ]]; then
   # The sandbox denies writes to the external build volume. Give this run
   # its own container temp directory and move its evidence out after exit.
   bundle=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
-  for stop in desk landing; do
+  for stop in desk landing wheel; do
     exercise=$(mktemp -d "$HOME/Library/Containers/$bundle/Data/tmp/SaveTest.XXXXXXXX")
     args=(-CombatQuit)
     resume=-DeskResume
-    if [[ $stop == landing ]]; then
+    history=-PublicRoute
+    if [[ $stop != desk ]]; then
       args=(-NightPad)
+      clue=keeper
+      if [[ $stop == wheel ]]; then
+        args=(-Keyboard)
+        history=-MaintenanceRoute
+        clue=wheel
+      fi
       resume=-LandingResume
     fi
     log="$session/night-$stop.log"
-    "$app/Contents/MacOS/Undercast" -LLM -NightTest -SaveTest "${args[@]}" -UserDir="$exercise" \
+    "$app/Contents/MacOS/Undercast" -LLM -NightTest -SaveTest -ClueStop "${args[@]}" "$history" -UserDir="$exercise" \
       -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
       -NoSplash -NoSound -stdout > "$log" 2>&1
     grep -F 'Manual save test passed' "$log"
     slot="$exercise/Saved/SaveExercise/opening.sav"
-    if [[ $stop == landing ]]; then
+    if [[ $stop != desk ]]; then
       grep -F 'Night test passed' "$log"
       grep -F 'Landing manual save test passed' "$log"
+      grep -Fx "landing.clues=$clue" "$slot"
       grep -Fx 'place=landing' "$slot"
     else
       grep -F 'Quit during story combat' "$log"
@@ -97,12 +105,21 @@ if [[ ${1:-} == --test ]]; then
     for action in ResumeTest FreshTest; do
       for control in Keyboard NightPad; do
         log="$session/$stop-$action-$control.log"
-        "$app/Contents/MacOS/Undercast" -LLM "-$action" "-$control" "$resume" -UserDir="$exercise" \
+        "$app/Contents/MacOS/Undercast" -LLM "-$action" "-$control" "$resume" "$history" -UserDir="$exercise" \
           -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 -NoSplash -NoSound -stdout > "$log" 2>&1
         grep -F 'Save restart test passed' "$log"
         cmp "$slot" "$session/checkpoint-$stop"
       done
     done
+    if [[ $stop != desk ]]; then
+      # Use the same title slot to finish the investigation in a new process.
+      log="$session/finish-$stop.log"
+      "$app/Contents/MacOS/Undercast" -LLM -NightTest -SaveTest "${args[@]}" "$history" \
+        -UserDir="$exercise" -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+        -NoSplash -NoSound -stdout > "$log" 2>&1
+      grep -F 'blocked passage' "$log"
+      grep -Fx 'landing.clues=both' "$slot"
+    fi
     mv "$exercise" "$session/save-test-$stop"
   done
 
