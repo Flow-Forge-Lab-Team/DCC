@@ -102,6 +102,13 @@ if [[ ${1:-} == --test ]]; then
       grep -Fx 'place=reception' "$slot"
     fi
     cp "$slot" "$session/checkpoint-$stop"
+    if [[ $stop == desk ]]; then
+      "$app/Contents/MacOS/Undercast" -LLM -DrillTest -SaveTest -UserDir="$exercise" \
+        -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+        -NoSplash -NoSound -stdout > "$session/spillway.log" 2>&1
+      grep -F "Spillway test passed" "$session/spillway.log"
+      cmp "$slot" "$session/checkpoint-$stop"
+    fi
     for action in ResumeTest FreshTest; do
       for control in Keyboard NightPad; do
         log="$session/$stop-$action-$control.log"

@@ -26,9 +26,20 @@ Add a row when selecting a source. Include approved concept references, audio an
 | Underworks · landing and walk poses | Built-in OpenAI ImageGen with project lift and pump floor references, [brief and comparison](underworks.md#landing-art) | Project illustration and Blender rig, no external art | Art/Rescue/Landing.png, scripts/rescue-poses.py | Cast/Rescue/Landing.png and ThermalWalk.png | $0 additional, packaged comparison complete | Git original and pose bake via `scripts/mac --test` |
 | Underworks · pump keeper | Built-in OpenAI ImageGen, [brief and comparison](underworks.md#landing-art) | Original transparent illustration, no external art | Art/Rescue/Keeper.png | Cast/Rescue/Keeper.png for figure and dialogue crop | $0 additional | Git original via `scripts/mac --test` |
 | Underworks · pump gallery | Built-in OpenAI ImageGen with the landing as reference, [brief and comparison](underworks.md#landing-art) | Original project illustration, no external art | Art/Rescue/Gallery.png | Cast/Rescue/Gallery.png behind the grate and inside the gallery | $0 additional | Git original via `scripts/mac --test` |
+| Underworks · Spillway practice room | Project Pump Gallery painting and portrait studies from built-in ImageGen, hybrid SVG interface, original articulated cast and creatures, [KinemIQ / Quaternius motion](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0) | Project illustrations and models with CC0 base motion | Art/Rescue/Spillway.png and Drill*.png | Cast/Rescue, loaded on entering practice | Local development study | Restore the baked images from Git and run `scripts/mac --test` |
 | Underworks props · barrel, crate and lantern v1 | Original [Blender 5.2.1 recipe](../Art/Underworks/Props/props.py), [study](underworks-props.md) | Project work, no third-party meshes, textures or images | Art/Underworks/Props: recipe, renderer, restore check and manifest. GLBs are regenerated, not stored | Not imported. Candidate static props | $0, review open | `restore.sh` against [manifest.json](../Art/Underworks/Props/manifest.json) |
 
 A planned character or candidate library is not an imported asset. For generated material, record the tool, repeatable inputs where permitted and source edits. Evaluate geometry, rig, materials, texture memory, distance behavior and frame cost as applicable. Verify usage rights before sharing files.
+
+## Spillway at gameplay scale
+
+| Freight lift · packaged Mac gameplay | Spillway · packaged Mac gameplay |
+| --- | --- |
+| [![Jack at the lift](night/Lift.png)](night/Lift.png) | [![Jack and Duchess interrupt a Cindermaw together](night/Spillway.jpg)](night/Spillway.jpg) |
+
+Both captures are 1920 × 1080. The Spillway keeps warm reflections on machinery and cool shadows under the cast. The wider camera leaves room for both players and seven practice creatures. The gold and cyan markers help when the cast overlaps. Jack is smaller than in the opening, and sword and mace can still look similar at contact. Keep these poses in practice while testing readability from the couch.
+
+The pose sheets use 192-pixel cells in 16 columns. Each player direction has six idle, fourteen stride, sixteen action and twelve dodge poses. Stride follows ground distance. The seventh action pose marks contact. The room loads its own art on entry and releases its references on exit. Run `scripts/mac --test` and compare the five `Spillway` captures in the desk exercise with `NightLift`. The exercise uses two writable Apple controller snapshots. Physical controller feel still needs a couch test.
 
 ## External prop experiments
 
