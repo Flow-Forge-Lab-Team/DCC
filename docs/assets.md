@@ -29,6 +29,8 @@ A planned character or candidate library is not an imported asset. For generated
 
 ## External prop experiments
 
+Apply the [opening visual benchmark](art-direction.md#opening-visual-benchmark) to modeled and generated candidates alike. Include the side-by-side comparison and verdict with the study evidence before recommending a candidate for import.
+
 The chest and pump image-to-3D studies (TripoSR and TRELLIS on Colab) are external experiments. They have no catalog row because nothing was imported. No generated mesh, weight, script or texture is in this repository, the Unreal project or a package, and the game has no runtime dependency on either model. The evidence stays in the out-of-repo `colab-probe` artifact folders. [Static prop pipeline](prop-pipeline.md) records the inputs, pinned revisions, licenses, results, the repeatable workflow and the rejection criteria. A second study ran TRELLIS on the [Underworks starter props](underworks-props.md#image-to-mesh-comparison) and kept the modeled versions. Its evidence is in the `underworks-props/flo-5192` artifact folder. A prop that passes still needs its own row, approval and import before it enters the game.
 
 ## Storage rules
