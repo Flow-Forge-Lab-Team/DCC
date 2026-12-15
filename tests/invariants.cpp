@@ -76,7 +76,7 @@ void ProveQuietNightStateSpace()
     }
 }
 
-// Theorem 2: Exhaustive 4px BFS spatial connectivity & Spot Voronoi reachability across all 5 walkable rooms.
+// Theorem 2: Exhaustive 4px BFS spatial connectivity & Spot Voronoi reachability across all 6 walkable rooms.
 void ProveSpatialConnectivity()
 {
     using Q = QuietNight; constexpr int Step = 4, DX[4] = {Step, -Step, 0, 0}, DY[4] = {0, 0, Step, -Step};
@@ -93,7 +93,7 @@ void ProveSpatialConnectivity()
         int total = 0; for (int y = y0; y <= y1; y += Step) for (int x = x0; x <= x1; x += Step) if (clr(x, y)) { assert(vis[idx(x, y)]); ++total; visFn(x, y); }
         assert(total > 0);
     };
-    for (auto [sc, sx, sy] : std::array<std::tuple<Q::Place, int, int>, 4>{{{Q::Home, 665, 520}, {Q::Ash, 800, 650}, {Q::Crossing, 145, 665}, {Q::Station, 164, 649}}})
+    for (auto [sc, sx, sy] : std::array<std::tuple<Q::Place, int, int>, 5>{{{Q::Home, 665, 520}, {Q::Ash, 800, 650}, {Q::Crossing, 145, 665}, {Q::Station, 164, 649}, {Q::Reception, int(Q::ArriveX), int(Q::ArriveY)}}})
     {
         Q n; n.Scene = sc; std::array<int, 24> cells{};
         bfs(64, 1608, 248, 788, sx, sy, [&](int x, int y) { return n.Clear(x, y); }, [&](int x, int y) { SnowRescue r; r.X = x; r.Y = y; Q::Action a = n.Nearby(r); if (a != Q::None) ++cells[int(a)]; });

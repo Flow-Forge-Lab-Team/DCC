@@ -35,6 +35,13 @@ struct NightExercise
             if (Move.X || Move.Y) { Held=0; return Move; }
             return Tap(!Help,1.5);
         }
+        // Continue past the threshold card, then stand in the scan circle until it closes.
+        if (N.Scene==Q::End) return N.Time>1.8 ? Tap(false,5.5) : Q::Input{};
+        if (N.Scene==Q::Reception && N.Scanning)
+        {
+            auto Move=Walk(Q::RingX-R.X,Q::RingY-R.Y);
+            return N.Scan==0 ? Move : Q::Input{};
+        }
         auto Target=N.Goal();
         if (Help && N.Scene==Q::Home && !N.Tester) Target=Q::Tools;
         for (auto P:N.Spots())

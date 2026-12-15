@@ -12,6 +12,8 @@
 
 using FNight = QuietNight;
 using FBeat = SnowRescue::Beat;
+// Reception staging, measured on Reception.png: the clerk stands inside the curved counter.
+static constexpr float ClerkX = 1050, ClerkFeet = 357, ClerkSize = 289, LampX = 900, LampY = 200;
 
 ASnowWalker::ASnowWalker()
 {
@@ -75,7 +77,7 @@ void ASnowWalker::Tick(float Delta)
             bool Film=FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
             if (!Film && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) StepTime=.08;
             I=Route.Next(Night,Story,StepTime);
-            if (Clock>245)
+            if (Clock>300)
             {
                 UE_LOG(LogTemp,Error,TEXT("Night timeout in %d"),int(Night.Scene));
                 FPlatformMisc::RequestExitWithStatus(false,1);
@@ -114,10 +116,18 @@ void ASnowWalker::Tick(float Delta)
                     break;
                 case FNight::Station: if (Story.X>665) Shot(15,TEXT("NightLift")); break;
                 case FNight::End: if (Night.Time>3) Shot(16,TEXT("NightEnd")); break;
+                case FNight::Reception:
+                    Shot(17,TEXT("NightReception"));
+                    if (!Night.Talking() && !Night.Scanning && Night.Nearby(Story)==FNight::Desk) Shot(18,TEXT("NightDesk"));
+                    if (Night.Talking() && Night.Speech.size()==4 && Night.Scanning) Shot(19,TEXT("NightClerk"));
+                    if (Night.Scanning && Night.Scan>1.6) Shot(20,TEXT("NightScan"));
+                    if (Night.Halted()) Shot(21,TEXT("NightRegistered"));
+                    break;
                 default: break;
                 }
             }
-            if (Night.Scene==FNight::End && Night.Time>5 && Painted && Night.Choice==FNight::Together)
+            if (Night.Halted() && LastShot==21) Done+=StepTime;
+            if (Done>1 && Painted && Night.Choice==FNight::Together)
             {
                 UE_LOG(LogTemp,Display,TEXT("Night test passed"));
                 FPlatformMisc::RequestExit(false);
@@ -129,7 +139,8 @@ void ASnowWalker::Tick(float Delta)
         {
             if (Disaster) { Disaster->Stop(); Disaster=nullptr; }
             if (Ambience) Ambience->SetVolumeMultiplier(Night.Scene==FNight::Home ||
-                Night.Scene==FNight::Prologue || Night.Scene==FNight::Collapse ? .08f : .32f);
+                Night.Scene==FNight::Prologue || Night.Scene==FNight::Collapse ||
+                Night.Scene==FNight::Reception ? .08f : .32f);
         }
         if (Night.Sound==FNight::Impact) Disaster=UGameplayStatics::SpawnSound2D(this,Effects[Night.Sound]);
         else if (Night.Sound!=FNight::Silent) UGameplayStatics::PlaySound2D(this,Effects[Night.Sound],.68f);
@@ -252,9 +263,16 @@ void ASnowHUD::BeginPlay()
                       TEXT("Sleep"), TEXT("Room"), TEXT("Hooks"), TEXT("Sky"), TEXT("Silence"), TEXT("Ruin"),
                       TEXT("Crossing"), TEXT("Lift"), TEXT("Neighbors"), TEXT("Thermal"), TEXT("Overhead"), TEXT("Branch")})
         LoadIllustration(Name);
+    Hall = Painting(TEXT("Reception"));
+    Clerk = Painting(TEXT("Clerk"));
 }
 
 void ASnowHUD::LoadIllustration(const TCHAR* Name,int Size)
+{
+    Art.Add(Painting(Name,Size));
+}
+
+UTexture2D* ASnowHUD::Painting(const TCHAR* Name,int Size)
 {
     const FString Folder = FPaths::ProjectContentDir()/TEXT("Cast/Rescue");
     const FString File = Folder/(FString(Name)+TEXT(".png"));
@@ -266,14 +284,14 @@ void ASnowHUD::LoadIllustration(const TCHAR* Name,int Size)
     else if (FString(Name) == TEXT("Voice")) FImageCore::ResizeImageInPlace(Image,640,640);
     auto* T = FImageUtils::CreateTexture2DFromImage(Image);
     if (!T) UE_LOG(LogTemp,Fatal,TEXT("Missing painted asset %s"),Name);
-    Art.Add(T);
+    return T;
 }
 
 void ASnowHUD::DrawHUD()
 {
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
-    if (!P || !Canvas || Art.Num() < 19) return;
+    if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
     if (P->Menu || P->InRoom)
     {
         DrawPump(*P);
@@ -288,10 +306,14 @@ void ASnowHUD::DrawHUD()
     const float S = FMath::Min(Canvas->SizeX/1672.f,Canvas->SizeY/941.f);
     const float X0 = (Canvas->SizeX-1672*S)*.5f, Y0 = (Canvas->SizeY-941*S)*.5f;
     const FLinearColor White = FLinearColor::White, Ink(.006,.005,.018,.96), Gold(1,.48,.11);
+    auto Paint = [&](UTexture2D* Texture,float X,float Y,float W,float H,FLinearColor Color,
+                     float U=0,float V=0,float DU=1,float DV=1,float Angle=0) {
+        DrawTexture(Texture,X0+S*X,Y0+S*Y,S*W,S*H,U,V,DU,DV,Color,BLEND_Translucent,
+            1,false,Angle,FVector2D(.5,.5));
+    };
     auto Tile = [&](int Index,float X,float Y,float W,float H,FLinearColor Color,
                     float U=0,float V=0,float DU=1,float DV=1,float Angle=0) {
-        DrawTexture(Art[Index],X0+S*X,Y0+S*Y,S*W,S*H,U,V,DU,DV,Color,BLEND_Translucent,
-            1,false,Angle,FVector2D(.5,.5));
+        Paint(Art[Index],X,Y,W,H,Color,U,V,DU,DV,Angle);
     };
     auto Box = [&](float X,float Y,float W,float H,FLinearColor C) {
         DrawRect(C,X0+S*X,Y0+S*Y,S*W,S*H);
@@ -317,6 +339,7 @@ void ASnowHUD::DrawHUD()
     const bool High=Chapter && (Scene==FNight::Home || Scene>=FNight::Tree);
     const bool Indoor=Chapter && Scene==FNight::Home;
     const bool Falling=Chapter && Scene==FNight::Collapse;
+    const bool Office=Chapter && Scene==FNight::Reception;
     const bool Safe=Stage==FBeat::Safe || (Chapter && N.Carry());
     const float Scale=High ? .86f : 1.f;
     const FLinearColor Ice(.25,.94,1);
@@ -377,8 +400,10 @@ void ASnowHUD::DrawHUD()
     if (Indoor) Background=N.Dressed ? 9 : 8;
     if (Chapter && N.ShowRuins()) Background=12;
     if (Chapter && Scene==FNight::Crossing) Background=13;
-    if (Chapter && Scene>=FNight::Station) Background=14;
-    Tile(Background,0,0,1672,941,White);
+    if (Chapter && (Scene==FNight::Station || Scene==FNight::End)) Background=14;
+    if (Office) Background=-1;
+    if (Office) Paint(Hall,0,0,1672,941,White);
+    else Tile(Background,0,0,1672,941,White);
     if (Indoor) Soft(303,239,460,413,{.09,.26,1,float(.25+.09*sin(T*8))});
     if (Background==0 || Background==18)
         Soft(High ? 446 : 412,High ? 418 : 326,252,252,{1,.48,.09,float(.14+.035*sin(4*T))});
@@ -413,9 +438,30 @@ void ASnowHUD::DrawHUD()
     if (Background==13) Soft(363,382,287,271,{1,.29,.02,float(.31+.09*sin(T*15))});
     for (const auto& Mark : P->Tracks)
     {
-        if (Indoor || Background==14) break;
+        if (Indoor || Office || Background==14) break;
         Soft(Mark.X+1,Mark.Y+3,36,16,{.92,.78,.68,.46},Mark.Z);
         Soft(Mark.X,Mark.Y,36,17,{.065,.038,.13,.72},Mark.Z);
+    }
+    if (Office)
+    {
+        // The circle fills as the scan holds. The clerk keeps stamping throughout.
+        const float Fill=N.Registered ? 1.f : float(N.Scan/FNight::ScanSeconds);
+        const float RX=FNight::RingX, RY=FNight::RingY, RR=FNight::RingRadius;
+        if (N.Scanning || N.Registered) Soft(RX,RY,2.3f*RR,1.8f*RR,{.035,.95,1,float(.2+.06*sin(T*5))});
+        for (int I=0; I<40; ++I)
+        {
+            const double A=I*PI/20-PI/2;
+            const bool Lit=I<40*Fill;
+            Soft(RX+RR*cos(A),RY+.766f*RR*sin(A),Lit ? 22 : 12,Lit ? 15 : 8,Lit ? Ice : FLinearColor(.55,.9,1,.3));
+        }
+        const int Stamp=fmod(T,1.7)>1.32;
+        Paint(Clerk,ClerkX-ClerkSize/2,ClerkFeet-ClerkSize,ClerkSize,ClerkSize,White,Stamp*.5f,0,.5,.5);
+        // Restore the counter over the clerk's legs along its sloped back edge.
+        for (int U=1000; U<1120; U+=2)
+        {
+            const float V=262+.41f*(U-1000);
+            Paint(Hall,U,V,2,370-V,White,U/1672.f,V/941,2/1672.f,(370-V)/941);
+        }
     }
     // The opening is skippable. Keep the actual spawn on the playable snow.
     const auto Entry = R.Descent();
@@ -474,8 +520,8 @@ void ASnowHUD::DrawHUD()
     {
         // Project from the warm lamp. Broaden the penumbra with height and
         // keep the sole contact tight, including during the lifted foot phase.
-        const float DX = X-(Background==14 ? 1184 : Indoor ? 523 : 412);
-        const float DY = Y-(Background==14 ? 276 : Indoor ? 262 : 578);
+        const float DX = X-(Background==14 ? 1184 : Office ? LampX : Indoor ? 523 : 412);
+        const float DY = Y-(Background==14 ? 276 : Office ? LampY : Indoor ? 262 : 578);
         const float Range = FMath::Sqrt(DX*DX+4*DY*DY);
         const float CastScale = (High ? .61f : 1.45f)/FMath::Max(300.f,Range);
         if (High)
@@ -595,7 +641,7 @@ void ASnowHUD::DrawHUD()
 
     if (BenchBehind) DrawJack();
     People(true);
-    int Flakes=Indoor || Background==14 ? 0 : 155;
+    int Flakes=Indoor || Office || Background==14 ? 0 : 155;
     for (int I=1; I<=Flakes; ++I)
     {
         float FX = fmod(I*733.+T*19+21*sin(I+T*.88)+50,1654.)+9;
@@ -630,9 +676,19 @@ void ASnowHUD::DrawHUD()
             Label(TEXT("THE THRESHOLD"),836,723,34,1200,Ice,true);
             Label(N.Choice==FNight::Together ? TEXT("The gate stays open. Behind you, three sets of footsteps.")
                 : TEXT("The gates close behind you. Only the sound of her purring."),836,772,43,1510,White,true);
-            Label(P->Pad ? TEXT("End of chapter     /     Y   Play again") :
-                TEXT("End of chapter     /     R   Play again"),836,860,27,1100,Gold,true);
+            Label(P->Pad ? TEXT("End of chapter     /     A   Continue     /     Y   Play again") :
+                TEXT("End of chapter     /     E   Continue     /     R   Play again"),836,860,27,1100,Gold,true);
         }
+        return;
+    }
+    if (Office && N.Halted())
+    {
+        Box(0,694,1672,247,Ink);
+        Box(0,694,1672,2,Ice);
+        Label(TEXT("REGISTRATION"),836,723,34,1200,Ice,true);
+        Label(TEXT("Rule one: stay in the circle. The scanner turns toward Duchess."),836,772,43,1510,White,true);
+        Label(P->Pad ? TEXT("To be continued     /     Y   Play again") :
+            TEXT("To be continued     /     R   Play again"),836,860,27,1100,Gold,true);
         return;
     }
     if (Chapter && Scene!=FNight::Tree && Scene!=FNight::Escape)
@@ -642,15 +698,17 @@ void ASnowHUD::DrawHUD()
         if (N.Talking())
         {
             auto [Who,Words]=N.Speech.front();
-            bool Portrait=Who<=FNight::Operator;
+            bool Portrait=Who<=FNight::Operator || Who==FNight::Registrar;
             float Left=Portrait ? 354 : 80;
-            const TCHAR* Speakers[]={TEXT("JACK"),TEXT("WOMAN BY THE FIRE"),TEXT("DRIVER"),TEXT("PUBLIC SERVICE"),TEXT("BROADCAST")};
-            auto Color=Who==FNight::Service ? Ice : Gold;
+            const TCHAR* Speakers[]={TEXT("JACK"),TEXT("WOMAN BY THE FIRE"),TEXT("DRIVER"),TEXT("PUBLIC SERVICE"),TEXT("BROADCAST"),
+                TEXT("REGISTRATION CLERK")};
+            auto Color=Who==FNight::Service || Who==FNight::Registrar ? Ice : Gold;
             Box(0,733,1672,208,Ink);
             Box(0,733,1672,2,Color);
             if (Who==FNight::Jack) Tile(3,4,610,331,331,White);
             if (Who==FNight::Woman || Who==FNight::Operator)
                 Tile(15,12,624,317,317,White,Who==FNight::Woman ? 0 : .5,.5,.5,.5);
+            if (Who==FNight::Registrar) Paint(Clerk,12,624,317,317,White,0,.5,.5,.5);
             Label(Speakers[Who],Left,759,29,890,Color);
             FString Line=UTF8_TO_TCHAR(Words);
             int Split=Line.Len();

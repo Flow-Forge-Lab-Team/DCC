@@ -67,6 +67,91 @@ static void aftermath()
     assert(n.Carry() && !n.Reunion && !n.BenchCatBehind(r.Y));
 }
 
+static bool starts(const char* text,const char* prefix)
+{
+    while (*prefix) if (*text++!=*prefix++) return false;
+    return true;
+}
+
+// Both lift routes reach one reception, keep the route and stop before the companion scan.
+static void reception(bool help,double dt)
+{
+    Q n;
+    SnowRescue r;
+    NightExercise test{help,!help};
+    bool threshold=false,entered=false,rule=false,prompted=false;
+    for (double t=0;t<300 && !n.Halted();t+=dt)
+    {
+        auto i=test.Next(n,r,dt);
+        if (n.Scene==Q::End) threshold=true;
+        if (n.Scene==Q::Reception && !entered)
+        {
+            entered=true;
+            assert(threshold && r.X==Q::ArriveX && r.Y==Q::ArriveY && !n.Scanning && !n.Registered);
+        }
+        if (n.Scene==Q::Reception && !n.Talking() && !n.Scanning && n.Nearby(r)==Q::Desk) prompted=true;
+        // The scan only begins through an explicit action at the desk.
+        if (n.Scene==Q::Reception && !n.Scanning && !n.Registered) assert(n.Scan==0);
+        for (auto& line : n.Speech) rule|=line.Who==Q::Registrar && starts(line.Words,"Registration rule one");
+        n.Advance(r,dt,i);
+        assert(n.Scene!=Q::Reception || n.Choice==(help ? Q::Together : Q::Alone));
+    }
+    assert(entered && prompted && rule && n.Halted() && n.Misses==0);
+    printf("Reception %s route at dt %.3f\n",help?"help":"solo",dt);
+    // Nothing moves on past the stop: no companion scan, no walking.
+    SnowRescue before=r;
+    for (int k=0;k<40;++k) n.Advance(r,.05,{1,1,true,true});
+    assert(n.Halted() && n.Scene==Q::Reception && r.X==before.X && r.Y==before.Y && n.Spots().Count==2);
+    n.Advance(r,.05,{0,0,false,false,true});
+    assert(n.Scene==Q::Prologue && n.Choice==Q::Unknown && !n.Registered);
+}
+
+static void scanRule()
+{
+    Q n;
+    SnowRescue r;
+    Q::Input use{0,0,true},reset{0,0,false,false,true};
+    n.Choice=Q::Alone;
+    n.Go(r,Q::End,1102,422,6);
+    for (int i=0;i<200;++i) n.Advance(r,.05,{});
+    assert(n.Scene==Q::End);
+    n.Advance(r,.05,use);
+    assert(n.Scene==Q::Reception && n.Choice==Q::Alone && n.Goal()==Q::Desk);
+    r.X=Q::RingX;
+    r.Y=Q::RingY-30;
+    // Standing in the circle does nothing until the player begins the scan.
+    for (int i=0;i<100;++i) n.Advance(r,.05,{});
+    assert(n.InRing(r) && n.Nearby(r)==Q::Desk && !n.Scanning && n.Scan==0);
+    n.Advance(r,.05,use);
+    assert(n.Scanning && n.Talking() && n.Speech.front().Who==Q::Registrar);
+    while (n.Talking()) n.Advance(r,.05,use);
+    for (int i=0;i<20;++i) n.Advance(r,.05,{});
+    assert(n.Scan>0 && !n.Registered);
+    // Leaving the circle restarts the scan, with a spoken reminder of the rule.
+    while (n.InRing(r)) n.Advance(r,.05,{0,1});
+    assert(n.Scan==0 && n.Misses==1 && n.Talking() && n.Speech.back().Who==Q::Registrar);
+    n.Advance(r,.05,reset);
+    assert(n.Scene==Q::Reception && n.Choice==Q::Alone && !n.Scanning && !n.Talking());
+    assert(r.X==Q::ArriveX && r.Y==Q::ArriveY);
+    // Retry during the closing lines still restarts reception, not the chapter.
+    r.X=Q::RingX;
+    r.Y=Q::RingY;
+    n.Advance(r,.05,use);
+    while (n.Talking()) n.Advance(r,.05,use);
+    // Asking on the closing tick must not register Jack and open a second scan.
+    n.Scan=Q::ScanSeconds-.01;
+    n.Advance(r,.05,use);
+    assert(n.Scanning && !n.Registered && n.Speech.size()==1);
+    while (!n.Registered) n.Advance(r,.05,{0,0,n.Talking()});
+    assert(!n.Scanning);
+    assert(n.Talking() && !n.Halted());
+    n.Advance(r,.05,reset);
+    assert(n.Scene==Q::Reception && n.Choice==Q::Alone && !n.Registered);
+    n.Go(r,Q::Reception,1480,665);
+    n.Advance(r,.05,use);
+    assert(n.Talking() && n.Speech.front().Who==Q::Service && !n.Scanning);
+}
+
 int main()
 {
     aftermath();
@@ -117,5 +202,7 @@ int main()
     n.Go(r,Q::Station,1102,422);
     n.Advance(r,.05,use);
     assert(n.Scene==Q::Station && !n.Powered && n.Goal()==Q::Motor);
+    scanRule();
+    for (double dt : {.08,1./24,1./60}) { reception(true,dt); reception(false,dt); }
     return 0;
 }
