@@ -6,6 +6,8 @@
 #include "ChapterSlot.h"
 #include "NightExercise.h"
 #include "PumpExercise.h"
+#include "Spillway.h"
+#include "SpillwayPads.h"
 #include "SnowScene.generated.h"
 
 UCLASS()
@@ -27,6 +29,10 @@ public:
     bool Painted = false;
     PumpRoom Practice;
     bool InRoom = false, Menu = false;
+#if !UE_BUILD_SHIPPING
+    Spillway Drill;
+    bool InDrill=false, Second=false;
+#endif
     double FocusX = 1200, FocusY = 680, Zoom = 1;
 private:
     UPROPERTY() TObjectPtr<class UAudioComponent> Machinery;
@@ -39,6 +45,11 @@ private:
     void StartMachinery();
     bool PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
 #if !UE_BUILD_SHIPPING
+    SpillwayPads Pads;
+    void DrillTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
+    void DrillTest(APlayerController& PC);
+    int DrillStep=0;
+    double PausedAt=0;
     PumpExercise PumpRoute;
     PumpRoom::Input Expected;
     double TrialTime = 0, ChapterTime = 0, WinTime = 0;
@@ -62,6 +73,8 @@ public:
     void DrawHUD() override;
 private:
     void DrawPump(const ASnowWalker& Walker);
+    void DrawDrill(const ASnowWalker& Walker);
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> DrillArt;
     void LoadIllustration(const TCHAR* Name,int Size=0);
     static UTexture2D* Painting(const TCHAR* Name,int Size=0);
     TArray<uint8> FightShadows;

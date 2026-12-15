@@ -44,12 +44,14 @@ namespace SuiteCheckpoint {
 #include "checkpoint.cpp"
 }
 #undef main
+#include "spillway.cpp"
 #include "properties.cpp"
 #include "invariants.cpp"
 int main()
 {
     SuiteRescue::main_rescue(); SuiteListening::main_listening(); SuiteSnow::main_snow();
     SuiteNight::main_night(); SuitePump::main_pump(); SuiteCheckpoint::main_checkpoint();
+    TestSpillway();
     PropRescue(); PropListening(); PropSnowRescue(); PropQuietNight(); PropPumpRoom();
     ProveQuietNightStateSpace(); ProveSpatialConnectivity(); ProvePumpGeometryAndBounds();
     ProveAtlasAndOctantInvariants(); ProveListeningSmoothness();

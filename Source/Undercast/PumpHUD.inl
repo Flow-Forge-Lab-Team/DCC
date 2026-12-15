@@ -42,10 +42,11 @@
         FString Title, Detail, Actions;
         if (Menu)
         {
-            Title=TEXT("The Sump");
-            Detail=TEXT("Hold off the scavengers. Restart a pump between waves to choose a bonus.");
-            Actions=FString::Printf(TEXT("%s   %s         %s   Resume story         %s   Back"),
-                UseKey, InRoom ? TEXT("Restart room") : TEXT("Enter room"), Pad ? TEXT("X") : TEXT("F"), MenuKey);
+            Title=TEXT("Practice rooms");
+            Detail=TEXT("Survive six waves in the Sump or try four loadouts in the Spillway.");
+            Actions=FString::Printf(TEXT("%s   %s        %s   Spillway        %s   Resume story        %s   Back"),
+                UseKey, InRoom ? TEXT("Restart Sump") : TEXT("The Sump"), Pad ? TEXT("B") : TEXT("I"),
+                Pad ? TEXT("X") : TEXT("F"), MenuKey);
         }
         else
         {

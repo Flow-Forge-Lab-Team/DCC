@@ -39,7 +39,8 @@ void ASnowWalker::BeginPlay()
         FParse::Param(Args,TEXT("FreshTest")))
         Directory=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("SaveExercise"));
     else if (!GIsEditor && !FApp::IsUnattended() && !FParse::Param(Args,TEXT("NightTest")) &&
-             !FParse::Param(Args,TEXT("PumpTest")) && !FParse::Param(Args,TEXT("DumpMovie")))
+             !FParse::Param(Args,TEXT("PumpTest")) && !FParse::Param(Args,TEXT("DrillTest")) &&
+             !FParse::Param(Args,TEXT("DumpMovie")))
         Directory=FString(FPlatformProcess::UserSettingsDir())/TEXT("Undercast/Saved/SaveGames");
     if (!Directory.IsEmpty())
     {
@@ -510,6 +511,10 @@ void ASnowHUD::DrawHUD()
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
     if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
+#if !UE_BUILD_SHIPPING
+    if (P->InDrill && !P->Menu) return DrawDrill(*P);
+    if (!P->InDrill && DrillArt.Num()) DrillArt.Reset();
+#endif
     if (P->Menu || P->InRoom || P->Night.Scene==FNight::Underworks)
     {
         DrawPump(*P);

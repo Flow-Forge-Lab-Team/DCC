@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
@@ -35,7 +36,31 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
     auto& Room=InRoom ? Practice : Night.Encounter;
 #if !UE_BUILD_SHIPPING
     bool Toggle=Press(EKeys::Tab) || Press(EKeys::Gamepad_Special_Right);
-    const bool NightTest=OnFloor && !InRoom && FParse::Param(FCommandLine::Get(),TEXT("NightTest"));
+    const bool Exercising=FParse::Param(FCommandLine::Get(),TEXT("DrillTest"));
+    if (Exercising) ++DrillStep;
+#if PLATFORM_MAC
+    if (Exercising || !FApp::IsUnattended()) Pads.Read(DrillStep);
+#endif
+    if (Exercising) DrillTest(PC);
+    if (!Pads.Two.Device) Second=false;
+    if (Pads.One.Device || Pads.Two.Device)
+    {
+        using Button=SpillwayPad;
+        const auto& P=Pads.One;
+        bool Focused=Exercising || FApp::HasFocus();
+        Toggle=Focused && (Press(EKeys::Tab) || (P.Pressed & Button::Menu));
+        if ((Menu || InDrill) && !Focused) return true;
+        if (P.Pressed || std::abs(P.Horizontal)>.2 || std::abs(P.Vertical)>.2) Pad=true;
+        if (Menu || InDrill)
+        {
+            auto Down=[&](FKey K){ return double(PC.IsInputKeyDown(K)); };
+            auto Axis=[](double V){ return std::abs(V)>.2 ? V : 0.; };
+            Keys={Down(EKeys::D)-Down(EKeys::A)+Axis(P.Horizontal),Down(EKeys::S)-Down(EKeys::W)+Axis(P.Vertical),
+                Press(EKeys::E)||bool(P.Pressed&Button::A),Press(EKeys::F)||bool(P.Pressed&Button::X),
+                Press(EKeys::R)||bool(P.Pressed&Button::Y),Press(EKeys::I)||bool(P.Pressed&Button::B)};
+        }
+    }
+    const bool NightTest=OnFloor && !InRoom && !InDrill && FParse::Param(FCommandLine::Get(),TEXT("NightTest"));
     const bool Test=NightTest || FParse::Param(FCommandLine::Get(),TEXT("PumpTest"));
     const bool Film=Test && FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
     if (Test)
@@ -89,17 +114,20 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             break;
         }
     }
-    if (!Toggle && !Menu && !InRoom && !OnFloor) return false;
+    if (!Toggle && !Menu && !InRoom && !OnFloor && !InDrill) return false;
     if (Toggle || Menu)
     {
         if (Toggle) Menu=!Menu;
-        else if (Keys.Alt || Keys.Use)
+        else if (Keys.Alt || Keys.Use || Keys.Bag)
         {
             Menu=false;
-            InRoom=Keys.Use;
-            if (InRoom)
+            InDrill=Keys.Bag;
+            Second=false;
+            if (InDrill) Drill={};
+            InRoom=Keys.Use && !InDrill;
+            if (InDrill || InRoom)
             {
-                Practice=PumpRoom();
+                if (InRoom) Practice=PumpRoom();
                 StartMachinery();
             }
             else if (OnFloor)
@@ -107,7 +135,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
                 FocusX=Night.Encounter.Jack.X; FocusY=Night.Encounter.Jack.Y-42; Zoom=1;
             }
         }
-        const bool Fighting=InRoom || OnFloor || Night.Scene==QuietNight::Landing;
+        const bool Fighting=InRoom || InDrill || OnFloor || Night.Scene==QuietNight::Landing;
         if (Ambience) Ambience->SetPaused(Menu || Fighting);
         if (Disaster) Disaster->SetPaused(Menu || Fighting);
         if (Machinery) Machinery->SetPaused(Menu || !Fighting);
@@ -116,6 +144,11 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             FScreenshotRequest::RequestScreenshot(TEXT("PumpMenu"),false,true);
             PumpShot=0;
         }
+        return true;
+    }
+    if (InDrill)
+    {
+        DrillTick(PC,Exercising ? 1./60 : Dt,Keys);
         return true;
     }
 
