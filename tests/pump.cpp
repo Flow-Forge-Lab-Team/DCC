@@ -296,6 +296,13 @@ static void firstFloor(double dt)
 
 int main()
 {
+    R angled;
+    angled.Advance(.05,{.8,.16});
+    assert(angled.Facing==0 && angled.Heading.Y>0);
+    auto start=angled.Jack;
+    angled.Advance(.05,{0,0,false,true});
+    auto drift=R::Delta(start,angled.Jack);
+    assert(std::abs(drift.Y/drift.X-.2)<1.e-6);
     for (double dt:{.08,1./60}) firstFloor(dt);
     movement();
     telegraphs();

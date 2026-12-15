@@ -14,7 +14,7 @@ mkdir -p "$project/Content"
 cp -R Source Config Undercast.uproject "$project/"
 file=$project/Undercast.uproject
 cp scripts/apartment-materials.py "$project/"
-cp -R Art/Apartment "$project/"
+cp -R Art/Apartment Art/Voices "$project/"
 mkdir -p "$project/Content/Cast"
 cp -R Art/Rescue "$project/Content/Cast/"
 blender=${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}

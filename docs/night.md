@@ -15,7 +15,7 @@ Approaching quickly can startle Duchess. Give her time or coax her closer. Watch
 
 ## Routes
 
-The woman by the fire needs help. Follow the pipe back to the missing apartment and copy the rhythm with high and low taps. A visual pattern accompanies the sound. Report back to receive a pass. You can also decline, speak to the driver and restore the lift using the old winch marks. Turn a dial with E and move to the next with F. The pocket tester shows the target beside each value. Both paths continue to the same [reception](registration.md).
+The woman by the fire needs help. Follow the pipe back to the missing apartment and copy the rhythm with high and low taps. A visual pattern accompanies the sound. Report back to receive a pass. You can also decline, speak to the driver and restore the lift using the old winch marks. Turn a dial with E and move to the next with F. The pocket tester shows the target beside each value. After matching **2 · 1 · 3**, finish the dialogue and walk up and left from the box. Follow the gold arrows to the freight lift. With the staff pass you can walk straight to those doors. Press E, A or ✕ at the entrance. Both paths continue to the same [reception](registration.md).
 
 ## Packaged Mac captures
 

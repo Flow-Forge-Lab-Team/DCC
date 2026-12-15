@@ -30,10 +30,10 @@ After each exchange the game saves what you learned. Return for a short reminder
 
 ## Service passage
 
-Approach the grate and press **E** or **A** to hear Jack’s assessment. Both choices work from either lift.
+Follow the gold trail to the gap in the middle of the landing. Press **E**, **A** or **✕** to inspect it. Release the stick. After Duchess speaks, press the same button to advance to the choice. Both choices work from either lift.
 
-* **Ask Duchess to scout** with **E** or **A**. Watch her cross the pipe to the grate. When she spots the brass ring, advance her line and wait for her to jump back. Press **E** or **A** to pull the release chain.
-* **Read the winch** with **F** or **X**. After Jack explains what’s holding the gate, wind the red wheel with **E** or **A**, then trip the brake with **F** or **X**.
+* **Send Duchess under the grate** with **E** or **A**. Watch her cross the pipe to the grate. When she spots the brass ring, advance her line and wait for her to jump back. Press **E** or **A** to pull the release chain.
+* **Try the winch** with **F** or **X**. After Jack explains what’s holding the gate, wind the red wheel with **E** or **A**, then trip the brake with **F** or **X**.
 
 Call Duchess back with **F** or **X** during her outward trip. You can still use the winch after she finds the ring. Walk away to leave the controls and return to try again. **R** or **Y** resets an unfinished attempt with both clues intact.
 

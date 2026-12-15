@@ -48,6 +48,7 @@ struct PumpRoom
     Point Jack{1200,690}, Cat{1090,715};
     int Wave=1, Scrap=0, Tonics=2, Health=MaxHealth, Run=0, Bonus=-1;
     int Facing=2, CatFacing=0;
+    Point Heading{0,1};
     bool Moving=false, CatMoving=false, GotTonic=false;
     double Time=0, Distance=0, CatDistance=0, Aim=0;
     double Hurt=0, Healing=0, Strike=0, Dodge=0, Lure=0, Pickup=0;
@@ -273,9 +274,8 @@ private:
         if (VSq>1.0) { const double Inv=1.0/std::sqrt(VSq); V={V.X*Inv,V.Y*Inv}; }
         if (I.Dodge && !DodgeWait)
         {
-            static constexpr double DirX[8]={1,0.7071067811865475,0,-0.7071067811865475,-1,-0.7071067811865475,0,0.7071067811865475};
-            static constexpr double DirY[8]={0,0.7071067811865475,1,0.7071067811865475,0,-0.7071067811865475,-1,-0.7071067811865475};
-            Dash=VSq>1.e-12 ? Unit(V) : Point{DirX[Facing&7],DirY[Facing&7]};
+            if (VSq>1.e-12) Heading=Unit(V);
+            Dash=Heading;
             Facing=Face(Dash);
             Dodge=DodgeTime;
             DodgeWait=DodgeDelay;
@@ -293,11 +293,11 @@ private:
             double Step=VSq>0.0 ? Move(Jack,V,H*(Strike ? 230 : 365)) : 0.0;
             Moving=Step>.001;
             Distance+=Step;
-            if (Moving && !Strike) Facing=Face(V);
+            if (Moving && !Strike) { Heading=Unit(V); Facing=Face(V); }
             if (I.Attack && !StrikeWait)
             {
                 double BestSq=(Reach+35)*(Reach+35);
-                Aim=Facing*3.14159265/4;
+                Aim=std::atan2(Heading.Y,Heading.X);
                 for (int J=0;J<ActiveCount;++J)
                 {
                     const auto& E=Enemies[J];
@@ -307,6 +307,7 @@ private:
                     BestSq=DSq;
                     Point To=Delta(Jack,E.Pos);
                     Aim=std::atan2(To.Y,To.X);
+                    if (DSq>1.e-12) Heading=Unit(To);
                     Facing=Face(To);
                 }
                 Strike=StrikeTime;
