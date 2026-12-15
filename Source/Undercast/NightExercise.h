@@ -102,30 +102,19 @@ struct NightExercise
         for (auto P:N.Spots())
         {
             if (P.Id!=Target) continue;
-            // Round the planter on the south side, pass east of the bench.
+            // Follow the tracks around the south side. On the return trip use
+            // the gap behind the tree in both directions with Duchess aboard.
             if (N.Scene==Q::Ash)
             {
-                if (P.Id==Q::Bench) P.X=Q::BenchX; // Walk directly in front of Duchess.
-                if (P.Id==Q::Fence && R.X<540) return {1,0};
-                if (P.Id==Q::Pipe && R.X>1360 && R.Y<590)
+                if (P.Id==Q::Pipe)
                 {
-                    if (R.X<1575) return {1,0};
-                    return {0,1};
+                    if (R.X>865) return R.Y<332 ? Q::Input{0,1} : Q::Input{-1,0};
+                    if (R.Y<P.Y-9) return {0,1};
                 }
-                if (P.Id==Q::Fence && R.X>1360 && R.Y>395)
+                if (P.Id==Q::Fence && R.X<1360)
                 {
-                    if (R.X<1575) return {1,0};
-                    return {0,-1};
-                }
-                if (P.Id==Q::Pipe && R.X<=688)
-                {
-                    if (R.Y>475) return {0,-1};
-                }
-                else if (std::abs(P.X-R.X)>20 && R.Y<738 && R.X<=1360) return {0,1};
-                else if (P.Id==Q::Pipe && R.X>688)
-                {
-                    if (R.Y<738) return {0,1};
-                    return {-1,0};
+                    if (R.X<850) return {1,0};
+                    if (R.Y>305) return {0,-1};
                 }
             }
             if (N.Scene==Q::Crossing && P.Id==Q::Return && R.Y<630) return {0,1};
