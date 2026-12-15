@@ -12,15 +12,22 @@ marker=try-revision
 valid_sha() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
 
 complete() { # <app>
-  [ -f "$1/Contents/Info.plist" ] && [ -f "$1/Contents/MacOS/Undercast" ] &&
+  [ -d "$1/Contents" ] && [ ! -L "$1/Contents" ] &&
+    [ -f "$1/Contents/Info.plist" ] && [ ! -L "$1/Contents/Info.plist" ] &&
+    [ "$(cd "$1/Contents/MacOS" 2> /dev/null && pwd -P)" = "$1/Contents/MacOS" ] &&
+    [ -f "$1/Contents/MacOS/Undercast" ] && [ ! -L "$1/Contents/MacOS/Undercast" ] &&
     [ -x "$1/Contents/MacOS/Undercast" ] &&
+    [ "$(cd "$1/Contents/UE/Undercast/Content/Paks" 2> /dev/null && pwd -P)" = "$1/Contents/UE/Undercast/Content/Paks" ] &&
     [ -s "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak" ] &&
+    [ ! -L "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak" ] &&
     [ -s "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.ucas" ] &&
-    [ -s "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.utoc" ]
+    [ ! -L "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.ucas" ] &&
+    [ -s "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.utoc" ] &&
+    [ ! -L "$1/Contents/UE/Undercast/Content/Paks/Undercast-Mac.utoc" ]
 }
 
 find_package() { # <base> <sha>
-  local base sha real best='' session name app line extra
+  local base sha real best='' session name app line bytes
   base=$1 sha=$2
   valid_sha "$sha" || return 1
   real=$(cd "$base" 2> /dev/null && pwd -P) || return 1
@@ -29,9 +36,11 @@ find_package() { # <base> <sha>
     [[ $name =~ ^mac\.[A-Za-z0-9]{8}$ ]] || continue
     [ -d "$session" ] && [ ! -L "$session" ] && [ -O "$session" ] || continue
     [ -f "$session/$marker" ] && [ ! -L "$session/$marker" ] && [ -O "$session/$marker" ] || continue
-    line='' extra=''
-    { IFS= read -r line && IFS= read -r extra; } < "$session/$marker" || true
-    [ "$line" = "$sha" ] && [ -z "$extra" ] || continue
+    line=''
+    IFS= read -r line < "$session/$marker" || true
+    [ "$line" = "$sha" ] || continue
+    bytes=$(wc -c < "$session/$marker")
+    [ "$bytes" -eq 40 ] || { [ "$bytes" -eq 41 ] && [ "$(wc -l < "$session/$marker")" -eq 1 ]; } || continue
     app=$session/$app_path
     # Every component must be a real folder inside this session.
     [ "$(cd "$app" 2> /dev/null && pwd -P)" = "$app" ] || continue
@@ -47,10 +56,14 @@ mark_package() { # <base> <app> <sha>
   app=$2 sha=$3
   valid_sha "$sha" || { echo "package-cache: not a full revision: $sha" >&2; return 1; }
   real=$(cd "$1" 2> /dev/null && pwd -P) || { echo "package-cache: no base $1" >&2; return 1; }
+  [[ $app == "$real"/*/"$app_path" ]] || { echo "package-cache: not a finished package: $app" >&2; return 1; }
   session=${app%/"$app_path"}
   [[ ${session#"$real"/} =~ ^mac\.[A-Za-z0-9]{8}$ ]] &&
-    [ "$(cd "$app" 2> /dev/null && pwd -P)" = "$app" ] && [ -O "$session" ] &&
+    [ -d "$session" ] && [ ! -L "$session" ] && [ -O "$session" ] &&
+    [ "$(cd "$app" 2> /dev/null && pwd -P)" = "$app" ] &&
     complete "$app" || { echo "package-cache: not a finished package: $app" >&2; return 1; }
+  [ ! -L "$session/$marker" ] && [ ! -d "$session/$marker" ] || { echo "package-cache: unsafe marker path" >&2; return 1; }
+  rm -f "$session/$marker.tmp"
   printf '%s\n' "$sha" > "$session/$marker.tmp"
   mv -f "$session/$marker.tmp" "$session/$marker"
 }

@@ -96,4 +96,58 @@ printf '%s\n' "$sha" > "$marker"
 hit "$sha" "$base/mac.AAAAAAAA/$app"
 if "$cache" find "$tmp/none" "$sha" > /dev/null; then fail "a missing base should miss"; fi
 
+# CE-PC-1: Multi-line marker with blank second line and trailing payload must miss.
+printf '%s\n\nARBITRARY_TRAILING_PAYLOAD\n' "$sha" > "$marker"
+miss "$sha" "a multi-line marker with blank line"
+printf '%s\n\n' "$sha" > "$marker"
+miss "$sha" "a marker with extra blank line"
+printf '%s ' "$sha" > "$marker"
+miss "$sha" "a marker with trailing space"
+printf '%s\n' "$sha" > "$marker"
+hit "$sha" "$base/mac.AAAAAAAA/$app"
+
+# CE-PC-2: Symlinks inside Undercast.app (binary, plist, paks, dirs) must miss and fail mark.
+rm "$base/mac.AAAAAAAA/$app/Contents/MacOS/Undercast"
+ln -s /bin/sh "$base/mac.AAAAAAAA/$app/Contents/MacOS/Undercast"
+miss "$sha" "a symlinked executable inside the app"
+if "$cache" mark "$base" "$base/mac.AAAAAAAA/$app" "$sha" 2> /dev/null; then fail "marked symlinked executable"; fi
+rm "$base/mac.AAAAAAAA/$app/Contents/MacOS/Undercast"
+printf '#!/bin/sh\n' > "$base/mac.AAAAAAAA/$app/Contents/MacOS/Undercast"
+chmod +x "$base/mac.AAAAAAAA/$app/Contents/MacOS/Undercast"
+rm "$base/mac.AAAAAAAA/$app/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak"
+echo fake > "$tmp/fake.pak"
+ln -s "$tmp/fake.pak" "$base/mac.AAAAAAAA/$app/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak"
+miss "$sha" "a symlinked pak inside the app"
+rm "$base/mac.AAAAAAAA/$app/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak"
+echo pak > "$base/mac.AAAAAAAA/$app/Contents/UE/Undercast/Content/Paks/Undercast-Mac.pak"
+hit "$sha" "$base/mac.AAAAAAAA/$app"
+
+# CE-PC-3: Wrong-depth path (app == session without $app_path) must fail mark.
+mkdir -p "$base/mac.FFFFFFFF/Contents/MacOS" "$base/mac.FFFFFFFF/Contents/UE/Undercast/Content/Paks"
+touch "$base/mac.FFFFFFFF/Contents/Info.plist"
+printf '#!/bin/sh\n' > "$base/mac.FFFFFFFF/Contents/MacOS/Undercast"
+chmod +x "$base/mac.FFFFFFFF/Contents/MacOS/Undercast"
+for f in pak ucas utoc; do echo "$f" > "$base/mac.FFFFFFFF/Contents/UE/Undercast/Content/Paks/Undercast-Mac.$f"; done
+if "$cache" mark "$base" "$base/mac.FFFFFFFF" "$sha" 2> /dev/null; then fail "marked wrong-depth app path"; fi
+[ ! -e "$base/mac.FFFFFFFF/try-revision" ] || fail "wrong-depth mark wrote a marker"
+rm -rf "$base/mac.FFFFFFFF"
+
+# Property fuzz: malformed SHAs are always rejected by both find and mark.
+for badsha in "" "0123456789ABCDEF0123456789ABCDEF01234567" "${sha}a" "${sha:0:39}" \
+              "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" "$sha;id" "../$sha"; do
+  miss "$badsha" "malformed sha '$badsha'"
+  if "$cache" mark "$base" "$base/mac.AAAAAAAA/$app" "$badsha" 2> /dev/null; then
+    fail "marked malformed sha '$badsha'"
+  fi
+done
+
+# FLO-5240 regression property: every scripted packaged Mac launch passes -LLM.
+repo=$(cd "$(dirname "$0")/.." && pwd)
+while IFS= read -r line; do
+  case "$line" in
+    *-LLM*) ;;
+    *) fail "scripted Mac launch missing -LLM: $line" ;;
+  esac
+done < <(grep -E '("\$app/Contents/MacOS/Undercast"|open "\$app")' "$repo/scripts/mac" "$repo/scripts/try" | grep -v 'test -x')
+
 echo "Package cache test passed"
