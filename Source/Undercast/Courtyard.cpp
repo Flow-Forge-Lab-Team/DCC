@@ -168,13 +168,13 @@ void ACourtyardMode::StartPlay()
         for (int I = 0; I < 21; ++I)
         {
             const float R = Snow.FRandRange(110,235);
-            Shape(*Set, Ball, {I*125-665,Side*Snow.FRandRange(735,850),5},
+            Shape(*Set, Ball, {I*125.0-665,Side*Snow.FRandRange(735,850),5},
                 {R*1.65,R, R*.55}, 0xdeebff);
         }
         for (int I = 0; I < 12; ++I)
         {
             const double X = I*140-565;
-            Block({X,Side*232,3}, {133,22,9}, 0x8394a8);
+            Block({X,Side*232.0,3}, {133,22,9}, 0x8394a8);
         }
     }
     Block(Tree+FVector(0,0,390), {58,58,780}, 0x482c22, true);

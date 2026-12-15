@@ -31,6 +31,8 @@ for pid in "$pid1" "$pid2" "$pid3"; do wait "$pid" || bake_fail=1; done
 # during linking and fail an Xcode scheme action even with -NoUBA.
 for target in UndercastEditor Undercast; do
   build=("$engine/Build/BatchFiles/Mac/Build.sh" "$target" Mac Development
+         # Match MSVC C2398 for braced scene coordinates.
+         -CompilerArguments=-Werror=c++11-narrowing
          -Project="$file" -UBARootDir="$session/uba" -UBADisableRemote)
   "${build[@]}" -ActionTypeFilter=Compile
   "${build[@]}" -WriteOutdatedActions="$session/$target.json"

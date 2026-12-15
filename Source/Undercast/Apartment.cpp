@@ -27,7 +27,7 @@ void Clock(FSet& Set)
     Set.Case(Rubber,{-4.3,-6,4.8},{.12,8.08,3.84},.7);
     Set.Case(Set.Finish(0x100e11,.36),{-4.43,-6,4.8},{.05,7.73,3.5},.54);
     auto* Trim = Set.Batch(Set.Cube,Rubber,true);
-    for (int S : {-1,1})
+    for (double S : {-1,1})
     {
         Place(Trim,{0,-6+S*6,.21},{6,1.4,.42});
         Place(Trim,{0,-6+S*5,9.32},{2,1.3,.27});
@@ -95,12 +95,12 @@ void Window(FSet& Set, FRandomStream& Random)
     Place(Oak,{-13.4,-44,-1.1},{.6,252,1.8});
     Place(Oak,{15,-44,2.45},{5,252,4.9});
     Place(Oak,{12.4,-44,3.85},{.7,252,1.4});
-    for (int Y : {-170,82})
+    for (double Y : {-170,82})
     {
         Place(Oak,{10,Y,71},{13,7,146});
         Place(Oak,{5,Y,71},{4,8,150});
     }
-    for (int Y : {-107,-44,19}) Place(Oak,{15,Y,73},{5,3,137});
+    for (double Y : {-107,-44,19}) Place(Oak,{15,Y,73},{5,3,137});
     Place(Oak,{10,-44,140},{16,264,7});
     Place(Oak,{5,-44,144},{4,278,5});
     Place(Oak,{15,-44,66},{5,252,5});
@@ -120,7 +120,7 @@ void Window(FSet& Set, FRandomStream& Random)
                 auto* Pane = Random.FRand()<.45 ? Tungsten : Blue;
                 for (int Side : {-1,1})
                     for (int Row : {-1,1})
-                        Place(Pane,{915,I*167+Side*15,J*217+24+Row*18},{5,26,32});
+                        Place(Pane,{915,I*167.0+Side*15,J*217.0+24+Row*18},{5,26,32});
             }
     auto* Haze = Set.Batch(Set.Sphere,Set.Finish(0xffb87a,.5,.56));
     for (int I=0; I<32; ++I)
