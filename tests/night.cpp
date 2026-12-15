@@ -499,8 +499,80 @@ static void servicePassage()
     printf("Service passage passed (both lifts, recall, walk away, both solutions, interrupted crossing)\n");
 }
 
+static void independentProgress()
+{
+    const Q::Input use{0,0,true}, alt{0,0,false,true}, retry{0,0,false,false,true}, bag{0,0,false,false,false,true};
+    const Progression fight{{60,0},{40,0}};
+    for (int xp:{99,100,101})
+    {
+        const Progression::Record record{60,xp-60};
+        assert(record.Level()==(xp<100 ? 1 : 2) && record.Next()==(xp<100 ? 100 : 200));
+        assert(record.GainedLevel()==(xp>=100));
+    }
+    for (bool mechanical:{true,false})
+    {
+        Q n;
+        SnowRescue r;
+        n.Scene=Q::Underworks;
+        n.Registered=n.Found=true;
+        n.Companion=Q::Contestant;
+        n.Encounter=PumpRoom();
+        n.Encounter.State=PumpRoom::Won;
+        n.Advance(r,.08,use);
+        assert(n.Progress()==Progression{} && n.Scene==Q::Underworks);
+        n.Advance(r,.08,retry);
+        n.Encounter.State=PumpRoom::Won;
+        assert(n.Progress()==Progression{});
+        n.Advance(r,.08,use);
+        assert(n.ShowGain && n.Progress()==fight);
+        n.Advance(r,.01,alt);
+        assert(!n.ShowGain && n.Progress()==fight);
+        n.Advance(r,.08,bag);
+        const auto time=n.Time;
+        n.Advance(r,2,{1,0,false,false,true});
+        assert(n.Screen==Q::Inventory && n.Time==time && n.Progress()==fight);
+        n.Advance(r,1,use);
+        assert(n.Screen==Q::Walk && !n.Gear.Equipped());
+
+        NightExercise route;
+        route.Mechanical=mechanical;
+        bool recalled=false, interrupted=false;
+        for (int tick=0;tick<1500 && n.PassageBy==Q::Blocked;++tick)
+        {
+            assert(n.Progress()==fight);
+            auto input=route.Next(n,r,.08);
+            if (!recalled && n.Screen==Q::ChoosePassage && !n.Talking()) input=use;
+            if (!recalled && n.Away() && n.PuzzleTime>.4)
+            {
+                n.Advance(r,.08,bag);
+                assert(n.Screen==Q::Scouting);
+                input=alt;
+                recalled=true;
+            }
+            if (!interrupted && n.Raising() && r.Y<410)
+            {
+                input=retry;
+                interrupted=true;
+            }
+            n.Advance(r,.08,input);
+        }
+        const Progression earned=mechanical ? Progression{{60,40},{40,0}} : Progression{{60,20},{40,60}};
+        assert(recalled && interrupted && n.ShowGain && n.Progress()==earned);
+        assert(n.Progress().Jack.GainedLevel()==mechanical && n.Progress().Duchess.GainedLevel()!=mechanical);
+        n.Advance(r,.01,use);
+        assert(!n.ShowGain);
+        for (auto input:{use,bag,alt,use,retry,use})
+        {
+            n.Advance(r,.08,input);
+            assert(n.Progress()==earned && !n.ShowGain && !n.Gear.Equipped());
+        }
+    }
+    printf("Independent progress passed (threshold, practice, recall, crossing retry, skip, both solutions)\n");
+}
+
 int main()
 {
+    independentProgress();
     servicePassage();
     investigation();
     landing(true);

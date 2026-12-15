@@ -17,7 +17,7 @@ The arrival card waits for a second **E**. Check Jack’s outfit and read Duches
 
 **Passage cleared** ends the encounter when both creatures fall. Retry from defeat, victory or mid-fight to return to the arrival card with the same lift choice, two contestant records and outfit. Health, tonics and enemy positions reset. Until you continue, the [checkpoint](saves.md) stays at registration.
 
-Press **E** or **A** on the victory card to reach the landing. Both routes arrive beside the waterwheel with Duchess on Jack’s shoulder. **R** or **Y** here returns you to the start of the landing and keeps your discoveries.
+Press **E** or **A** on the victory card to reach the landing. Both routes arrive beside the waterwheel with Duchess on Jack’s shoulder. Press **I** or **B** to see [how each contestant earned XP](progression.md). **R** or **Y** here returns you to the start of the landing and keeps your discoveries.
 
 ## Settlement investigation
 

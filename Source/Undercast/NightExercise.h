@@ -12,7 +12,7 @@ struct NightExercise
     Step Jacket=Open;
     double PausedAt=0, DeskX=0, DeskY=0;
     bool StayedPaused=true;
-    bool Mechanical=false;
+    bool Mechanical=false, InspectedProgress=false;
     Q::Input Next(const Q& N,const SnowRescue& R,double Dt)
     {
         Held+=Dt;
@@ -33,7 +33,17 @@ struct NightExercise
         if (N.Scene==Q::Prologue) return Tap(false,2.8);
         if (N.Scene==Q::Landing)
         {
-            if (N.Time<1 || N.PassageBy!=Q::Blocked) return {};
+            if (N.Time<1) { Held=0; return {}; }
+            if (N.PassageBy!=Q::Blocked)
+            {
+                if (N.Screen==Q::Inventory)
+                {
+                    InspectedProgress=true;
+                    return Tap(false,1.5);
+                }
+                if (!InspectedProgress) return {0,0,false,false,false,true};
+                return {};
+            }
             if (N.Away() || N.Raising()) { Held=0; return {}; }
             if (N.Screen!=Q::Walk)
                 return Tap((N.Screen==Q::ChoosePassage && Mechanical) || N.Screen==Q::Release,1.1);

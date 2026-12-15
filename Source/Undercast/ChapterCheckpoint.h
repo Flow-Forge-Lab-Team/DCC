@@ -90,12 +90,12 @@ struct ChapterCheckpoint
         return !Powered || Diagram;
     }
 
-    // The completed desk is stable even with the bag open. Never persist a
+    // Inspection at the desk or landing leaves the checkpoint stable. Never persist a
     // partial scan, property claim, dialogue, puzzle, leap or combat frame.
     static bool Safe(const Q& N)
     {
         return NameOf(N.Scene) && !N.Talking() && !N.Scanning && !(N.Reunion > 0)
-            && (N.Screen == Q::Walk || (N.Screen == Q::Inventory && N.Halted()))
+            && (N.Screen == Q::Walk || (N.Screen == Q::Inventory && N.CanInspect()))
             && (N.Scene == Q::Landing ? N.Registered && N.Companion == Q::Contestant
                                       : N.Registered ? N.Halted() : N.Companion == Q::Unregistered);
     }

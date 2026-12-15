@@ -94,6 +94,11 @@ void ASnowWalker::Tick(float Delta)
     {
         double StepTime=Dt;
 #if !UE_BUILD_SHIPPING
+        auto LogProgress=[&](){
+            const auto XP=Night.Progress();
+            UE_LOG(LogTemp,Display,TEXT("Story progress Jack %d level %d next %d Duchess %d level %d next %d"),
+                XP.Jack.Total(),XP.Jack.Level(),XP.Jack.Next(),XP.Duchess.Total(),XP.Duchess.Level(),XP.Duchess.Next());
+        };
         const bool Fresh=FParse::Param(FCommandLine::Get(),TEXT("FreshTest"));
         const bool Maintenance=FParse::Param(FCommandLine::Get(),TEXT("MaintenanceRoute"));
         const bool Mechanical=FParse::Param(FCommandLine::Get(),TEXT("Mechanical"));
@@ -113,11 +118,16 @@ void ASnowWalker::Tick(float Delta)
             if (Trial==16 && Fresh && Slot.ConfirmNew)
                 FScreenshotRequest::RequestScreenshot(TEXT("SaveConfirm"),false,true);
             const bool Beyond=FParse::Param(FCommandLine::Get(),TEXT("GalleryResume"));
-            if (Trial==22 && Beyond) FScreenshotRequest::RequestScreenshot(TEXT("NightGalleryResume"),false,true);
+            if (Trial==15 && Beyond) FScreenshotRequest::RequestScreenshot(TEXT("NightGalleryResume"),false,true);
+            if (Beyond && (Trial==17 || Trial==18))
+                PC->InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,TestPad ? EKeys::Gamepad_FaceButton_Right : EKeys::I,
+                    Trial==17 ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
+            if (Trial==22 && Beyond) FScreenshotRequest::RequestScreenshot(TEXT("NightProgressResume"),false,true);
             if (Trial==26)
             {
                 const bool Landing=FParse::Param(FCommandLine::Get(),TEXT("LandingResume"));
                 const bool AtCheckpoint=Beyond ? Night.Scene==FNight::Landing && Night.PassageBy==ExpectedRoute &&
+                    Paused && !Night.ShowGain &&
                     Night.Carry() && Night.Clear(Story.X,Story.Y) && !Night.Talking() && Night.Goal()==FNight::None
                     : Landing ? Night.Scene==FNight::Landing && Night.Clear(Story.X,Story.Y)
                     && !Night.Talking() && Night.HeardRequest==!Maintenance && Night.InspectedWheel==Maintenance
@@ -129,6 +139,7 @@ void ASnowWalker::Tick(float Delta)
                              Night.Gear.Equipped() && Night.Gear.Constitution()==14);
                 if (Passed)
                 {
+                    LogProgress();
                     UE_LOG(LogTemp,Display,TEXT("Save restart test passed (%s, %s)"),
                         Fresh ? TEXT("new game") : Beyond ? TEXT("gallery") : Landing ? TEXT("landing") : TEXT("desk"),TestPad ? TEXT("gamepad") : TEXT("keyboard"));
                     FPlatformMisc::RequestExit(false);
@@ -171,8 +182,9 @@ void ASnowWalker::Tick(float Delta)
             const bool StopEarly=Saving && FParse::Param(FCommandLine::Get(),TEXT("ClueStop"));
             const bool Through=Landing && Night.PassageBy==ExpectedRoute && Night.Carry() && Night.Time>1;
             if (Pad==TestPad && Night.Registered && Night.Companion==FNight::Contestant && Night.Gear.Equipped() &&
-                (StopEarly ? OneClue && Slot.Message==ChapterSlot::Notice::Saved : Through && (Film || LastShot==50)))
+                (StopEarly ? OneClue && Slot.Message==ChapterSlot::Notice::Saved : Through && Route.InspectedProgress && !Paused && (Film || LastShot==51)))
             {
+                LogProgress();
                 UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, %s)"),
                     Pad ? TEXT("gamepad") : TEXT("keyboard"),StopEarly ? TEXT("first clue") : Mechanical ? TEXT("brake bypass") : TEXT("scout release"));
                 FPlatformMisc::RequestExit(false);
@@ -222,7 +234,8 @@ void ASnowWalker::Tick(float Delta)
                 {
                     if (OneClue && LastShot<31) Shot(31,TEXT("NightClueResume"));
                     else Shot(31,TEXT("NightLanding"));
-                    if (Night.PassageBy!=FNight::Blocked) Shot(50,TEXT("NightGallery"));
+                    if (Paused) Shot(51,TEXT("NightProgress"));
+                    else if (Night.PassageBy!=FNight::Blocked) Shot(50,TEXT("NightGallery"));
                     else if (Night.Raising())
                     {
                         if (Night.Talking()) Shot(48,TEXT("NightOpen"));
@@ -307,7 +320,14 @@ void ASnowWalker::Tick(float Delta)
         }
         else SavedFor=FMath::Max(0.,SavedFor-Dt);
         const bool InBag=Night.Screen==FNight::Inventory;
-        if (Ambience && Paused!=InBag) Ambience->SetPaused(InBag);
+        if (Paused!=InBag)
+        {
+            if (Night.Scene==FNight::Landing)
+            {
+                if (Machinery) Machinery->SetPaused(InBag);
+            }
+            else if (Ambience) Ambience->SetPaused(InBag);
+        }
         if (Previous!=Night.Scene || (I.Retry && !Paused && !InBag))
         {
             if (Disaster) { Disaster->Stop(); Disaster=nullptr; }
@@ -997,6 +1017,67 @@ void ASnowHUD::DrawHUD()
             Save=P->Pad ? TEXT("Save failed   /   LB   Retry") : TEXT("Save failed   /   F5   Retry");
         else if (P->SavedFor>0 && P->Slot.Message==ChapterSlot::Notice::Saved) Save=TEXT("Saved");
         Hint(Save,1445,N.Halted() || N.Time>=5 ? 67 : 128);
+    }
+    if (Landing && N.CanInspect())
+    {
+        const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
+        const auto XP=N.Progress();
+        const bool Scout=N.PassageBy==FNight::Scouted;
+        if (N.Screen==FNight::Inventory)
+        {
+            Veil(.52f);
+            Box(236,167,1200,607,Ink);
+            Box(236,167,1200,3,Ice);
+            Label(TEXT("CONTESTANT PROGRESS"),298,208,33,760,Ice);
+            Label(TEXT("PAUSED"),1308,211,26,150,Gold,true);
+            auto Row=[&](float Top,bool Jack,const Progression::Record& Record){
+                Box(296,Top,1080,1,{.14,.22,.28});
+                if (Jack) Tile(3,268,Top+6,188,188,White);
+                else Tile(2,268,Top+8,188,188,White,.5,0,-.5,.5);
+                Label(Jack ? TEXT("Jack") : TEXT("Duchess"),482,Top+23,43,260,White);
+                Label(FString::Printf(TEXT("LEVEL %d"),Record.Level()),779,Top+33,28,158,Ice);
+                Label(FString::Printf(TEXT("%d XP    /    Next at %d XP"),Record.Total(),Record.Next()),
+                    1002,Top+33,28,374,White);
+                Box(482,Top+87,894,6,{.09,.12,.17});
+                Box(482,Top+87,894.f*Record.Total()/Record.Next(),6,Ice);
+                Label(FString::Printf(TEXT("%s   +%d XP"),Jack ? TEXT("Cleared the pump floor") :
+                    TEXT("Drew the creatures away"),Record.Fight),482,Top+119,26,407,White);
+                if (Record.Passage)
+                {
+                    const TCHAR* Task=Jack ? (Scout ? TEXT("Pulled the chain") : TEXT("Released the brake")) :
+                        TEXT("Found the release ring");
+                    Label(FString::Printf(TEXT("%s   +%d XP"),Task,Record.Passage),951,Top+119,26,425,Gold);
+                }
+            };
+            Row(270,true,XP.Jack);
+            Row(465,false,XP.Duchess);
+            Box(296,660,1080,1,{.14,.22,.28});
+            if (XP.Jack.GainedLevel() || XP.Duchess.GainedLevel())
+                Label(FString::Printf(TEXT("%s reached level %d in the service passage."),
+                    XP.Jack.GainedLevel() ? TEXT("Jack") : TEXT("Duchess"),
+                    XP.Jack.GainedLevel() ? XP.Jack.Level() : XP.Duchess.Level()),298,698,29,755,Gold);
+            Label(FString(Bag)+TEXT("    Close"),1300,698,29,152,White,true);
+            return;
+        }
+        Hint(P->Pad ? TEXT("B   Progress") : TEXT("I   Progress"),878,67);
+        if (N.ShowGain)
+        {
+            Box(306,762,1060,135,Ink);
+            Box(306,762,1060,2,Ice);
+            const TCHAR* Cause=!Inside ? TEXT("PUMP FLOOR CLEARED") :
+                Scout ? TEXT("DUCHESS FOUND THE RELEASE") : TEXT("JACK RELEASED THE BRAKE");
+            Label(Cause,350,783,26,665,Ice);
+            auto Gain=[](const TCHAR* Name,const Progression::Record& Record,bool Passage){
+                const int Amount=Passage ? Record.Passage : Record.Fight;
+                if (!Amount) return FString();
+                FString Line=FString::Printf(TEXT("%s   +%d XP"),Name,Amount);
+                if (Record.GainedLevel()) Line+=FString::Printf(TEXT("     Level %d reached"),Record.Level());
+                return Line;
+            };
+            Label(Gain(TEXT("Jack"),XP.Jack,Inside),350,830,32,440,XP.Jack.GainedLevel() ? Gold : White);
+            Label(Gain(TEXT("Duchess"),XP.Duchess,Inside),837,830,32,485,XP.Duchess.GainedLevel() ? Gold : White);
+            Label(P->Pad ? TEXT("A   Continue") : TEXT("E   Continue"),1154,783,25,174,White);
+        }
     }
     if (Office && N.Halted())
     {
