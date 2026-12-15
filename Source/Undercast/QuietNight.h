@@ -11,11 +11,12 @@ struct QuietNight
     enum Action { None, Forecast, Clock, Tools, Window, Clothes, Door, Lamp, Scarf, Bench,
                   Fence, Return, Neighbor, Driver, Shelter, Bus, Tunnel, Pipe, Back, Motor, Panel, Lift,
                   Desk, Kiosk };
-    enum Speaker { Jack, Woman, Operator, Service, Radio, Registrar };
+    enum Speaker { Jack, Woman, Operator, Service, Radio, Registrar, Duchess };
+    enum CompanionStatus { Unregistered, Property, Contestant };
     enum Route { Unknown, Searching, Replied, Together, Alone };
     enum Mode { Walk, Decide, Echo, Balance };
     enum Cue { Silent, Cry, Latch, Low, High, Wrong, Chord, Impact };
-    struct Line { Speaker Who; const char* Words; };
+    struct Line { Speaker Who; const char* Words; double Hold=0; };
     struct Spot { Action Id; double X, Y; const char* Name; };
     struct SpotList
     {
@@ -34,6 +35,7 @@ struct QuietNight
     bool Seen = false, Dressed = false, Tester = false, Found = false, Print = false;
     bool Met = false, Diagram = false, Powered = false;
     bool Scanning = false, Registered = false;
+    CompanionStatus Companion = Unregistered;
     int EchoIndex = 0, Dial = 0, Misses = 0;
     std::array<int,3> Wheels{0,0,0};
     std::vector<Line> Speech;
@@ -48,8 +50,7 @@ struct QuietNight
         const double DX = R.X-RingX, DY = (R.Y-RingY)/.766;
         return DX*DX+DY*DY < RingRadius*RingRadius;
     }
-    // The increment stops here, before the companion scan.
-    bool Halted() const { return Scene==Reception && Registered && !Talking(); }
+    bool Halted() const { return Scene==Reception && Registered && Companion==Contestant && !Talking(); }
     bool ShowRuins() const { return Scene==Ash || (Scene==Collapse && Time>=11.4); }
     bool BenchCatBehind(double FeetY) const
     {
@@ -58,7 +59,7 @@ struct QuietNight
     }
     bool Talking() const { return !Speech.empty(); }
     bool Carry() const { return Found || Scene==Collapse; }
-    void Say(Speaker Who, const char* Words) { Speech.push_back({Who,Words}); }
+    void Say(Speaker Who, const char* Words, double Hold=0) { Speech.push_back({Who,Words,Hold}); }
     void Go(SnowRescue& R, Place To, double X, double Y, int Direction=1)
     {
         Scene = To;
@@ -90,7 +91,10 @@ struct QuietNight
         case Station: Go(R,Station,164,649); break;
         case Reception:
             if (Halted()) { *this = {}; R = {}; break; }
+            // Once she has a record, retry lands at the completed desk.
+            if (Companion==Contestant) { Speech.clear(); break; }
             Registered = false;
+            Companion = Unregistered;
             Go(R,Reception,ArriveX,ArriveY);
             break;
         }
@@ -384,7 +388,12 @@ private:
         R.Moving=false;
         if (Talking())
         {
-            if (I.Use && !Reunion) Speech.erase(Speech.begin());
+            auto& Hold=Speech.front().Hold;
+            Hold=std::max(0.,Hold-Dt);
+            const bool Skip=I.Alt && Companion!=Unregistered;
+            if (Skip) Speech.clear();
+            else if (I.Use && !Reunion && !Hold) Speech.erase(Speech.begin());
+            if (Scene==Reception && Registered && !Talking()) AdvanceCompanion(Skip);
             return;
         }
         if (Screen==Decide)
@@ -518,7 +527,25 @@ private:
         Say(Registrar,"Jack Mercer. Recorded. Thank you for standing still.");
         Say(Jack,"Who's watching all this?");
         Say(Registrar,"Audience figures are not available at your tier.");
-        Say(Registrar,"Next: one unregistered companion. Please set her in the circle.");
-        Say(Jack,"She is not going to like that.");
+        Say(Registrar,"Next, the companion. Hold her still.");
+    }
+    void AdvanceCompanion(bool Skip)
+    {
+        if (Companion==Unregistered)
+        {
+            Companion=Property;
+            Sound=Latch;
+            Say(Service,"One domestic animal. Recording as personal property of...");
+        }
+        else if (Companion==Property)
+        {
+            Companion=Contestant;
+            Sound=Chord;
+            if (Skip) return;
+            Say(Duchess,"I waited in that tree for ages. Were you knitting a ladder?",1.2);
+            Say(Jack,"...Duchess? Did you just say that?",1.1);
+            Say(Duchess,"I did. And I'll sign my own form.");
+            Say(Service,"Property entry cancelled. Duchess registered independently.");
+        }
     }
 };
