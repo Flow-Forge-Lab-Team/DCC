@@ -1,5 +1,7 @@
 #include "ChapterCheckpoint.h"
+#include "ChapterSlot.h"
 #include "NightExercise.h"
+#include <chrono>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -167,8 +169,8 @@ static void invalid()
         {"place","tree"},{"place","end"},{"place","3"},{"place",""},{"route","4"},{"route","Alone"},
         {"rescue","yes"},{"found","1"},{"found","true"},{"powered",""}})
         refuse(with(good,key,value),E::OutOfRange);
-    refuse("undercast-checkpoint=2"+body,E::Unsupported);
-    refuse("undercast-checkpoint=2\nregistration=7\nend\n",E::Unsupported);
+    refuse("undercast-checkpoint=3"+body,E::Unsupported);
+    refuse("undercast-checkpoint=3\nregistration=7\nend\n",E::Unsupported);
     refuse("undercast-checkpoint=99999999999999999999"+body,E::Unsupported);
     refuse(with(good,"chapter","pump"),E::Unsupported);
     for (const auto& [key,value]:std::vector<std::pair<std::string,std::string>>{
@@ -191,8 +193,147 @@ static void invalid()
     s.Reunion=0; s.Found=true; assert(!CP::Snapshot(s));
 }
 
+// Drive real transitions with a disk slot, reopening it in a fresh session at
+// the lift doors, the completed desk and each change to the jacket.
+static void localRoute(const std::filesystem::path& dir,bool help)
+{
+    ChapterSlot slot;
+    slot.Open(dir,"writer");
+    assert(slot.Status==ChapterSlot::State::Empty);
+    Q n; SnowRescue r; NightExercise ex{help,!help};
+    bool arrived=false,registered=false;
+    int changes=0;
+    auto resume=[&]() {
+        ChapterSlot reader;
+        reader.Open(dir,"reader");
+        assert(reader.Status==ChapterSlot::State::Ready);
+        Q loaded; SnowRescue spawn;
+        reader.Advance(loaded,spawn,Dt,{0,0,true});
+        assert(durable(loaded,n) && loaded.Scene==Q::Reception && loaded.Screen==Q::Walk);
+        assert(loaded.Halted()==n.Halted() && loaded.Registered==n.Registered && loaded.Companion==n.Companion);
+        assert(!loaded.Talking() && !loaded.Scanning && !loaded.Scan && loaded.Sound==Q::Silent);
+        assert(loaded.Gear.Equipped()==n.Gear.Equipped() && loaded.Gear.Constitution()==n.Gear.Constitution());
+        if (!n.Registered) assert(spawn.X==Q::ArriveX && spawn.Y==Q::ArriveY);
+        else
+        {
+            assert(loaded.InRing(spawn));
+            loaded.Advance(spawn,Dt,{0,0,true});
+            assert(loaded.Scene==Q::Underworks && !loaded.Encounter.Scrap);
+        }
+    };
+    for (int tick=0;tick<300*30 && n.Scene!=Q::Underworks;++tick)
+    {
+        bool worn=n.Gear.Equipped();
+        slot.Advance(n,r,Dt,ex.Next(n,r,Dt));
+        slot.Save(n,false);
+        if (n.Scene!=Q::Reception) continue;
+        if (!arrived) { resume(); arrived=true; }
+        if (!registered && n.Halted()) { resume(); registered=true; }
+        if (n.Scanning || n.Talking()) assert(!CP::Capture(n));
+        if (worn!=n.Gear.Equipped()) { resume(); ++changes; }
+    }
+    assert(arrived && registered && changes==3 && n.Scene==Q::Underworks);
+    assert(!CP::Snapshot(n));
+    n.Gear.SetEquipped(Equipment::Owner,false);
+    slot.Save(n,true);
+    Q title; SnowRescue spawn;
+    ChapterSlot reader;
+    reader.Open(dir,"restart");
+    Q::Input use{0,0,true},fresh{0,0,false,true};
+    reader.Advance(title,spawn,Dt,fresh);
+    assert(reader.ConfirmNew && title.Scene==Q::Prologue);
+    reader.Advance(title,spawn,Dt,use);
+    assert(!reader.ConfirmNew && title.Scene==Q::Prologue);
+    reader.Advance(title,spawn,Dt,use);
+    assert(title.Halted() && title.Gear.Constitution()==14 && durable(title,n));
+    title.Retry(spawn);
+    reader.Advance(title,spawn,Dt,fresh);
+    reader.Advance(title,spawn,Dt,fresh);
+    assert(title.Scene==Q::Escape && !title.Registered && title.Choice==Q::Unknown);
+    title.Advance(spawn,2,{});
+    title.Advance(spawn,Dt,use);
+    reader.Save(title,false);
+    ChapterSlot replaced;
+    replaced.Open(dir,"new");
+    title={};
+    replaced.Advance(title,spawn,Dt,use);
+    assert(title.Scene==Q::Home && !title.Gear.Equipped() && !title.Dressed);
+}
+
+static void localFailures(const std::filesystem::path& dir)
+{
+    namespace fs=std::filesystem;
+    using State=ChapterSlot::State;
+    using Notice=ChapterSlot::Notice;
+    ChapterSlot slot;
+    slot.Open(dir,"test");
+    Q n; SnowRescue r;
+    n.Go(r,Q::Home,665,520);
+    slot.Save(n,false);
+    const auto file=dir/"opening.sav";
+    auto bytes=[&] {
+        std::ifstream in(file,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in),{});
+    };
+    auto write=[&](const std::string& data) { std::ofstream(file,std::ios::binary)<<data; };
+    const auto initial=bytes();
+    assert(initial==CP::Snapshot(n));
+    n.Tester=true;
+    // An actual open failure in the staging area, followed by a manual retry.
+    fs::create_directory(dir/"test.tmp");
+    slot.Save(n,false);
+    assert(slot.Message==Notice::Failed && bytes()==initial);
+    fs::remove(dir/"test.tmp");
+    slot.Save(n,true);
+    assert(slot.Message==Notice::Saved && bytes()==CP::Snapshot(n));
+    ChapterSlot restarted;
+    restarted.Open(dir,"restart");
+    Q restored;
+    restarted.Advance(restored,r,Dt,{0,0,true});
+    assert(restored.Scene==Q::Home && restored.Tester);
+    // A second session must not replace a newer successful save.
+    n.Seen=true;
+    restarted.Save(n,false);
+    slot.Save(n,true);
+    assert(slot.Message==Notice::Failed && bytes()==CP::Snapshot(n));
+    for (const auto& [data,want]:std::vector<std::pair<std::string,State>>{
+        {"",State::Damaged},{initial.substr(0,50),State::Damaged},
+        {std::string(CP::MaxBytes+1,'x'),State::Damaged},
+        {"undercast-checkpoint=99\nend\n",State::Unsupported},
+        {with(initial,"registered","yes"),State::Damaged},
+        {with(initial,"opening.jacket","yes"),State::Damaged}})
+    {
+        write(data);
+        slot.Save(n,true); // Changed under the running game.
+        assert(slot.Message==Notice::Failed && bytes()==data);
+        ChapterSlot damaged;
+        damaged.Open(dir,"restart");
+        assert(damaged.Status==want);
+        Q start;
+        damaged.Advance(start,r,Dt,{0,0,true});
+        assert(start.Scene==Q::Escape);
+        damaged.Save(n,false);
+        damaged.Save(n,true);
+        assert(bytes()==data);
+    }
+}
+
+static void localSaves()
+{
+    namespace fs=std::filesystem;
+    const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto dir=fs::temp_directory_path()/("undercast-slot-"+std::to_string(stamp));
+    assert(fs::create_directory(dir));
+    localRoute(dir/"gate",true);
+    localRoute(dir/"lift",false);
+    localFailures(dir/"failures");
+    fs::remove_all(dir);
+    printf("Local save tests passed (two routes, registration, gear, restart, failed and protected writes)\n");
+}
+
 int main()
 {
+    localSaves();
     routes();
     clean();
     invalid();

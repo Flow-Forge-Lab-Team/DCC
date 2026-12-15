@@ -11,7 +11,7 @@ The default offline Mac game now runs from the apartment to the lift. Take a min
 | Retry area, replay chapter at ending | R | Top face button |
 | Quit | Escape | |
 
-Approaching quickly can startle Duchess. Give her time or coax her closer. Watch her paws after the collapse. If she hides, stop by the bench and let her settle. The retry key preserves items and decisions in this session. During the collapse it returns to the rescue. Closing the app starts a fresh chapter next time.
+Approaching quickly can startle Duchess. Give her time or coax her closer. Watch her paws after the collapse. If she hides, stop by the bench and let her settle. The retry key preserves items and decisions in this session. During the collapse it returns to the rescue. After quitting, [resume or start a new game](saves.md) from the opening screen. Use F5 or the left shoulder to save when prompted.
 
 ## Routes
 

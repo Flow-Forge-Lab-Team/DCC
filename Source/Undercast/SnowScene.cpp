@@ -6,6 +6,7 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
@@ -32,6 +33,24 @@ void ASnowWalker::BeginPlay()
         !FParse::Param(FCommandLine::Get(),TEXT("Rescue"));
     Ambience = UGameplayStatics::SpawnSound2D(this,Road,Chapter ? .08f : .3f);
     if (!Chapter) return;
+    const auto* Args=FCommandLine::Get();
+    FString Directory;
+    if (FParse::Param(Args,TEXT("SaveTest")) || FParse::Param(Args,TEXT("ResumeTest")) ||
+        FParse::Param(Args,TEXT("FreshTest")))
+        Directory=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("SaveExercise"));
+    else if (!GIsEditor && !FApp::IsUnattended() && !FParse::Param(Args,TEXT("NightTest")) &&
+             !FParse::Param(Args,TEXT("PumpTest")) && !FParse::Param(Args,TEXT("DumpMovie")))
+        Directory=FString(FPlatformProcess::UserSettingsDir())/TEXT("Undercast/Saved/SaveGames");
+    if (!Directory.IsEmpty())
+    {
+        // Use Unreal's stable user location even when launched from a new staged app.
+        const auto Session=FGuid::NewGuid().ToString();
+#if PLATFORM_WINDOWS
+        Slot.Open(*Directory,TCHAR_TO_UTF8(*Session));
+#else
+        Slot.Open(TCHAR_TO_UTF8(*Directory),TCHAR_TO_UTF8(*Session));
+#endif
+    }
     Effects.Add(nullptr);
     for (auto Name : {TEXT("CatCall"),TEXT("Slide"),TEXT("TapLow"),TEXT("TapHigh"),
                       TEXT("Miss"),TEXT("Answer"),TEXT("CityFall")})
@@ -65,6 +84,8 @@ void ASnowWalker::Tick(float Delta)
         Press(EKeys::F)||Press(EKeys::Gamepad_FaceButton_Left),
         Press(EKeys::R)||Press(EKeys::Gamepad_FaceButton_Top),
         Press(EKeys::I)||Press(EKeys::Gamepad_FaceButton_Right)};
+    const bool Manual=Press(EKeys::F5) || Press(EKeys::Gamepad_LeftShoulder);
+    if (Manual) Pad=Press(EKeys::Gamepad_LeftShoulder);
     const bool Paused=Night.Screen==FNight::Inventory;
     if (Chapter && !Paused && PumpTick(*PC,Dt,I)) return;
     const auto Before = Story;
@@ -73,6 +94,36 @@ void ASnowWalker::Tick(float Delta)
     {
         double StepTime=Dt;
 #if !UE_BUILD_SHIPPING
+        const bool Fresh=FParse::Param(FCommandLine::Get(),TEXT("FreshTest"));
+        if (Fresh || FParse::Param(FCommandLine::Get(),TEXT("ResumeTest")))
+        {
+            // Boot a second process and drive the actual title bindings. A
+            // leaked resume press at the finished desk would enter combat.
+            const bool TestPad=FParse::Param(FCommandLine::Get(),TEXT("NightPad"));
+            const FKey Key=Fresh ? (TestPad ? EKeys::Gamepad_FaceButton_Left : EKeys::F)
+                                 : (TestPad ? EKeys::Gamepad_FaceButton_Bottom : EKeys::E);
+            ++Trial;
+            if (Trial==5) FScreenshotRequest::RequestScreenshot(TEXT("SaveTitle"),false,true);
+            if (Trial==10 || Trial==11 || (Fresh && (Trial==20 || Trial==21)))
+                PC->InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,Key,
+                    Trial%2 ? IE_Released : IE_Pressed,FPlatformTime::Cycles64()));
+            if (Trial==16 && Fresh && Slot.ConfirmNew)
+                FScreenshotRequest::RequestScreenshot(TEXT("SaveConfirm"),false,true);
+            if (Trial==26)
+            {
+                const bool Passed=Slot.Status==ChapterSlot::State::Ready && Pad==TestPad &&
+                    (Fresh ? Night.Scene==FNight::Escape && !Night.Registered && !Night.Gear.Equipped()
+                           : Night.Halted() && Night.Choice==FNight::Together && Night.Tester &&
+                             Night.Gear.Equipped() && Night.Gear.Constitution()==14);
+                if (Passed)
+                {
+                    UE_LOG(LogTemp,Display,TEXT("Save restart test passed (%s, %s)"),
+                        Fresh ? TEXT("new game") : TEXT("resume"),TestPad ? TEXT("gamepad") : TEXT("keyboard"));
+                    FPlatformMisc::RequestExit(false);
+                }
+                else FPlatformMisc::RequestExitWithStatus(false,1);
+            }
+        }
         if (FParse::Param(FCommandLine::Get(),TEXT("NightTest")))
         {
             bool Film=FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
@@ -90,6 +141,8 @@ void ASnowWalker::Tick(float Delta)
                 };
                 Queue(TestPad ? EKeys::Gamepad_FaceButton_Bottom : EKeys::E,I.Use);
                 Queue(TestPad ? EKeys::Gamepad_FaceButton_Right : EKeys::I,I.Bag);
+                if (FParse::Param(FCommandLine::Get(),TEXT("SaveTest")))
+                    Queue(TestPad ? EKeys::Gamepad_LeftShoulder : EKeys::F5,Route.Jacket==NightExercise::Finished);
                 I.Use=Keys.Use;
                 I.Bag=Keys.Bag;
             }
@@ -161,7 +214,17 @@ void ASnowWalker::Tick(float Delta)
                 Pad==TestPad) Done+=StepTime;
         }
 #endif
-        Night.Advance(Story,StepTime,I);
+        Slot.Advance(Night,Story,StepTime,I);
+        Slot.Save(Night,Manual);
+        if (Manual && Slot.Message==ChapterSlot::Notice::Saved && ChapterCheckpoint::Safe(Night))
+        {
+            SavedFor=2;
+#if !UE_BUILD_SHIPPING
+            if (FParse::Param(FCommandLine::Get(),TEXT("SaveTest")) && Night.Halted() && Night.Gear.Equipped())
+                UE_LOG(LogTemp,Display,TEXT("Manual save test passed"));
+#endif
+        }
+        else SavedFor=FMath::Max(0.,SavedFor-Dt);
         const bool InBag=Night.Screen==FNight::Inventory;
         if (Ambience && Paused!=InBag) Ambience->SetPaused(InBag);
         if (Previous!=Night.Scene || (I.Retry && !Paused && !InBag))
@@ -397,7 +460,24 @@ void ASnowHUD::DrawHUD()
         Box(78,794,4,102,Gold);
         Label(TEXT("UNDERCAST      /      02:17"),112,787,27,850,Gold);
         Label(TEXT("The Last Quiet Night"),108,821,64,950,White);
-        Hint(P->Pad ? TEXT("A    Wake up") : TEXT("E    Wake up"),1450,846);
+        using State=ChapterSlot::State;
+        if (P->Slot.Status==State::Ready)
+        {
+            if (P->Slot.ConfirmNew)
+            {
+                Label(TEXT("Replace your save at the next checkpoint?"),1280,793,28,680,White,true);
+                Hint(TEXT("E / A    Cancel         F / X    Replace"),1280,870);
+            }
+            else Hint(TEXT("E / A    Resume         F / X    New game"),1280,846);
+        }
+        else if (P->Slot.Status!=State::Disabled && !P->Slot.Writable())
+        {
+            Label(P->Slot.Status==State::Unsupported ? TEXT("Save needs another game version") :
+                  P->Slot.Status==State::Damaged ? TEXT("Save damaged   /   File kept") :
+                  TEXT("Cannot read save   /   Check access"),1280,793,28,680,White,true);
+            Hint(TEXT("E / A    Play without saving"),1280,870);
+        }
+        else Hint(P->Pad ? TEXT("A    Wake up") : TEXT("E    Wake up"),1450,846);
         return;
     }
     if (Falling && !N.ShowRuins())
@@ -725,6 +805,15 @@ void ASnowHUD::DrawHUD()
                 TEXT("End of chapter     /     E   Continue     /     R   Play again"),836,860,27,1100,Gold,true);
         }
         return;
+    }
+    if (Chapter && P->Slot.Status!=ChapterSlot::State::Disabled && ChapterCheckpoint::Safe(N))
+    {
+        const TCHAR* Save=P->Pad ? TEXT("LB   Save") : TEXT("F5   Save");
+        if (!P->Slot.Writable()) Save=TEXT("Saving disabled");
+        else if (P->Slot.Message==ChapterSlot::Notice::Failed)
+            Save=P->Pad ? TEXT("Save failed   /   LB   Retry") : TEXT("Save failed   /   F5   Retry");
+        else if (P->SavedFor>0 && P->Slot.Message==ChapterSlot::Notice::Saved) Save=TEXT("Saved");
+        Hint(Save,1445,N.Halted() || N.Time>=5 ? 67 : 128);
     }
     if (Office && N.Halted())
     {

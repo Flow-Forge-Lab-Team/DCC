@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
+#include "ChapterSlot.h"
 #include "NightExercise.h"
 #include "PumpExercise.h"
 #include "SnowScene.generated.h"
@@ -17,6 +18,8 @@ public:
     void Tick(float Delta) override;
     SnowRescue Story;
     QuietNight Night;
+    ChapterSlot Slot;
+    double SavedFor = 0;
     bool Chapter = false;
     TArray<FVector> Tracks;
     double Clock = 0;
