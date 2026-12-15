@@ -2,6 +2,11 @@
 #include "Mac/MacSystemIncludes.h"
 #import <GameController/GameController.h>
 
+#if !UE_BUILD_SHIPPING
+static NSString* SampleCurrent;
+static NSString* SampleFirst;
+#endif
+
 static bool IsPlayStation(NSString* Category)
 {
     return [Category isEqualToString:GCProductCategoryDualSense] ||
@@ -12,8 +17,18 @@ bool SpillwayPad::CurrentPlayStation()
 {
     @autoreleasepool
     {
-        GCController* Active=GCController.current ?: GCController.controllers.firstObject;
-        return IsPlayStation(Active.productCategory);
+        NSString* Active=nil;
+        NSString* First=nil;
+#if !UE_BUILD_SHIPPING
+        Active=SampleCurrent;
+        First=SampleFirst;
+        if (!First)
+#endif
+        {
+            Active=GCController.current.productCategory;
+            if (!Active) First=GCController.controllers.firstObject.productCategory;
+        }
+        return IsPlayStation(Active ?: First);
     }
 }
 
@@ -40,7 +55,7 @@ void SpillwayPads::Read(int Frame)
             [P.leftThumbstick.xAxis setValue:(Frame>=34 && Frame<42) || (Frame>=362 && Frame<430) ||
                 (Frame>=466 && Frame<500) ? 1 : Frame>=613 && Frame<624 ? -1 : 0];
             [P.leftThumbstick.yAxis setValue:Frame>=362 && Frame<430 ? -1 : 0];
-            [P.buttonX setValue:Frame==65 || Frame==136 || Frame==205 || Frame==284 || Frame==626];
+            [P.buttonX setValue:Frame==65 || Frame==136 || Frame==205 || Frame==284 || Frame==626 || Frame==719];
             [P.buttonY setValue:Frame==644];
             [P.rightShoulder setValue:Frame==117 || Frame==186 || Frame==265 || Frame==645];
             [Q.buttonMenu setValue:(Frame>=30 && Frame<=33) || Frame==351 || Frame==571];
@@ -53,6 +68,7 @@ void SpillwayPads::Read(int Frame)
         }
         else Devices=GCController.controllers;
         Pad A,B;
+        SampleCurrent=SampleFirst=nil;
         for (GCController* C in Devices)
         {
             auto* P=C.extendedGamepad;
@@ -66,8 +82,15 @@ void SpillwayPads::Read(int Frame)
             NSString* Category=C.productCategory;
             // Generic writable snapshots have no manufacturer. Exercise the
             // same classification with a mixed pair, then a lone DualShock.
-            if (Frame) Category=Frame>=578 ? GCProductCategoryDualShock4 :
-                Primary ? GCProductCategoryXboxOne : GCProductCategoryDualSense;
+            if (Frame)
+            {
+                Category=Frame>=578 ? GCProductCategoryDualShock4 :
+                    Primary ? GCProductCategoryXboxOne : GCProductCategoryDualSense;
+                if (!SampleFirst) SampleFirst=Category;
+                // The second pad is current while both are connected. A
+                // lone pad exercises the fallback when there is no current pad.
+                if (Devices.count==2 && !Primary) SampleCurrent=Category;
+            }
             Next.PlayStation=IsPlayStation(Category);
             Next.Horizontal=P.leftThumbstick.xAxis.value;
             Next.Vertical=-P.leftThumbstick.yAxis.value;

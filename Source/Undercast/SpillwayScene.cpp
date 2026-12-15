@@ -85,7 +85,8 @@ void ASnowWalker::DrillTest(APlayerController& PC)
             FPlatformMisc::RequestExitWithStatus(false,1);
         }
     };
-    if (Frame==7) Require(Menu && Pads.One.Device && !Pads.Two.Device);
+    if (Frame==7) Require(Menu && Pads.One.Device && !Pads.Two.Device && !SpillwayPad::CurrentPlayStation());
+    if (Frame==35) Require(!Pads.One.PlayStation && SpillwayPad::CurrentPlayStation());
     if (Frame==9) Require(Menu && !Pads.One.Device && !Pads.Two.Device);
     if (Frame==10) { Require(Menu && Pads.One.Device && Pads.Two.Device); PausedAt=Night.Time; }
     if (!GIsDumpingMovie && (Frame==7 || Frame==9 || Frame==12))
@@ -135,10 +136,12 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     if (Frame==695) Require(!Second && !Pads.One.Device && !Pads.Two.Device && Drill.Time>1.3);
     if (Frame==706) Require(!Second && Pads.One.PlayStation && Pad && Drill.Time>1.5);
     Key(712,EKeys::Tab);
-    Key(718,EKeys::F);
+    if (Frame==719 && !GIsDumpingMovie)
+        FScreenshotRequest::RequestScreenshot(TEXT("ChapterPad"),false,true);
     if (Frame==720)
     {
-        if (InDrill || Menu || InRoom || Slot.ConfirmNew || Night.Time!=PausedAt || Night.Scene!=QuietNight::Prologue)
+        if (InDrill || Menu || InRoom || Slot.ConfirmNew || Night.Time!=PausedAt || Night.Scene!=QuietNight::Prologue ||
+            !Pad || !SpillwayPad::CurrentPlayStation())
             return Require(false);
         UE_LOG(LogTemp,Display,TEXT("Spillway test passed (mixed pads, keyboard pair, reconnect, four takes, HUD toggle, AI handoff, crossfire, chapter untouched)"));
         FPlatformMisc::RequestExit(false);
