@@ -34,6 +34,8 @@ A dodge is protected for its whole length. Long cyan streaks show the bound and 
 
 ### Motion review
 
+[Watch the updated combat motion clip](sump/Motion.mp4). The silent 28-second clip uses 672 consecutive 1280 × 720 frames at 24 fps from the updated `-PumpTest -DumpMovie` route, covering Wave 2 (gamepad) through the pump choice into Wave 3 (keyboard) so strike wind-up, confirmed contact, recoil, recovery, dodge/evade timing and Royal distraction can be reviewed in motion against active Cindermaw and Bellcap hazards.
+
 These untouched 1920 × 1080 frames come from `scripts/mac --test` (`-PumpTest`, alternating gamepad and keyboard waves) after rebuilding `Fight.png` and `Fight.bin` in Blender. All six packaged checks (`Snow`, `Rescue`, `Apartment`, `Portrait`, `Night` and `Pump`) passed with the same portable route step counts and timings as before.
 
 | [Strike wind-up](sump/Windup.png) | [Confirmed contact](sump/Attack.png) |
