@@ -80,7 +80,7 @@ if [[ ${1:-} == --test ]]; then
       args=(-NightPad)
       clue=keeper
       if [[ $stop == wheel ]]; then
-        args=(-Keyboard)
+        args=(-Keyboard -Mechanical)
         history=-MaintenanceRoute
         clue=wheel
       fi
@@ -117,8 +117,18 @@ if [[ ${1:-} == --test ]]; then
       "$app/Contents/MacOS/Undercast" -LLM -NightTest -SaveTest "${args[@]}" "$history" \
         -UserDir="$exercise" -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
         -NoSplash -NoSound -stdout > "$log" 2>&1
-      grep -F 'blocked passage' "$log"
+      solution=scouted
+      if [[ $stop == wheel ]]; then solution=bypassed; fi
+      grep -F 'Night test passed' "$log"
       grep -Fx 'landing.clues=both' "$slot"
+      grep -Fx "landing.passage=$solution" "$slot"
+      cp "$slot" "$session/gallery-$stop"
+      log="$session/gallery-$stop.log"
+      "$app/Contents/MacOS/Undercast" -LLM -ResumeTest -GalleryResume "${args[@]}" "$history" \
+        -UserDir="$exercise" -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+        -NoSplash -NoSound -stdout > "$log" 2>&1
+      grep -F 'Save restart test passed (gallery' "$log"
+      cmp "$slot" "$session/gallery-$stop"
     fi
     mv "$exercise" "$session/save-test-$stop"
   done

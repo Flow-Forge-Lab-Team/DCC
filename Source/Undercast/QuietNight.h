@@ -16,7 +16,9 @@ struct QuietNight
     enum Speaker { Jack, Woman, Operator, Service, Radio, Registrar, Duchess, Keeper };
     enum CompanionStatus { Unregistered, Property, Contestant };
     enum Route { Unknown, Searching, Replied, Together, Alone };
-    enum Mode { Walk, Decide, Echo, Balance, Inventory };
+    enum Mode { Walk, Decide, Echo, Balance, Inventory, ChoosePassage, Scouting, Returning,
+                Recalling, PullRing, Wind, Release, RaisingByRing, RaisingByBrake };
+    enum Solution { Blocked, Scouted, Bypassed };
     enum Cue { Silent, Cry, Latch, Low, High, Wrong, Chord, Impact };
     struct Line { Speaker Who; const char* Words; double Hold=0; };
     struct Spot { Action Id; double X, Y; const char* Name; };
@@ -38,6 +40,7 @@ struct QuietNight
     bool Met = false, Diagram = false, Powered = false;
     bool Scanning = false, Registered = false;
     bool HeardRequest = false, InspectedWheel = false;
+    Solution PassageBy = Blocked;
     Equipment Gear;
     PumpRoom Encounter=PumpRoom::FirstFloor();
     CompanionStatus Companion = Unregistered;
@@ -61,7 +64,15 @@ struct QuietNight
         return Scene==Underworks && Encounter.IsStory() && Encounter.State==PumpRoom::Won
             && I.Use && !I.Retry;
     }
-    void EnterLanding(SnowRescue& R) { Go(R,Landing,323,655,0); }
+    bool Raising() const { return Screen==RaisingByRing || Screen==RaisingByBrake; }
+    bool Away() const { return Screen==Scouting || Screen==Returning || Screen==Recalling; }
+    static constexpr double ScoutSeconds = 1.55, RaiseSeconds = 1.45;
+    void EnterLanding(SnowRescue& R)
+    {
+        PuzzleTime=0;
+        if (PassageBy==Blocked) Go(R,Landing,323,655,0);
+        else Go(R,Landing,836,641,6);
+    }
     bool ShowRuins() const { return Scene==Ash || (Scene==Collapse && Time>=11.4); }
     bool BenchCatBehind(double FeetY) const
     {
@@ -69,7 +80,7 @@ struct QuietNight
         return Scene==Ash && FeetY>=BenchY && (!Found || Reunion>LeapSeconds/2);
     }
     bool Talking() const { return !Speech.empty(); }
-    bool Carry() const { return Found || Scene==Collapse; }
+    bool Carry() const { return (Found && !Away()) || Scene==Collapse; }
     void Say(Speaker Who, const char* Words, double Hold=0) { Speech.push_back({Who,Words,Hold}); }
     void Go(SnowRescue& R, Place To, double X, double Y, int Direction=1)
     {
@@ -132,9 +143,10 @@ struct QuietNight
         case Reception: Out = {{{{Desk,940,470,Scanning?"Ask about the circle":"Begin the scan"},
             {Kiosk,1480,665,"Read the terminal"}}}, 2}; break;
         case Landing:
+            if (PassageBy!=Blocked) break;
             Out = {{{{Resident,1260,514,"Talk to the pump keeper"},
                 {Waterwheel,225,501,"Inspect the waterwheel"},
-                {Passage,880,493,"Check the service grate"}}}, 3};
+                {Passage,783,525,"Check the service grate"}}}, 3};
             break;
         default: break;
         }
@@ -165,6 +177,7 @@ struct QuietNight
         case Station: return Powered || Choice==Together ? Lift : !Diagram ? Motor : Panel;
         case Reception: return Registered ? None : Desk;
         case Landing:
+            if (PassageBy!=Blocked) return None;
             if (!HeardRequest && (Choice==Together || InspectedWheel)) return Resident;
             return InspectedWheel ? Passage : Waterwheel;
         default: return None;
@@ -172,6 +185,7 @@ struct QuietNight
     }
     const char* Objective() const
     {
+        if (Scene==Landing && PassageBy!=Blocked) return "Inside the pump gallery";
         switch (Goal())
         {
         case Resident: return "Meet the pump keeper by the bridge";
@@ -363,9 +377,13 @@ struct QuietNight
             }
             break;
         case Passage:
-            Say(Jack,HeardRequest && InspectedWheel
-                ? "Service passage. The grate's jammed shut. The drive is on the other side."
-                : "That grate's stuck. Water's still getting through.");
+            if (PassageBy!=Blocked) break;
+            if (HeardRequest && InspectedWheel)
+            {
+                Screen=ChoosePassage;
+                Say(Jack,"Grate's jammed. I can try the winch. Think you can get along that pipe?");
+            }
+            else Say(Jack,"That grate's stuck. Water's still getting through.");
             break;
         case Kiosk:
             Say(Service,"Welcome, contestant. Merchandise unlocks after your first broadcast.");
@@ -390,7 +408,12 @@ struct QuietNight
     bool Clear(double X, double Y) const
     {
         // Keep both feet on the quay, between the canal lip and the near pipes.
-        if (Scene==Landing) return X>=115 && X<=1555 && Y>=477 && Y<=765;
+        if (Scene==Landing)
+        {
+            if (PassageBy!=Blocked) return X>=160 && X<=1512 && Y>=470 && Y<=762;
+            if (Raising() && PuzzleTime>=RaiseSeconds && X>=852 && X<=910 && Y>=280 && Y<477) return true;
+            return X>=115 && X<=1555 && Y>=477 && Y<=765;
+        }
         if (Scene==Ash)
         {
             if (Y<335 && X<1340) return false;
@@ -461,6 +484,72 @@ struct QuietNight
         }
     }
 private:
+    void AdvancePassage(SnowRescue& R,double Dt,Input I)
+    {
+        const bool Leave=I.X!=0 || I.Y!=0;
+        if (Away())
+        {
+            if (I.Alt || Leave) Screen=Recalling;
+            if (Screen==Scouting)
+            {
+                PuzzleTime=std::min(ScoutSeconds,PuzzleTime+Dt);
+                if (PuzzleTime==ScoutSeconds)
+                {
+                    Screen=Returning;
+                    Sound=High;
+                    Say(Duchess,"A brass ring behind the bars! Pull the little chain by your feet.");
+                }
+            }
+            else
+            {
+                PuzzleTime=std::max(0.,PuzzleTime-Dt);
+                if (!PuzzleTime) Screen=Screen==Returning ? PullRing : ChoosePassage;
+            }
+            return;
+        }
+        if (Raising())
+        {
+            // Extend the footbridge, then walk onto it together. Only arrival
+            // in the gallery commits the route and moves the retry point.
+            if (PuzzleTime<RaiseSeconds)
+            {
+                PuzzleTime=std::min(RaiseSeconds,PuzzleTime+Dt);
+                if (PuzzleTime==RaiseSeconds)
+                    Say(Keeper,Screen==RaisingByRing ? "She found the old release! Mind the wet boards."
+                        : "You took the weight off the brake! We thought that winch was dead.");
+                return;
+            }
+            const double DX=std::clamp(881-R.X,-185*Dt,185*Dt);
+            const double DY=DX ? 0 : -std::min(R.Y-280,185*.766*Dt);
+            R.X+=DX; R.Y+=DY;
+            R.Moving=true; R.Distance+=std::abs(DX)+std::abs(DY)/.766;
+            R.Facing=SnowRescue::Octant8(DX,DY);
+            if (R.Y<=280)
+            {
+                PassageBy=Screen==RaisingByRing ? Scouted : Bypassed;
+                EnterLanding(R);
+                Sound=Chord;
+            }
+            return;
+        }
+        if (Leave) { Screen=Walk; return; }
+        if (I.Use && Screen==ChoosePassage)
+        {
+            Screen=Scouting; PuzzleTime=0; Sound=Cry;
+        }
+        else if (I.Alt && (Screen==ChoosePassage || Screen==PullRing))
+        {
+            Screen=Wind;
+            Say(Jack,"Brake's carrying the whole gate. Wind the red wheel first, then trip the brake.");
+        }
+        else if (Screen==Wind && I.Use) { Screen=Release; Sound=Low; }
+        else if ((Screen==PullRing && I.Use) || (Screen==Release && I.Alt))
+        {
+            Screen=Screen==PullRing ? RaisingByRing : RaisingByBrake;
+            PuzzleTime=0; Sound=Latch;
+        }
+        else if (Screen==Wind && I.Alt) Screen=ChoosePassage;
+    }
     void AdvanceStep(SnowRescue& R, double Dt, Input I)
     {
         double Previous=Time;
@@ -476,6 +565,11 @@ private:
             if (Skip) Speech.clear();
             else if (I.Use && !Reunion && !Hold) Speech.erase(Speech.begin());
             if (Scene==Reception && Registered && !Talking()) AdvanceCompanion(Skip);
+            return;
+        }
+        if (Scene==Landing && Screen!=Walk)
+        {
+            AdvancePassage(R,Dt,I);
             return;
         }
         if (Screen==Decide)
