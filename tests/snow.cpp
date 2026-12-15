@@ -64,4 +64,5 @@ int main()
     assert(r.Stage == Beat::Safe && !r.Called);
     r = {};
     assert(r.Opening && !r.Near() && !r.Called && r.Distance == 0 && r.Stage == Beat::Search);
+    return 0;
 }

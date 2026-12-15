@@ -113,4 +113,5 @@ int main()
     n.Go(r,Q::Station,1102,422);
     n.Advance(r,.05,use);
     assert(n.Scene==Q::Station && !n.Powered && n.Goal()==Q::Motor);
+    return 0;
 }

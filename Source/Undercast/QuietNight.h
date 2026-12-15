@@ -16,6 +16,13 @@ struct QuietNight
     enum Cue { Silent, Cry, Latch, Low, High, Wrong, Chord, Impact };
     struct Line { Speaker Who; const char* Words; };
     struct Spot { Action Id; double X, Y; const char* Name; };
+    struct SpotList
+    {
+        std::array<Spot, 6> Items{};
+        int Count = 0;
+        const Spot* begin() const { return Items.data(); }
+        const Spot* end() const { return Items.data() + Count; }
+    };
     struct Input { double X=0, Y=0; bool Use=false, Alt=false, Retry=false; };
 
     Place Scene = Prologue;
@@ -71,32 +78,37 @@ struct QuietNight
         }
     }
 
-    std::vector<Spot> Spots() const
+    SpotList Spots() const
     {
+        SpotList Out;
         switch (Scene)
         {
-        case Home: return {{Forecast,331,452,"Listen to the forecast"}, {Clock,535,363,"Check the clock"},
+        case Home: Out = {{{{Forecast,331,452,"Listen to the forecast"}, {Clock,535,363,"Check the clock"},
             {Tools,321,691,Tester?"Toolbox":"Take the pocket tester"}, {Window,1155,383,"Look out the window"},
-            {Clothes,1350,447,Dressed?"Check pockets":"Grab jacket and clogs"}, {Door,1498,485,"Go downstairs"}};
-        case Ash: return {{Lamp,454,613,"Inspect the fallen lamp"}, {Scarf,978,751,"Examine the scarf"},
+            {Clothes,1350,447,Dressed?"Check pockets":"Grab jacket and clogs"}, {Door,1498,485,"Go downstairs"}}}, 6}; break;
+        case Ash: Out = {{{{Lamp,454,613,"Inspect the fallen lamp"}, {Scarf,978,751,"Examine the scarf"},
             {Bench,1410,610,Found?"Look beneath the bench":"Call softly"}, {Fence,1492,272,"Through the fence"},
-            {Pipe,360,468,Choice==Searching?"Listen at the pipe":"Look at the foundation"}};
-        case Crossing: return {{Return,85,665,"Back to the courtyard"},{Neighbor,526,510,"Talk to the woman"},
+            {Pipe,360,468,Choice==Searching?"Listen at the pipe":"Look at the foundation"}}}, 5}; break;
+        case Crossing: Out = {{{{Return,85,665,"Back to the courtyard"},{Neighbor,526,510,"Talk to the woman"},
             {Shelter,212,548,"Inspect the shelter"}, {Bus,809,396,"Search the bus"},
-            {Driver,1070,435,"Talk to the driver"}, {Tunnel,1470,348,"Follow the tracks"}};
-        case Station: return {{Back,98,646,"Back to the bus"}, {Motor,484,636,"Inspect the winch"},
-            {Panel,1356,586,"Open the control box"}, {Lift,1102,422,"Call the lift"}};
-        default: return {};
+            {Driver,1070,435,"Talk to the driver"}, {Tunnel,1470,348,"Follow the tracks"}}}, 6}; break;
+        case Station: Out = {{{{Back,98,646,"Back to the bus"}, {Motor,484,636,"Inspect the winch"},
+            {Panel,1356,586,"Open the control box"}, {Lift,1102,422,"Call the lift"}}}, 4}; break;
+        default: break;
         }
+        return Out;
     }
     Action Nearby(const SnowRescue& R) const
     {
         Action Id = None;
-        double Best = 157;
-        for (auto P : Spots())
+        double BestSq = 157.0 * 157.0;
+        constexpr double InvSpotDepth = 1.0 / 0.72;
+        for (const auto& P : Spots())
         {
-            double D = std::hypot(R.X-P.X,(R.Y-P.Y)/.72);
-            if (D<Best) { Best=D; Id=P.Id; }
+            const double DX = R.X - P.X;
+            const double DY = (R.Y - P.Y) * InvSpotDepth;
+            const double DSq = DX * DX + DY * DY;
+            if (DSq < BestSq) { BestSq = DSq; Id = P.Id; }
         }
         return Id;
     }
@@ -279,11 +291,46 @@ struct QuietNight
         }
     }
 
-    int Note() const { return int(std::floor(PuzzleTime/.68)); }
+    bool Clear(double X, double Y) const
+    {
+        if (Scene==Ash)
+        {
+            if (Y<335 && X<1340) return false;
+            if (X<720 && Y<465-std::abs(X-275)*.32) return false;
+            if (X<465 && Y>510 && Y<685) return false;
+            if (X>992 && X<1345 && Y>395 && Y<711) return false;
+            if (X>1415 && X<1520 && Y>430 && Y<580) return false;
+            return X<1599 || Y<765;
+        }
+        if (Scene==Home) return X>134 && X<1555 && !(X<308 && Y>681) && !(X>1320 && Y>690)
+            && Y>std::max(333.,std::abs(X-803)*.22+251);
+        if (Scene==Crossing) return Y>319 && (X>436 || Y>540) && (X<799 || X>1028 || Y>382)
+            && (X<1520 || Y<680);
+        return Y>std::max(315.,.37*X-15) && (X>703 || Y>606) && (X>322 || Y<710)
+            && (X<1368 || (Y>592 && Y<735)) && X<1520;
+    }
+
+    int Note() const { return int(std::floor(PuzzleTime*(1.0/.68))); }
     void Advance(SnowRescue& R, double Dt, Input I)
     {
         Sound=Silent;
         if (I.Retry) { Retry(R); return; }
+        if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+        if (!std::isfinite(I.X)) I.X = 0.0;
+        if (!std::isfinite(I.Y)) I.Y = 0.0;
+        // Substep large frames so movement cannot tunnel through obstacles and Echo notes cannot be skipped.
+        double Rem = Dt;
+        while (Rem > 1.e-12)
+        {
+            const double H = std::min(Rem, 0.08);
+            Rem -= H;
+            AdvanceStep(R, H, I);
+            I.Use = I.Alt = false;
+        }
+    }
+private:
+    void AdvanceStep(SnowRescue& R, double Dt, Input I)
+    {
         double Previous=Time;
         Time+=Dt;
         Fade=std::max(0.,Fade-Dt);
@@ -310,7 +357,8 @@ struct QuietNight
             PuzzleTime+=Dt;
             if (Last<4)
             {
-                if (Last!=Note() && Note()>=0 && Note()<4) Sound=Pattern[Note()]?High:Low;
+                const int Now=Note();
+                if (Last!=Now && Now>=0 && Now<4) Sound=Pattern[Now]?High:Low;
             }
             else if (I.Use || I.Alt)
             {
@@ -368,7 +416,7 @@ struct QuietNight
         case Tree:
         {
             using Beat = SnowRescue::Beat;
-            bool Rush=R.Stage==Beat::Search && R.CanCatch() && std::hypot(I.X,I.Y)>.75;
+            bool Rush=R.Stage==Beat::Search && R.CanCatch() && (I.X*I.X+I.Y*I.Y)>.75*.75;
             if (Rush && !Fright) Sound=Cry;
             Fright=Rush ? 1.05 : std::max(0.,Fright-Dt);
             auto Before=R.Stage;
@@ -384,36 +432,21 @@ struct QuietNight
         case End: return;
         default: break;
         }
-        const double Speed=185*Dt/std::max(1.,std::hypot(I.X,I.Y));
-        auto Clear=[this](double X,double Y) {
-            if (Scene==Ash)
-            {
-                if (Y<335 && X<1340) return false;
-                if (X<720 && Y<465-std::abs(X-275)*.32) return false;
-                if (X<465 && Y>510 && Y<685) return false;
-                if (X>992 && X<1345 && Y>395 && Y<711) return false;
-                if (X>1415 && X<1520 && Y>430 && Y<580) return false;
-                return X<1599 || Y<765;
-            }
-            if (Scene==Home) return X>134 && X<1555 && !(X<308 && Y>681) && !(X>1320 && Y>690)
-                && Y>std::max(333.,std::abs(X-803)*.22+251);
-            if (Scene==Crossing) return Y>319 && (X>436 || Y>540) && (X<799 || X>1028 || Y>382)
-                && (X<1520 || Y<680);
-            return Y>std::max(315.,.37*X-15) && (X>703 || Y>606) && (X>322 || Y<710)
-                && (X<1368 || (Y>592 && Y<735)) && X<1520;
-        };
-        double X=R.X,Y=R.Y;
-        double TX=std::clamp(X+I.X*Speed,64.,1608.);
-        double TY=std::clamp(Y+I.Y*Speed*.766,246.,789.);
+        constexpr double InvDepth = 1.0 / 0.766;
+        const double MagSq = I.X*I.X + I.Y*I.Y;
+        const double Speed = 185.0 * Dt / (MagSq > 1.0 ? std::sqrt(MagSq) : 1.0);
+        const double X=R.X, Y=R.Y;
+        const double TX=std::clamp(X+I.X*Speed,64.,1608.);
+        const double TY=std::clamp(Y+I.Y*Speed*.766,246.,789.);
         if (Clear(TX,Y)) R.X=TX;
         if (Clear(R.X,TY)) R.Y=TY;
-        double DX=R.X-X,DY=(R.Y-Y)/.766;
+        const double DX=R.X-X, DY=(R.Y-Y)*InvDepth;
         R.Time+=Dt;
         R.Moving=DX!=0 || DY!=0;
         if (R.Moving)
         {
-            R.Distance+=std::hypot(DX,DY);
-            R.Facing=(8+int(std::round(std::atan2(DY,DX)*4/3.14159265)))%8;
+            R.Distance+=std::sqrt(DX*DX+DY*DY);
+            R.Facing=SnowRescue::Octant8(DX,DY);
         }
         Action Id=Nearby(R);
         Still=Id==Bench && !R.Moving ? Still+Dt : 0;

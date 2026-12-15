@@ -99,4 +99,5 @@ int main()
     movement();
     telegraphs();
     for (double dt:{.08,1./24,1./60}) run(dt);
+    return 0;
 }
