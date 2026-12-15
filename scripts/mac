@@ -24,7 +24,9 @@ blender=${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}
   -P "$PWD/scripts/duchess.py" -- "$PWD/Art/Characters/MaineCoon.glb" "$project" & pid2=$!
 "$blender" -b --factory-startup --python-exit-code 1 \
   -P "$PWD/scripts/jack-fit.py" -- "$project" & pid3=$!
-wait "$pid1" "$pid2" "$pid3"
+bake_fail=0
+for pid in "$pid1" "$pid2" "$pid3"; do wait "$pid" || bake_fail=1; done
+[ "$bake_fail" -eq 0 ]
 # UBA compiles in parallel. UE 5.8.2 on macOS 27 can crash in libUbaHost
 # during linking and fail an Xcode scheme action even with -NoUBA.
 for target in UndercastEditor Undercast; do

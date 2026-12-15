@@ -132,14 +132,17 @@ if "$cache" mark "$base" "$base/mac.FFFFFFFF" "$sha" 2> /dev/null; then fail "ma
 [ ! -e "$base/mac.FFFFFFFF/try-revision" ] || fail "wrong-depth mark wrote a marker"
 rm -rf "$base/mac.FFFFFFFF"
 
-# Property fuzz: malformed SHAs are always rejected by both find and mark.
+# Property fuzz: malformed SHAs are always rejected by both find (even if present in marker) and mark.
 for badsha in "" "0123456789ABCDEF0123456789ABCDEF01234567" "${sha}a" "${sha:0:39}" \
               "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" "$sha;id" "../$sha"; do
+  printf '%s\n' "$badsha" > "$marker"
   miss "$badsha" "malformed sha '$badsha'"
   if "$cache" mark "$base" "$base/mac.AAAAAAAA/$app" "$badsha" 2> /dev/null; then
     fail "marked malformed sha '$badsha'"
   fi
 done
+printf '%s\n' "$sha" > "$marker"
+hit "$sha" "$base/mac.AAAAAAAA/$app"
 
 # FLO-5240 regression property: every scripted packaged Mac launch passes -LLM.
 repo=$(cd "$(dirname "$0")/.." && pwd)
