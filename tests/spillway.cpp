@@ -89,6 +89,22 @@ void TestSpillway()
             assert(Room.Rush==Room.Idle && Room.Tricks==1 && Room.Gap(Room.Post,Room.Mobs[0].At)==0);
         }
 
+    // Pad two leaves near either half of the trick. The companion must
+    // leave Jack a working charge and pulse without a room reset.
+    for (auto Spot : {Spillway::Point{900,500},Spillway::Post})
+    {
+        Spillway Solo;
+        Solo.Cat.At=Spot;
+        for (int I=0; I<150; ++I)
+        {
+            Spillway::Input Lure;
+            if (I<68) Lure.Stick={1,1};
+            else if (I<118) Lure={{1,0},false,I==68};
+            Solo.Advance(1./60,Lure,{},I<3);
+        }
+        assert(Solo.Tricks==1 && Solo.Rush==Solo.Down);
+    }
+
     // Neither a near miss nor the fading ring of an early pulse scores.
     for (int Trial=0; Trial<3; ++Trial)
     {

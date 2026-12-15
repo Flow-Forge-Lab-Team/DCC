@@ -129,6 +129,13 @@ struct Spillway
             else { M.At=Post; Rush=Idle; }
         }
     }
+    bool CanTarget(const Mob& E,bool Companion) const
+    {
+        // Leave the charge and lower pulse available for a human lure,
+        // including when a companion pounce could catch a second creature.
+        if (Companion && (&E==&Mobs[0] || &E==&Mobs[6])) return false;
+        return &E!=&Mobs[0] || Rush!=Down;
+    }
     void Act(Player& P,Input I,int Kind,double Dt,bool Coop)
     {
         const Take& T=Takes[Kind];
@@ -175,7 +182,7 @@ struct Spillway
             double Travel=315*std::min(Dt,T.Contact-Was);
             for (auto& E : Mobs)
             {
-                if (&E==Mobs && Rush==Down) continue;
+                if (!CanTarget(E,!Coop)) continue;
                 auto V=To(P.At,E.At);
                 double D=PumpRoom::Length(V);
                 if (PumpRoom::Dot(V,P.Look)>.8*D) Travel=std::min(Travel,std::max(0.,D-78));
@@ -187,7 +194,7 @@ struct Spillway
             bool Hit=false;
             for (auto& E : Mobs)
             {
-                if (&E==Mobs && Rush==Down) continue;
+                if (!CanTarget(E,Feline && !Coop)) continue;
                 auto V=To(P.At,E.At);
                 double D=PumpRoom::Length(V);
                 if (D>T.Reach || (D>40 && PumpRoom::Dot(V,P.Look)<D*T.Cone)) continue;
@@ -229,7 +236,7 @@ struct Spillway
         {
             auto* Goal=&Mobs[1];
             for (auto& E : Mobs)
-                if ((&E!=Mobs || Rush!=Down) && Gap(Cat.At,E.At)<Gap(Cat.At,Goal->At)) Goal=&E;
+                if (CanTarget(E,true) && Gap(Cat.At,E.At)<Gap(Cat.At,Goal->At)) Goal=&E;
             auto V=To(Cat.At,Goal->At);
             bool Near=PumpRoom::Length(V)<151;
             Two={PumpRoom::Unit(V),Near && Goal->Pulse<1.1};
