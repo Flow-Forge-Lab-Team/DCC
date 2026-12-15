@@ -120,15 +120,15 @@ void PropQuietNight()
         while (n.Reunion > 0) { n.Advance(r, rng.U(0.005, 0.03), {}); assert(n.BenchCatBehind(r.Y) == (n.Reunion > Q::LeapSeconds / 2)); }
         assert(n.Carry() && !n.BenchCatBehind(r.Y));
     }
-    for (int i = 0; i < 100; ++i) // CE9: no tunneling through Ash bench [1415..1520]
+    for (int i = 0; i < 100; ++i) // CE9: no tunneling from the gate through the bench.
     {
-        Q n; SnowRescue r; n.Go(r, Q::Ash, 1410, rng.U(440, 570));
+        Q n; SnowRescue r; n.Go(r, Q::Ash, Q::GateX, rng.U(250, 305));
         n.Advance(r, 0.02, {0, 0, true}); n.Advance(r, rng.U(0.5, 5.0), {1, 0});
-        assert(r.X <= 1415 && n.Clear(r.X, r.Y));
+        assert(r.X <= 1417 && n.Clear(r.X, r.Y));
     }
     for (int i = 0; i < 50; ++i) // CE7: Echo replay & solve under large Dt
     {
-        Q n; SnowRescue r; n.Found = true; n.Choice = Q::Searching; n.Go(r, Q::Ash, 360, 468);
+        Q n; SnowRescue r; n.Found = true; n.Choice = Q::Searching; n.Go(r, Q::Ash, 545, 400);
         n.Advance(r, 0.02, {0, 0, true}); n.Advance(r, rng.U(2.8, 4.0), {});
         assert(n.Screen == Q::Echo && n.Note() >= 4);
         bool w = !Q::Pattern[0]; n.Advance(r, 0.05, {0, 0, w, !w});

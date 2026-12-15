@@ -33,6 +33,43 @@ static void play(bool help,double dt,int expectedSteps)
     assert(false);
 }
 
+static void courtyardWalk()
+{
+    Q n;
+    SnowRescue r;
+    n.Go(r,Q::Collapse,918,554);
+    assert(!n.BehindBranches(r.Y));
+    n.Advance(r,.05,{0,0,false,true});
+    n.Advance(r,.05,{0,0,true});
+    assert(n.Scene==Q::Ash && n.Clear(r.X,r.Y) && !n.BehindBranches(r.Y));
+    // Walk from the landing spot under the low limb and out the other side.
+    for (int i=0;i<10;++i) n.Advance(r,.05,{1,0});
+    for (int i=0;i<38;++i) n.Advance(r,.05,{0,-1});
+    assert(r.Y<390 && n.Clear(r.X,r.Y) && n.BehindBranches(r.Y));
+    for (int i=0;i<10;++i) n.Advance(r,.05,{-1,0});
+    assert(r.X<810);
+    for (int i=0;i<38;++i) n.Advance(r,.05,{0,1});
+    assert(r.Y>640 && !n.BehindBranches(r.Y));
+
+    // Feet stop on the near side of each painted obstruction.
+    for (auto [x,y,edge]:{std::array{1184,680,595}, {1490,490,350}, {544,450,344},
+                         {270,468,403}, {200,688,611}})
+    {
+        r.X=x; r.Y=y;
+        assert(n.Clear(r.X,r.Y));
+        n.Advance(r,2,{0,-1});
+        assert(r.Y>=edge && r.Y<edge+55 && n.Clear(r.X,r.Y));
+    }
+    assert(n.Clear(1460,500) && n.Clear(1180,665));
+    assert(!n.Clear(1510,315) && !n.Clear(1170,462));
+    n.Go(r,Q::Crossing,85,665);
+    n.Found=true;
+    n.Advance(r,.05,{0,0,true});
+    assert(n.Scene==Q::Ash && n.Clear(r.X,r.Y) && n.Nearby(r)==Q::Fence);
+    n.Advance(r,.75,{-1,0});
+    assert(n.Carry() && n.BehindBranches(r.Y));
+}
+
 static void aftermath()
 {
     Q n;
@@ -50,10 +87,10 @@ static void aftermath()
     } while (n.Scene==Q::Collapse);
 
     n.Advance(r,.05,{0,0,true}); // Dismiss the first line in the ruins.
-    r.X=1460;
+    r.X=Q::BenchX;
     r.Y=695;
-    assert(!n.BenchCatBehind(510));
-    for (int i=0; i<12; ++i)
+    assert(!n.BenchCatBehind(Q::BenchY-1));
+    for (int i=0; i<40; ++i)
     {
         n.Advance(r,.05,{0,-1});
         assert(n.BenchCatBehind(r.Y));
@@ -702,9 +739,10 @@ int main()
     equipmentRoute(true);
     equipmentRoute(false);
     companion();
+    courtyardWalk();
     aftermath();
     struct Case { double dt; int help, solo; };
-    for (auto c : {Case{.08, 2232, 1522}, Case{1./24, 4235, 2877}, Case{1./60, 10505, 7146}})
+    for (auto c : {Case{.08, 2041, 1494}, Case{1./24, 3871, 2829}, Case{1./60, 9606, 7025}})
     {
         play(true,c.dt,c.help);
         play(false,c.dt,c.solo);
@@ -730,13 +768,13 @@ int main()
     n.Go(r,Q::Collapse,918,554);
     n.Advance(r,.05,reset);
     assert(n.Scene==Q::Tree && !n.Carry());
-    n.Go(r,Q::Ash,1492,272);
+    n.Go(r,Q::Ash,1388,262);
     n.Advance(r,.05,use);
     n.Advance(r,.05,use);
     assert(!n.Found && n.Scene==Q::Ash && n.Talking());
     n.Found=true;
     n.Choice=Q::Searching;
-    n.Go(r,Q::Ash,360,468);
+    n.Go(r,Q::Ash,545,395);
     n.Advance(r,.05,use);
     for(int i=0;i<60;++i) n.Advance(r,.05,{});
     n.Advance(r,.05,alt);

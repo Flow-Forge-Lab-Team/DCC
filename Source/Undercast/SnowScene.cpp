@@ -233,6 +233,20 @@ void ASnowWalker::Tick(float Delta)
                     if (!Night.Talking()) Shot(9,TEXT("NightAsh"));
                     if (!Night.Found && Night.Still>.5) Shot(10,TEXT("NightBench"));
                     if (Night.Found && !Night.Reunion) Shot(11,TEXT("NightFound"));
+                    if (Night.Choice==FNight::Searching && Night.Screen==FNight::Walk)
+                    {
+                        // The route from the gate to the pipe crosses the trunk and the low branch.
+                        if (TreeShot==0 && Story.X<1255)
+                        {
+                            FScreenshotRequest::RequestScreenshot(TEXT("NightFork"),false,true);
+                            ++TreeShot;
+                        }
+                        if (TreeShot==1 && Story.X<1000)
+                        {
+                            FScreenshotRequest::RequestScreenshot(TEXT("NightBough"),false,true);
+                            ++TreeShot;
+                        }
+                    }
                     if (Night.Screen==FNight::Echo) Shot(14,TEXT("NightEcho"));
                     break;
                 case FNight::Crossing:
@@ -480,7 +494,7 @@ void ASnowHUD::BeginPlay()
     if (!FFileHelper::LoadFileToArray(Shadows,*(Folder/TEXT("Shadows.bin"))) || Shadows.Num()!=176*ShadowStride)
         UE_LOG(LogTemp,Fatal,TEXT("Missing or invalid rescue shadow poses"));
     for (auto Name : {TEXT("Court"), TEXT("Jack"), TEXT("Duchess"), TEXT("Voice"), TEXT("Soft"), TEXT("Lines"), TEXT("Ride"),
-                      TEXT("Sleep"), TEXT("Room"), TEXT("Hooks"), TEXT("Sky"), TEXT("Silence"), TEXT("Ruin"),
+                      TEXT("Sleep"), TEXT("Room"), TEXT("Hooks"), TEXT("Sky"), TEXT("Silence"), TEXT("Aftermath"),
                       TEXT("Crossing"), TEXT("Lift"), TEXT("Neighbors"), TEXT("Thermal"), TEXT("Overhead"), TEXT("Branch")})
         LoadIllustration(Name);
     Hall = Painting(TEXT("Reception"));
@@ -492,12 +506,24 @@ void ASnowHUD::LoadIllustration(const TCHAR* Name,int Size)
     Art.Add(Painting(Name,Size));
 }
 
-UTexture2D* ASnowHUD::Painting(const TCHAR* Name,int Size)
+UTexture2D* ASnowHUD::Painting(const TCHAR* Name,int Size,const TCHAR* Coverage)
 {
     const FString Folder = FPaths::ProjectContentDir()/TEXT("Cast/Rescue");
     const FString File = Folder/(FString(Name)+TEXT(".png"));
     FImage Image;
     if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing illustration %s"),Name);
+    if (Coverage)
+    {
+        // Use the painting's own colors right through the translucent edges.
+        FImage Mask;
+        if (!FImageUtils::LoadImage(*(Folder/(FString(Coverage)+TEXT(".png"))),Mask) ||
+            Mask.SizeX!=Image.SizeX || Mask.SizeY!=Image.SizeY || Mask.Format!=ERawImageFormat::G8)
+            UE_LOG(LogTemp,Fatal,TEXT("Invalid coverage %s"),Coverage);
+        Image.ChangeFormat(ERawImageFormat::BGRA8,EGammaSpace::sRGB);
+        auto Pixels=Image.AsBGRA8();
+        const auto Alpha=Mask.AsG8();
+        for (int64 I=0; I<Pixels.Num(); ++I) Pixels[I].A=Alpha[I];
+    }
     // Filter fine ink and whiskers before drawing the cat at 70–112 pixels.
     if (Size) FImageCore::ResizeImageInPlace(Image,Size,Size);
     else if (FString(Name) == TEXT("Duchess") || FString(Name) == TEXT("Ride")) FImageCore::ResizeImageInPlace(Image,288,288);
@@ -874,7 +900,8 @@ void ASnowHUD::DrawHUD()
     {
         // Project from the warm lamp. Broaden the penumbra with height and
         // keep the sole contact tight, including during the lifted foot phase.
-        const float DX = X-(Landing ? 1345 : Background==14 ? 1184 : Office ? LampX : Indoor ? 523 : 412);
+        const float DX = X-(Landing ? 1345 : Background==14 ? 1184 : Office ? LampX : Indoor ? 523 :
+            Background==12 ? 195 : 412);
         const float DY = Y-(Landing ? 249 : Background==14 ? 276 : Office ? LampY : Indoor ? 262 : 578);
         const float Range = FMath::Sqrt(DX*DX+4*DY*DY);
         const float CastScale = (High ? .61f : 1.45f)/FMath::Max(300.f,Range);
@@ -1011,6 +1038,11 @@ void ASnowHUD::DrawHUD()
     }
 
     if (BenchBehind) DrawJack();
+    if (Chapter && N.BehindBranches(R.Y))
+    {
+        if (!Canopy) Canopy=Painting(TEXT("Aftermath"),0,TEXT("Canopy"));
+        Paint(Canopy,0,0,1672,941,White);
+    }
     People(true);
     int Flakes=Indoor || Office || Landing || Background==14 ? 0 : 155;
     for (int I=1; I<=Flakes; ++I)

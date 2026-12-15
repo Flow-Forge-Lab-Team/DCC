@@ -54,7 +54,8 @@ struct QuietNight
     static constexpr int Pattern[] = {1,0,0,1};
     static constexpr int Targets[] = {2,1,3};
     static constexpr double Shock = 17;
-    static constexpr double BenchX = 1460, BenchY = 543, LeapSeconds = .68;
+    static constexpr double BenchX = 1521, BenchY = 354, LeapSeconds = .68;
+    static constexpr double GateX = 1388, GateY = 260;
     // Reception: both lift routes arrive at the same doors. Rule one is the scan circle.
     static constexpr double ArriveX = 360, ArriveY = 480, RingX = 914, RingY = 571, RingRadius = 190, ScanSeconds = 3.2;
     bool InRing(const SnowRescue& R) const
@@ -120,6 +121,12 @@ struct QuietNight
         else Go(R,Landing,836,641,6);
     }
     bool ShowRuins() const { return Scene==Ash || (Scene==Collapse && Time>=11.4); }
+    bool BehindBranches(double FeetY) const
+    {
+        // Switch at the front lip, while the entire silhouette still clears
+        // the lowest branch. The canopy's cutouts handle the overlap above it.
+        return Scene==Ash && FeetY<618;
+    }
     bool BenchCatBehind(double FeetY) const
     {
         // Sort on the ground until the leap crests, then land on the shoulder.
@@ -178,9 +185,9 @@ struct QuietNight
         case Home: Out = {{{{Forecast,331,452,"Listen to the forecast"}, {Clock,535,363,"Check the clock"},
             {Tools,321,691,Tester?"Toolbox":"Take the pocket tester"}, {Window,1155,383,"Look out the window"},
             {Clothes,1350,447,Dressed?"Check pockets":"Grab jacket and clogs"}, {Door,1498,485,"Go downstairs"}}}, 6}; break;
-        case Ash: Out = {{{{Lamp,454,613,"Inspect the fallen lamp"}, {Scarf,978,751,"Examine the scarf"},
-            {Bench,1410,610,Found?"Look beneath the bench":"Call softly"}, {Fence,1492,272,"Through the fence"},
-            {Pipe,360,468,Choice==Searching?"Listen at the pipe":"Look at the foundation"}}}, 5}; break;
+        case Ash: Out = {{{{Lamp,213,641,"Inspect the fallen lamp"}, {Scarf,1007,655,"Examine the scarf"},
+            {Bench,1460,400,Found?"Look beneath the bench":"Call softly"}, {Fence,GateX,GateY,"Through the fence"},
+            {Pipe,545,400,Choice==Searching?"Listen at the pipe":"Look at the foundation"}}}, 5}; break;
         case Crossing: Out = {{{{Return,85,665,"Back to the courtyard"},{Neighbor,526,510,"Talk to the woman"},
             {Shelter,212,548,"Inspect the shelter"}, {Bus,809,396,"Search the bus"},
             {Driver,1070,435,"Talk to the driver"}, {Tunnel,1470,348,"Follow the tracks"}}}, 6}; break;
@@ -332,7 +339,7 @@ struct QuietNight
             if (!Found) Say(Jack,"I'm not leaving without her.");
             else Go(R,Crossing,145,665);
             break;
-        case Return: Go(R,Ash,1492,330,3); break;
+        case Return: Go(R,Ash,GateX,GateY,3); break;
         case Shelter:
             Say(Jack,"Somebody scraped the frost off the timetable. Every stop is crossed out.");
             Say(Service,"Replacement transport has been arranged. Thank you for your patience."); break;
@@ -462,12 +469,17 @@ struct QuietNight
         }
         if (Scene==Ash)
         {
-            if (Y<335 && X<1340) return false;
-            if (X<720 && Y<465-std::abs(X-275)*.32) return false;
-            if (X<465 && Y>510 && Y<685) return false;
-            if (X>992 && X<1345 && Y>395 && Y<711) return false;
-            if (X>1415 && X<1520 && Y>430 && Y<580) return false;
-            return X<1599 || Y<765;
+            // Follow both corners of the foundation, including the stairwell.
+            const double Wall=X<264 ? 216+.8*X : X<480 ? 427-.48*(X-264)
+                : X<545 ? 323+.82*(X-480) : 376-.54*(X-545);
+            if (Y<Wall) return false;
+            // The fallen lamp lies west of its base. The bench runs diagonally
+            // into the back wall, leaving the gap in the fence on its left.
+            if (X>133 && X<434 && Y>477+.4*std::abs(X-260) && Y<641) return false;
+            if (X>1417 && Y<std::min(406.,308+.89*(X-1417))) return false;
+            // Only the planter occupies the ground. Leave a lane behind it.
+            const double DX=(X-1184)/171, DY=(Y-490)/128;
+            return DX*DX+DY*DY>=1;
         }
         if (Scene==Home) return X>134 && X<1555 && !(X<308 && Y>681) && !(X>1320 && Y>690)
             && Y>std::max(333.,std::abs(X-803)*.22+251);
