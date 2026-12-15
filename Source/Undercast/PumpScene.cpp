@@ -127,6 +127,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
     };
     if (Room.Dodge>Was.Dodge || Room.Strike>Was.Strike) Sound(PumpEffects[1],.48f,Room.Dodge>0 ? .76f : 1.18f);
     if (Room.Hurt>Was.Hurt) Sound(PumpEffects[3],.95f);
+    if (Room.Evade>0 && Was.Evade<=0) Sound(PumpEffects[1],.36f,1.6f);
     if (Room.Healing>Was.Healing) Sound(Effects[QuietNight::High],.6f);
     if (Room.Pickup>Was.Pickup) Sound(Effects[QuietNight::High],.52f,1.4f);
     if (Room.Lure>Was.Lure) Sound(Effects[QuietNight::Cry],.83f);
@@ -175,8 +176,11 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         Action(EKeys::SpaceBar,EKeys::Gamepad_FaceButton_Right,Expected.Dodge);
         Action(EKeys::Q,EKeys::Gamepad_LeftShoulder,Expected.Heal);
         Action(EKeys::E,EKeys::Gamepad_FaceButton_Bottom,Expected.Use);
+        // Each capture fires the first time its moment happens, in any order.
         auto Shot=[&](int Id,const TCHAR* Name) {
-            if (!Film && PumpShot<Id) { PumpShot=Id; FScreenshotRequest::RequestScreenshot(Name,false,true); }
+            if (Film || (PumpShot>0 && ((PumpShot>>Id)&1))) return;
+            PumpShot=FMath::Max(PumpShot,0)|(1<<Id);
+            FScreenshotRequest::RequestScreenshot(Name,false,true);
         };
         if (Room.State!=Was.State || Input.Retry || Was.Wave!=Room.Wave)
             UE_LOG(LogTemp,Display,TEXT("Sump t=%.1f wave=%d hp=%d scrap=%d retry=%d state=%d"),
@@ -188,10 +192,13 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             if (Room.Dodge>0) Shot(3,TEXT("PumpDodge"));
             if (!Room.Alive() && Room.Wave==1) Shot(4,TEXT("PumpChoice"));
             if (Room.Wave>=2 && Room.Lure>0) Shot(5,TEXT("PumpCat"));
-            if (Room.Wave>=3 && Was.Strike>.22 && Room.Strike<=.22 && Room.Strike>0) Shot(6,TEXT("PumpAttack"));
+            if (Room.Wave>=3 && Room.Impact>0 && Was.Impact<=0 && Room.Strike>0) Shot(6,TEXT("PumpAttack"));
             if (Room.Wave>=4 && Room.Hurt>.9) Shot(7,TEXT("PumpHit"));
             if (Room.Nearby()==3) Shot(8,TEXT("PumpReward"));
             if (Room.State==PumpRoom::Won) Shot(9,TEXT("PumpWin"));
+            if (Room.Evade>0 && Was.Evade<=0) Shot(10,TEXT("PumpEvade"));
+            if (Room.Wave>=2 && Room.Strike>Room.StrikeContact && Room.Strike<Room.StrikeTime-.05)
+                Shot(11,TEXT("PumpWindup"));
         }
     }
     return true;
@@ -326,7 +333,11 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         Order.Add(Item{G.Jack.Y,Player,0});
         for (int J=0;J<int(G.Enemies.size());++J)
             if (G.Enemies[J].HP || G.Enemies[J].Flash) Order.Add(Item{G.Enemies[J].Pos.Y,Creature,J});
-        Order.Sort([](const Item& A,const Item& B){ return A.Feet<B.Feet; });
+        // Equal feet resolve by layer, then index, so a crowd never flickers.
+        Order.Sort([](const Item& A,const Item& B){
+            if (A.Feet!=B.Feet) return A.Feet<B.Feet;
+            return A.Kind!=B.Kind ? A.Kind<B.Kind : A.Id<B.Id;
+        });
         for (auto It:Order)
         {
             switch (It.Kind)

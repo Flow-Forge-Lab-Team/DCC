@@ -18,10 +18,17 @@ struct PumpRoom
     static constexpr int MaxHealth=100, Waves=6;
     static constexpr double HurtDuration=1.1, HealDuration=.65;
     static constexpr double DodgeDelay=1.25, StrikeDelay=.52, LureDelay=9;
+    // Strike and dodge beats, in seconds remaining. The strike lands as it
+    // crosses StrikeContact; the dodge protects for its whole duration.
+    static constexpr double StrikeTime=.34, StrikeDraw=.29, StrikeContact=.22, StrikeFollow=.15, StrikeGather=.07;
+    static constexpr double DodgeTime=.26, DodgeLeap=.20, DodgeLand=.07;
+    // Presentation only. Nothing in the rules reads these timers.
+    static constexpr double RecoilTime=.24, ImpactTime=.2, EvadeTime=.45;
 
     enum Outcome { Playing, Won, Lost };
     enum Kind { Cindermaw, Bellcap };
     enum Phase { Hunt, Warn, Charge, Burst, Rest };
+    enum Beat { Idle, Windup, Active, Recovery };
     struct Enemy
     {
         Kind Type=Cindermaw;
@@ -29,6 +36,9 @@ struct PumpRoom
         Phase Action=Hunt;
         int HP=0, MaxHP=0, Facing=0;
         double Timer=0, Flash=0, Distance=0;
+        // Starts only when a strike removes health. Knock points away from Jack.
+        double Recoil=0;
+        Point Knock;
         bool Distracted=false;
         double Windup() const { return Type==Cindermaw ? .92 : 1.26; }
     };
@@ -42,12 +52,36 @@ struct PumpRoom
     double Time=0, Distance=0, CatDistance=0, Aim=0;
     double Hurt=0, Healing=0, Strike=0, Dodge=0, Lure=0, Pickup=0;
     double DodgeWait=0, StrikeWait=0, LureWait=0;
+    // Combat feedback set by confirmed events: Impact when the last strike
+    // removed health, Miss when it met nobody, Evade when a dodge turned
+    // away a threat that would have hurt, Knock and Wound from the last hit.
+    double Impact=0, Miss=0, Evade=0;
+    Point Knock;
+    int Wound=0;
     std::array<Enemy,6> Enemies{};
     std::array<Drop,30> Loot{};
 
     PumpRoom(int Attempt=0) : Run(Attempt) { Spawn(); }
     double StrikeCooldown() const { return Bonus==0 ? .39 : StrikeDelay; }
     double LureCooldown() const { return Bonus==2 ? 5 : LureDelay; }
+    Beat StrikeBeat() const
+    {
+        if (Dodge>0 || Strike<=0) return Idle;
+        if (Strike>StrikeContact) return Windup;
+        return Strike>StrikeFollow ? Active : Recovery;
+    }
+    Beat DodgeBeat() const
+    {
+        if (Dodge<=0) return Idle;
+        return Dodge>DodgeLand ? Active : Recovery;
+    }
+    // Column in the fight sheet for a strike or dodge, or -1 for running.
+    int ActionFrame() const
+    {
+        if (Dodge>0) return Dodge>DodgeLeap ? 13 : Dodge>DodgeLand ? 14 : 15;
+        if (Strike<=0) return -1;
+        return Strike>StrikeDraw ? 8 : Strike>StrikeContact ? 9 : Strike>StrikeFollow ? 10 : Strike>StrikeGather ? 11 : 12;
+    }
     int Alive() const
     {
         int N = 0;
@@ -132,7 +166,14 @@ struct PumpRoom
             StrikeWait=std::max(0.,StrikeWait-H);
             LureWait=std::max(0.,LureWait-H);
             Lure=std::max(0.,Lure-H);
-            for (int J=0;J<ActiveCount;++J) Enemies[J].Flash=std::max(0.,Enemies[J].Flash-H);
+            Impact=std::max(0.,Impact-H);
+            Miss=std::max(0.,Miss-H);
+            Evade=std::max(0.,Evade-H);
+            for (int J=0;J<ActiveCount;++J)
+            {
+                Enemies[J].Flash=std::max(0.,Enemies[J].Flash-H);
+                Enemies[J].Recoil=std::max(0.,Enemies[J].Recoil-H);
+            }
             DodgingInStep=false;
             Player(H,I);
             I.Dodge=I.Heal=I.Use=false;
@@ -220,7 +261,7 @@ private:
             static constexpr double DirY[8]={0,0.7071067811865475,1,0.7071067811865475,0,-0.7071067811865475,-1,-0.7071067811865475};
             Dash=VSq>1.e-12 ? Unit(V) : Point{DirX[Facing&7],DirY[Facing&7]};
             Facing=Face(Dash);
-            Dodge=.26;
+            Dodge=DodgeTime;
             DodgeWait=DodgeDelay;
             Strike=0;
         }
@@ -252,12 +293,13 @@ private:
                     Aim=std::atan2(To.Y,To.X);
                     Facing=Face(To);
                 }
-                Strike=.34;
+                Strike=StrikeTime;
                 StrikeWait=StrikeCooldown();
             }
-            if (Strike>.22 && Strike-H<=.22)
+            if (Strike>StrikeContact && Strike-H<=StrikeContact)
             {
                 Point Forward{std::cos(Aim),std::sin(Aim)};
+                bool Landed=false;
                 constexpr double ReachSq=Reach*Reach;
                 for (int J=0;J<ActiveCount;++J)
                 {
@@ -268,6 +310,10 @@ private:
                     if (TSq>ReachSq) continue;
                     if (TSq>36.0*36.0 && Dot(Forward,To)<.173648*std::sqrt(TSq)) continue;
                     E.Flash=.16;
+                    const Point Away=Unit(To);
+                    E.Knock=LengthSq(Away)>0 ? Away : Forward;
+                    E.Recoil=RecoilTime;
+                    Landed=true;
                     if (!--E.HP)
                     {
                         E.Flash=.32;
@@ -275,6 +321,8 @@ private:
                         ++Drops;
                     }
                 }
+                Impact=Landed ? ImpactTime : 0;
+                Miss=Landed ? 0 : ImpactTime;
             }
             Strike=std::max(0.,Strike-H);
         }
@@ -350,10 +398,14 @@ private:
         CatFacing=Face(V);
         CatDistance+=Move(Cat,V,H*(Lure ? 550 : std::clamp(2*D,180.,470.)));
     }
-    void HurtJack(int Amount)
+    void HurtJack(int Amount,Point From)
     {
-        if (Hurt || Dodge || DodgingInStep) return;
+        if (Hurt) return;
+        if (Dodge || DodgingInStep) { Evade=EvadeTime; return; }
         Hurt=HurtDuration;
+        const Point Away=Unit(Delta(From,Jack));
+        Knock=LengthSq(Away)>0 ? Away : Point{0,1};
+        Wound=std::min(Health,Amount);
         Health=std::max(0,Health-Amount);
         if (!Health) State=Lost;
     }
@@ -417,7 +469,7 @@ private:
             {
                 E.Action=Burst;
                 E.Timer=.36;
-                if (GapSq(E.Target,Jack)<=Splash*Splash) HurtJack(17);
+                if (GapSq(E.Target,Jack)<=Splash*Splash) HurtJack(17,E.Target);
             }
         }
         else if (E.Action==Charge || E.Action==Burst)
@@ -432,7 +484,7 @@ private:
                     Point V{Diff.X/Dist,Diff.Y/Dist};
                     E.Distance+=Move(E.Pos,V,Dist*std::min(1.,H/Before));
                 }
-                if (GapSq(Jack,E.Pos)<=Width*Width) HurtJack(14);
+                if (GapSq(Jack,E.Pos)<=Width*Width) HurtJack(14,E.Pos);
             }
             if (!E.Timer) { E.Action=Rest; E.Timer=E.Type==Cindermaw ? 1.45 : 1.95; }
         }

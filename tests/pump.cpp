@@ -1,5 +1,6 @@
 #include "PumpExercise.h"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 
 using R=PumpRoom;
@@ -83,6 +84,166 @@ static void telegraphs()
     assert(danger.Health==83 && dodged.Health==R::MaxHealth && dodged.DodgeWait>0);
 }
 
+// Creatures that hold still, so reach and timing alone decide a strike.
+static R frozen()
+{
+    R room;
+    for (auto& e:room.Enemies) { e.Action=R::Rest; e.Timer=60; }
+    return room;
+}
+
+static void strikes()
+{
+    // The nearer creature in front takes the blow; one behind Jack, also in
+    // reach, is outside the cone and shows no reaction.
+    R room=frozen();
+    auto& front=room.Enemies[0];
+    auto& back=room.Enemies[1];
+    front.Pos=R::Offset(room.Jack,{1,0},100);
+    back.Pos=R::Offset(room.Jack,{-1,0},120);
+    const int frontHP=front.HP, backHP=back.HP;
+    bool windup=false, active=false, recovery=false;
+    double windupTime=0, activeTime=0, recoveryTime=0;
+    for (int k=1;k<=30;++k)
+    {
+        room.Advance(1./60,{0,0,k==1});
+        const auto beat=room.StrikeBeat();
+        if (room.Strike>R::StrikeContact)
+        {
+            // Wind-up: nothing has landed yet.
+            assert(beat==R::Windup && front.HP==frontHP && !front.Recoil && !front.Flash);
+            assert(!room.Impact && !room.Miss && room.ActionFrame()>=8 && room.ActionFrame()<=9);
+            windup=true;
+            windupTime+=1./60;
+            continue;
+        }
+        assert(front.HP==frontHP-1 && back.HP==backHP && !back.Recoil && !back.Flash);
+        if (!active)
+        {
+            // The reaction starts on the same step the health drops.
+            assert(beat==R::Active && room.ActionFrame()==10);
+            assert(front.Recoil==R::RecoilTime && front.Flash>0 && room.Impact==R::ImpactTime);
+            assert(front.Knock.X>.99 && !room.Miss);
+        }
+        if (beat==R::Active) { active=true; activeTime+=1./60; }
+        else if (beat==R::Recovery)
+        {
+            assert(active && room.ActionFrame()>=11 && room.ActionFrame()<=12);
+            recovery=true;
+            recoveryTime+=1./60;
+        }
+        else assert(beat==R::Idle && room.ActionFrame()==-1 && recovery);
+    }
+    assert(windup && active && recovery && !front.Recoil && !room.Impact);
+    assert(std::abs(windupTime-(R::StrikeTime-R::StrikeContact))<1.5/60);
+    assert(std::abs(activeTime-(R::StrikeContact-R::StrikeFollow))<1.5/60);
+    assert(std::abs(recoveryTime-R::StrikeFollow)<1.5/60);
+
+    // Swings that reach nobody: inside the turning range but beyond Reach,
+    // and beyond the turning range entirely.
+    for (double gap : {R::Reach+20, R::Reach+80})
+    {
+        R miss=frozen();
+        auto& e=miss.Enemies[0];
+        miss.Enemies[1].HP=0;
+        e.Pos=R::Offset(miss.Jack,{1,0},gap);
+        const int hp=e.HP;
+        miss.Advance(1./60,{0,0,true});
+        miss.Advance(.2,{});
+        assert(e.HP==hp && !e.Recoil && !e.Flash && !miss.Impact && miss.Miss>0);
+        assert(miss.StrikeBeat()==R::Active || miss.StrikeBeat()==R::Recovery);
+    }
+}
+
+static void dodges()
+{
+    // An empty dodge: protected and airborne, then landing, never an evasion.
+    R room=frozen();
+    room.Advance(1./60,{1,0,false,true});
+    double activeTime=1./60, landTime=0;
+    assert(room.DodgeBeat()==R::Active && room.ActionFrame()==13 && room.StrikeBeat()==R::Idle);
+    while (room.Dodge>0)
+    {
+        room.Advance(1./60,{});
+        assert(!room.Evade && room.Health==R::MaxHealth);
+        if (room.DodgeBeat()==R::Active) { assert(!landTime && room.ActionFrame()<=14); activeTime+=1./60; }
+        else if (room.DodgeBeat()==R::Recovery) { assert(room.ActionFrame()==15); landTime+=1./60; }
+    }
+    assert(room.DodgeBeat()==R::Idle && room.ActionFrame()==-1 && room.DodgeWait>0);
+    assert(std::abs(activeTime-(R::DodgeTime-R::DodgeLand))<1.5/60);
+    assert(std::abs(landTime-R::DodgeLand)<1.5/60);
+
+    // A dodge that carries Jack through a burst still inside its radius turns
+    // the hit into an evasion. Standing still takes the hit instead.
+    R danger;
+    danger.Enemies[0].HP=0;
+    danger.Enemies[1].Pos=R::Offset(danger.Jack,{1,0},300);
+    danger.Advance(1.7,{});
+    assert(!danger.Evade && !danger.Hurt);
+    auto dodged=danger;
+    danger.Advance(.15,{});
+    dodged.Advance(.15,{1,0,false,true});
+    assert(danger.Health==83 && danger.Wound==17 && danger.Hurt>0 && !danger.Evade);
+    assert(dodged.Health==R::MaxHealth && dodged.Evade>0 && !dodged.Hurt && !dodged.Wound);
+
+    // A pulse that lands while Jack is still recovering from a hit is neither
+    // damage nor an evasion, dodge or not.
+    for (bool recovering : {false,true})
+    {
+        R pulse=frozen();
+        auto& cap=pulse.Enemies[1];
+        cap.Type=R::Bellcap;
+        cap.Action=R::Warn;
+        cap.Timer=.03;
+        cap.Target=pulse.Jack;
+        if (recovering) pulse.Hurt=.5;
+        pulse.Advance(1./60,{1,0,false,true});
+        pulse.Advance(1./60,{});
+        assert(cap.Action==R::Burst && pulse.Health==R::MaxHealth);
+        assert(recovering ? !pulse.Evade : pulse.Evade==R::EvadeTime);
+    }
+}
+
+static void crowd()
+{
+    // A charge from the west while Duchess holds a Bellcap that Jack strikes.
+    R room;
+    auto& maw=room.Enemies[0];
+    auto& cap=room.Enemies[1];
+    maw.Pos=R::Offset(room.Jack,{-1,0},300);
+    cap.Pos=R::Offset(room.Jack,{1,0},100);
+    cap.Action=R::Rest;
+    cap.Timer=60;
+    cap.Distracted=true;
+    room.Lure=2.5;
+    room.LureWait=9;
+    room.Advance(.65,{});
+    assert(maw.Action==R::Warn && cap.Distracted);
+    room.Advance(1./60,{0,0,true});
+    room.Advance(.2,{});
+    assert(cap.HP==cap.MaxHP-1 && cap.Recoil>0 && cap.Distracted && room.Lure>0 && room.Impact>0);
+    assert(room.Health==R::MaxHealth && !room.Hurt && !room.Wound);
+    bool hit=false;
+    for (int k=0;k<90;++k)
+    {
+        room.Advance(1./60,{});
+        if (!room.Hurt) continue;
+        // One charge removes 14 once, however long Jack stays in its lane.
+        hit=true;
+        assert(room.Health==86 && room.Wound==14 && room.Knock.X>.9 && !room.Evade);
+        assert(cap.Distracted && room.Lure>0);
+    }
+    assert(hit && maw.Action==R::Rest);
+
+    // Retry clears every piece of combat feedback with the rest of the run.
+    room.Evade=room.Miss=.1;
+    room.Advance(.08,{0,0,false,false,false,false,true});
+    assert(!room.Impact && !room.Miss && !room.Evade && !room.Wound && !room.Hurt);
+    assert(!room.Knock.X && !room.Knock.Y && room.Run==1 && room.Health==R::MaxHealth);
+    assert(room.StrikeBeat()==R::Idle && room.DodgeBeat()==R::Idle && room.ActionFrame()==-1);
+    for (auto& e:room.Enemies) assert(!e.Recoil && !e.Knock.X && !e.Knock.Y && !e.Flash && !e.Distracted);
+}
+
 static void movement()
 {
     R room;
@@ -99,6 +260,9 @@ int main()
 {
     movement();
     telegraphs();
+    strikes();
+    dodges();
+    crowd();
     struct Case { double dt; int steps; };
     for (auto c : {Case{.08, 1942}, Case{1./24, 3753}, Case{1./60, 10077}})
         run(c.dt,c.steps);
