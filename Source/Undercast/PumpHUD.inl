@@ -46,8 +46,9 @@
         FString Title, Detail, Actions;
         if (Menu)
         {
-            Title=TEXT("Practice rooms");
-            Detail=TEXT("Survive six waves in the Sump or try four loadouts in the Spillway.");
+            Title=TEXT("Underworks");
+            Detail=FString::Printf(TEXT("%s    Pump Gallery preview    /    Separate from your story save"),
+                Pad ? Buttons.RB : TEXT("G"));
 #if PLATFORM_MAC && !UE_BUILD_SHIPPING
             const auto& Pads=Walker.Pads;
             FString Status=!Pads.One.Device && !Pads.Two.Device ?
@@ -55,7 +56,7 @@
                 !Pads.One.Device ? TEXT("Jack on keyboard    /    Duchess on controller") :
                 !Pads.Two.Device ? TEXT("1 controller    /    J   Spillway co-op with keyboard and controller") :
                 Walker.Second ? TEXT("2 controllers    /    Jack and Duchess playing") :
-                FString::Printf(TEXT("2 controllers    /    In the Spillway, press %s on pad 2 to join as Duchess"),
+                FString::Printf(TEXT("2 controllers    /    In Gallery or Spillway, press %s on pad 2 to join"),
                     PadLabels::For(Pads.Two.PlayStation).Menu);
             Label(Status,392,829,26,956,Ice);
 #endif

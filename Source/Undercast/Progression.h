@@ -26,8 +26,8 @@ struct Progression
 
     struct Record
     {
-        int Fight=0, Passage=0;
-        int Total() const { return Fight+Passage; }
+        int Fight=0, Passage=0, Pump=0;
+        int Total() const { return Fight+Passage+Pump; }
         int Level() const { return 1+Total()/LevelStep; }
         int Next() const { return Level()*LevelStep; }
         bool GainedLevel() const { return Total()/LevelStep > Fight/LevelStep; }

@@ -32,15 +32,15 @@ bool SpillwayPad::CurrentPlayStation()
     }
 }
 
-#if !UE_BUILD_SHIPPING
 // The engine's Mac backend swaps a shared pair of button buffers once per
-// device in UE 5.8.2. Sample each extended pad separately for this drill.
+// device in UE 5.8.2. Sample each extended pad separately for local co-op.
 void SpillwayPads::Read(int Frame)
 {
     @autoreleasepool
     {
         using Pad=SpillwayPad;
         NSArray<GCController*>* Devices;
+#if !UE_BUILD_SHIPPING
         if (Frame)
         {
             // Writable Apple snapshots exercise the same profile and edge
@@ -66,9 +66,13 @@ void SpillwayPads::Read(int Frame)
             else if (Frame<9 || Frame>=578) Devices=@[First];
             else Devices=Frame<50 ? @[First,Other] : @[Other,First];
         }
-        else Devices=GCController.controllers;
+        else
+#endif
+            Devices=GCController.controllers;
         Pad A,B;
+#if !UE_BUILD_SHIPPING
         SampleCurrent=SampleFirst=nil;
+#endif
         for (GCController* C in Devices)
         {
             auto* P=C.extendedGamepad;
@@ -80,6 +84,7 @@ void SpillwayPads::Read(int Frame)
             if (Next.Device || (Prev.Device && Id!=Prev.Device)) continue;
             Next.Device=Id;
             NSString* Category=C.productCategory;
+#if !UE_BUILD_SHIPPING
             // Generic writable snapshots have no manufacturer. Exercise the
             // same classification with a mixed pair, then a lone DualShock.
             if (Frame)
@@ -91,6 +96,7 @@ void SpillwayPads::Read(int Frame)
                 // lone pad exercises the fallback when there is no current pad.
                 if (Devices.count==2 && !Primary) SampleCurrent=Category;
             }
+#endif
             Next.PlayStation=IsPlayStation(Category);
             Next.Horizontal=P.leftThumbstick.xAxis.value;
             Next.Vertical=-P.leftThumbstick.yAxis.value;
@@ -103,4 +109,3 @@ void SpillwayPads::Read(int Frame)
         Two=B;
     }
 }
-#endif

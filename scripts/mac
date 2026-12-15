@@ -146,6 +146,17 @@ if [[ ${1:-} == --test ]]; then
       grep -F 'Save restart test passed (gallery' "$log"
       grep -F "$progress" "$log"
       cmp "$slot" "$session/gallery-$stop"
+      gallery_runs=(GalleryPlay GalleryReload)
+      if [[ $stop == landing ]]; then gallery_runs=(GalleryPreview "${gallery_runs[@]}"); fi
+      for run in "${gallery_runs[@]}"; do
+        log="$session/$run-$stop.log"
+        "$app/Contents/MacOS/Undercast" -LLM -SaveTest -GalleryTest "-$run" "${args[@]}" \
+          -UserDir="$exercise" -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+          -NoSplash -NoSound -stdout > "$log" 2>&1
+        grep -F 'Gallery test passed' "$log"
+        if [[ $run == GalleryPreview ]]; then cmp "$slot" "$session/gallery-$stop"
+        else grep -Fx 'gallery.pump=running' "$slot"; fi
+      done
     fi
     mv "$exercise" "$session/save-test-$stop"
   done

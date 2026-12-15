@@ -18,7 +18,7 @@ struct Spillway
     {
         Point At;
         double Pulse, Flash=0, Burst=0;
-        int Last=-1;
+        int Last=-1, Life=-1; // Negative for endlessly reusable practice targets.
     };
     struct Take { double Contact, End, Reach, Cone, Stun; };
     // Atlas order is sword, mace, greatsword, warhammer, Duchess.
@@ -27,8 +27,13 @@ struct Spillway
     static constexpr double Depth=.588, DodgeTime=.38, Warning=1, ChargeTime=.4, LaneRadius=48, Knockout=1.05;
     static constexpr Point Post{695,444};
     Player Jack{{578,444},{1,0}}, Cat{{955,374},{-1,0}};
-    Mob Mobs[7]={{Post,2.1},{{811,371},3.4},{{461,407},4.7},{{1110,595},5.4},
-                 {{801,650},6.5},{{1067,333},2.8},{{712,557},2.26}};
+    Mob Mobs[10]={{Post,2.1},{{811,371},3.4},{{461,407},4.7},{{1110,595},5.4},
+                 {{801,650},6.5},{{1067,333},2.8},{{712,557},2.26},
+                 {{},0,0,0,-1,0},{{},0,0,0,-1,0},{{},0,0,0,-1,0}};
+    bool StoryRoom=false, Live=true;
+    Point Origin=Post, EchoAt{};
+    double Decoy=0;
+    static bool Cap(int I) { return I==5 || I==6; }
     // Only the central Cindermaw breaks formation.
     enum Phase { Idle, Aiming, Charging, Down, Returning };
     Phase Rush=Idle;
@@ -39,7 +44,7 @@ struct Spillway
 
     static Point To(Point A,Point B) { return {B.X-A.X,(B.Y-A.Y)/Depth}; }
     static double Gap(Point A,Point B) { return PumpRoom::Length(To(A,B)); }
-    static double Radius(int I) { return I<5 ? 132 : 169; }
+    static double Radius(int I) { return Cap(I) ? 169 : 132; }
     static Point Walk(Point P,Point V,double D)
     {
         auto Start=P;
@@ -74,18 +79,43 @@ struct Spillway
         return P;
     }
     static Point Along(Point A,Point V,double D) { return {A.X+V.X*D,A.Y+V.Y*D*Depth}; }
+    // The only connection between floor and catwalk is the stone stair.
+    static bool Deck(Point P)
+    {
+        auto [X,Y]=P;
+        // The far end narrows under the arch. Keep feet inside the visible
+        // railing with enough headroom for Jack and his player marker.
+        if (X>=1000 && X<=1525 && Y>=157 && std::abs(Y-(.195*X-61))<=33) return true;
+        if (Y>=216 && Y<=451 && std::abs(X-(1565-.48*Y))<=43) return true;
+        double Back=std::max(287+.244*std::abs(X-841),
+            X<510 ? 497.+(510-X)*.39 : X<608 ? 467. : X<706 ? 397. : 0.);
+        return X>=268 && X<=1448 && Y>=Back && Y<=std::min({750.,546+.36*X,1470-.685*X});
+    }
+    Point Travel(Point P,Point V,double D) const
+    {
+        if (!StoryRoom) return Walk(P,V,D);
+        // Small axis steps allow sliding along the rails without tunnelling on a dodge.
+        for (;D>0;D-=3)
+        {
+            Point Next=Along(P,V,std::min(D,3.));
+            if (Deck({Next.X,P.Y})) P.X=Next.X;
+            if (Deck({P.X,Next.Y})) P.Y=Next.Y;
+        }
+        return P;
+    }
     void Aim(bool Coop)
     {
-        auto Goal=Coop && Gap(Post,Cat.At)<Gap(Post,Jack.At) ? Cat.At : Jack.At;
-        Lane=Gap(Post,Goal)<.01 ? Point{0,1} : PumpRoom::Unit(To(Post,Goal));
+        auto Goal=Coop && Gap(Origin,Cat.At)<Gap(Origin,Jack.At) ? Cat.At : Jack.At;
+        if (Decoy>0 && Gap(Origin,EchoAt)<360) Goal=EchoAt;
+        Lane=Gap(Origin,Goal)<.01 ? Point{0,1} : PumpRoom::Unit(To(Origin,Goal));
         // The preview and charge share a straight path. Stop at the first
         // obstruction instead of sliding along the railing like a player.
-        End=Post;
-        double Limit=std::min(360.,Gap(Post,Goal)+95);
+        End=Origin;
+        double Limit=std::min(360.,Gap(Origin,Goal)+95);
         for (double D=4; D<=Limit; D+=4)
         {
-            auto Next=Along(Post,Lane,D);
-            if (Gap(Next,Walk(Post,Lane,D))>.01) break;
+            auto Next=Along(Origin,Lane,D);
+            if (Gap(Next,Travel(Origin,Lane,D))>.01) break;
             End=Next;
         }
         Rush=Aiming;
@@ -98,6 +128,7 @@ struct Spillway
     void MoveMaw(double Dt,bool Coop)
     {
         auto& M=Mobs[0];
+        if (!M.Life) return;
         M.Pulse-=Dt;
         if (Rush==Idle && M.Pulse<=Warning) Aim(Coop);
         if (Rush==Aiming && M.Pulse<=0)
@@ -110,7 +141,7 @@ struct Spillway
         if (Rush==Charging)
         {
             Elapsed+=Dt;
-            M.At=Along(Post,Lane,Gap(Post,End)*std::min(1.,Elapsed/ChargeTime));
+            M.At=Along(Origin,Lane,Gap(Origin,End)*std::min(1.,Elapsed/ChargeTime));
             for (auto* P : {&Jack,&Cat})
                 if (!P->Dodge && !P->Hurt && Gap(P->At,M.At)<=LaneRadius) Hurt(*P);
             if (Elapsed>=ChargeTime) Rush=Returning;
@@ -119,18 +150,20 @@ struct Spillway
         {
             Elapsed+=Dt;
             double Ease=std::max(0.,1-Elapsed/.18);
-            M.At=Along(Impact,Lane,-std::min(66.,Gap(Post,Impact))*(1-Ease*Ease));
+            if (!StoryRoom) M.At=Along(Impact,Lane,-std::min(66.,Gap(Origin,Impact))*(1-Ease*Ease));
             if (Elapsed>=Knockout) Rush=Returning;
         }
         else if (Rush==Returning)
         {
             double Back=Dt*275;
-            if (Gap(Post,M.At)>Back) M.At=Along(M.At,Lane,-Back);
-            else { M.At=Post; Rush=Idle; }
+            if (Gap(Origin,M.At)>Back) M.At=Along(M.At,Lane,-Back);
+            else { M.At=Origin; Rush=Idle; }
         }
     }
     bool CanTarget(const Mob& E,bool Companion) const
     {
+        if (!Live || E.Life==0) return false;
+        if (StoryRoom && Companion && &E==&Mobs[5]) return false;
         // Leave the charge and lower pulse available for a human lure,
         // including when a companion pounce could catch a second creature.
         if (Companion && (&E==&Mobs[0] || &E==&Mobs[6])) return false;
@@ -160,14 +193,14 @@ struct Spillway
                 double U=std::clamp((1-Left/DodgeTime-.06)/.78,0.,1.);
                 return U*U*(3-2*U);
             };
-            P.At=Walk(P.At,P.Look,142*(Travel(P.Dodge-Dt)-Travel(P.Dodge)));
+            P.At=this->Travel(P.At,P.Look,142*(Travel(P.Dodge-Dt)-Travel(P.Dodge)));
             P.Dodge=std::max(0.,P.Dodge-Dt);
             return;
         }
         if (!P.Strike && Speed>0) P.Look=Dir;
         if (!P.Strike && !P.Buffer)
         {
-            auto Next=Walk(P.At,Dir,Speed*Dt*(Feline ? 276 : 231));
+            auto Next=Travel(P.At,Dir,Speed*Dt*(Feline ? 276 : 231));
             double Step=Gap(P.At,Next);
             P.Distance+=Step;
             P.Running=Step>.001;
@@ -187,7 +220,7 @@ struct Spillway
                 double D=PumpRoom::Length(V);
                 if (PumpRoom::Dot(V,P.Look)>.8*D) Travel=std::min(Travel,std::max(0.,D-78));
             }
-            P.At=Walk(P.At,P.Look,Travel);
+            P.At=this->Travel(P.At,P.Look,Travel);
         }
         if (Was<T.Contact && P.Strike>=T.Contact)
         {
@@ -212,6 +245,7 @@ struct Spillway
                     if (Rush==Aiming) Rush=Idle;
                     if (Rush==Charging) Rush=Returning;
                 }
+                if (E.Life>0 && --E.Life==0 && &E==Mobs) Rush=Idle;
                 E.Last=Feline;
                 E.Flash=.46;
                 E.Pulse=std::max(E.Pulse,T.Stun);
@@ -232,7 +266,43 @@ struct Spillway
             Pending=0;
         }
         Act(Jack,One,Gear,Dt,Coop);
-        if (!Coop)
+        if (!Coop && StoryRoom)
+        {
+            // Follow the same stair as Jack. Never volunteer to spend the
+            // charge or either Bellcap that the players may need for the plate.
+            Point Target=Jack.At;
+            auto Above=[](Point P){return P.Y<274 || (P.X>1280 && P.Y<417);};
+            if (Above(Cat.At) || Above(Jack.At))
+            {
+                // A direct line across the water would strand her at the rail.
+                auto Clear=[&](Point B) {
+                    Point V=PumpRoom::Unit(To(Cat.At,B));
+                    for(double D=4; D<Gap(Cat.At,B); D+=4)
+                        if (!Deck(Along(Cat.At,V,D))) return false;
+                    return true;
+                };
+                if (!Clear(Jack.At))
+                {
+                    Point Bottom{1357,439}, Top{1450,228};
+                    if (Jack.At.Y<Cat.At.Y) Target=Clear(Top) ? Top : Bottom;
+                    else Target=Clear(Bottom) ? Bottom : Top;
+                }
+            }
+            else if (Live)
+            {
+                double Nearest=225;
+                for (auto& E:Mobs)
+                    if (CanTarget(E,true) && Gap(Jack.At,E.At)<385 && Gap(Cat.At,E.At)<Nearest)
+                    {
+                        Target=E.At;
+                        Nearest=Gap(Cat.At,E.At);
+                    }
+                Two.Attack=Nearest<120;
+            }
+            if (Gap(Cat.At,Target)>((Target.X==Jack.At.X && Target.Y==Jack.At.Y) ? 100 : 8))
+                Two.Stick=PumpRoom::Unit(To(Cat.At,Target));
+        }
+        else if (!Coop)
         {
             auto* Goal=&Mobs[1];
             for (auto& E : Mobs)
@@ -243,21 +313,24 @@ struct Spillway
             if (PumpRoom::Length(V)<105 && !Two.Attack) Two.Stick={};
         }
         Act(Cat,Two,4,Dt,Coop);
+        if (!Live) return;
         // Resolve the moving target at the instant each pulse lands, even
         // when both the charge and the pulse start in one long frame.
         while (Dt>0)
         {
-            double Step=std::min({Dt,1./60,Mobs[5].Pulse,Mobs[6].Pulse});
+            double Step=std::min(Dt,1./60);
+            for (int I : {5,6}) if (Mobs[I].Life) Step=std::min(Step,Mobs[I].Pulse);
             MoveMaw(Step,Coop);
-            for (int I=0; I<7; ++I)
+            for (int I=0; I<(StoryRoom ? 10 : 7); ++I)
             {
                 auto& E=Mobs[I];
+                if (!E.Life) continue;
                 E.Flash=std::max(0.,E.Flash-Step);
                 E.Burst=std::max(0.,E.Burst-Step);
                 if (!I || (E.Pulse-=Step)>0) continue;
                 for (Player* P : {&Jack,&Cat})
                     if (!P->Dodge && Gap(P->At,E.At)<=Radius(I)) Hurt(*P);
-                if (I>=5 && Rush==Charging && Gap(Mobs[0].At,E.At)<=Radius(I))
+                if (Cap(I) && Rush==Charging && Gap(Mobs[0].At,E.At)<=Radius(I))
                 {
                     ++Tricks;
                     Rush=Down;

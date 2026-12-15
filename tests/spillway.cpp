@@ -1,8 +1,136 @@
+#include "PumpGallery.h"
+
+static void TestGallery()
+{
+    using G=PumpGallery;
+    using D=Drainage;
+    using CP=ChapterCheckpoint;
+    QuietNight N;
+    N.Scene=QuietNight::Landing;
+    N.Seen=N.Dressed=N.Found=N.Met=N.Registered=N.HeardRequest=N.InspectedWheel=true;
+    N.Companion=QuietNight::Contestant;
+    N.Choice=QuietNight::Together;
+    N.PassageBy=QuietNight::Scouted;
+    N.Gear.SetEquipped(Equipment::Owner,true);
+    auto Original=CP::Snapshot(N).value();
+    G R;
+    R.Enter(true,N.Drain);
+    auto Tick=[&](bool Use=false,G::Input Jack={},bool Pair=true,bool CatUse=false){
+        R.Play(1./60,Jack,{},Pair,Use,CatUse,N.Gear);
+    };
+    R.Cat.At=G::Chain;
+    Tick(false,{},true,true);
+    assert(R.Progress.Stage==D::Primed);
+    N.Drain=R.Progress;
+    SnowRescue S;
+    auto Primed=CP::Snapshot(N).value();
+    N.Drain={};
+    assert(CP::Restore(Primed,N,S)==CheckpointError::None && N.Drain.Stage==D::Primed);
+    R.Enter(true,N.Drain);
+    assert(R.Live && R.Pressure==0 && N.Progress().Jack.Pump==0);
+    // From downstage, the charge crosses the plate as the Bellcap fires.
+    R.Jack.At={866,542};
+    for (int I=0; I<240; ++I) Tick(false,{{},false,I==120},false);
+    assert(R.Tricks==1 && R.Progress.Stage==D::Running);
+    assert(R.Mobs[0].Life && R.Progress.Gem==D::Missing);
+    N.Drain=R.Progress;
+    auto Saved=CP::Snapshot(N).value();
+    assert(CP::Restore(Saved,N,S)==CheckpointError::None);
+    assert(N.Drain==R.Progress && N.Progress().Jack.Total()==120 && N.Progress().Duchess.Total()==140);
+    assert(CP::Snapshot(N).value()==Saved);
+    assert(CP::Restore(Original,N,S)==CheckpointError::None && N.Drain==D{});
+    auto Invalid=Original.substr(0,Original.size()-4)+"gallery.echo=oilskin\nend\n";
+    assert(CP::Restore(Invalid,N,S)==CheckpointError::Inconsistent && N.Drain==D{});
+
+    R.Enter(false,{});
+    R.Jack.At=G::Wheel;
+    Tick(true);
+    assert(R.Progress.Stage==D::Primed);
+    R.Jack.At=G::Bench;
+    Tick(true);
+    assert(R.Progress.Gem==D::Loose);
+    R.Jack.At=G::Plate;
+    Tick(true);
+    assert(R.Progress.Gem==D::Jacket);
+    Tick(false,{{0,1},false,true});
+    for(int I=0; I<80; ++I) Tick();
+    assert(R.Gap(R.Jack.At,G::Plate)>90 && R.Decoy>0);
+    assert(R.Rush==G::Aiming && R.Gap(R.End,G::Plate)<105);
+    for(int I=0; I<110; ++I) Tick(false,{},false);
+    assert(R.Progress.Stage==D::Running && R.Progress.Learned);
+    Tick(true);
+    assert(R.Progress.Gem==D::Jacket);
+    R.Jack.At=G::Bench;
+    Tick(true);
+    assert(R.Progress.Gem==D::Loose);
+    N.Gear.Decide(true);
+    N.Gear.SetEquipped(Equipment::Owner,true,Equipment::Coat::Oilskin);
+    Tick(true);
+    assert(R.Progress.Gem==D::Oilskin);
+    N.Drain=R.Progress;
+    assert(CP::Restore(CP::Snapshot(N).value(),N,S)==CheckpointError::None && N.Drain==R.Progress);
+
+    N.Gear.SetEquipped(Equipment::Owner,true);
+    assert(CP::Restore(CP::Snapshot(N).value(),N,S)==CheckpointError::None);
+    assert(N.Drain.Gem==D::Oilskin && !N.Drain.Active(N.Gear));
+    N.Gear.SetEquipped(Equipment::Owner,true,Equipment::Coat::Oilskin);
+    assert(N.Drain.Active(N.Gear));
+
+    // Leave the plate to a human Duchess. Taking the pad away gives
+    // control back to the companion and keeps the primed line latched.
+    R.Enter(true,{D::Primed});
+    R.Cat.At=G::Plate;
+    for (int I=0; I<30; ++I) Tick();
+    assert(R.Pressure>0);
+    Tick(false,{},false);
+    assert(R.Pressure==0 && R.Progress.Stage==D::Primed);
+    R.Cat.At=G::Plate;
+    for (int I=0; I<360; ++I) Tick();
+    assert(R.Progress.Stage==D::Running);
+    R.Enter(false,{D::Primed,D::Oilskin});
+    R.Jack.At=G::Plate;
+    for (auto& M:R.Mobs) M.Life=0;
+    Tick(false,{{-1,0},false,true});
+    for (int I=0; I<100; ++I) Tick();
+    assert(R.Progress.Learned && R.Progress.Stage==D::Running && !R.Tricks);
+
+    R.Enter(true,{});
+    auto Walk=[&](G::Point Goal) {
+        for (int I=0; I<500 && G::Gap(R.Jack.At,Goal)>5; ++I)
+        {
+            Tick(false,{PumpRoom::Unit(G::To(R.Jack.At,Goal))},false);
+            assert(G::Deck(R.Jack.At) && G::Deck(R.Cat.At));
+        }
+        assert(G::Gap(R.Jack.At,Goal)<=5);
+    };
+    for (auto P:{G::Point{1357,439},G::Point{1450,228},G::Bench,G::Chain}) Walk(P);
+    for (int I=0; I<60; ++I) Tick(false,{},false);
+    assert(G::Gap(R.Cat.At,G::Chain)<105);
+    for (int I=0; I<90; ++I) Tick(false,{{-1,-1}},false);
+    assert(R.Jack.At.Y>=157 && G::Deck(R.Jack.At));
+    for (int I=0; I<100; ++I) Tick(false,{{0,1},false,I==5},false);
+    assert(R.Jack.At.Y<228);
+    for (auto P:{G::Point{1450,228},G::Point{1357,439},G::Plate}) Walk(P);
+    assert(G::Gap(R.Cat.At,G::Plate)<140);
+
+    R.Enter(true,{});
+    R.Jack.At=G::Chain;
+    Tick(true,{},false);
+    assert(R.Progress.Stage==D::Primed);
+    R.Jack.At=G::Plate;
+    for (int I=0; I<240; ++I) Tick();
+    assert(R.Progress.Stage==D::Running);
+    R.Enter(false,R.Progress);
+    assert(R.Progress.Stage==D::Running);
+    puts("Gallery passed (chain, bypass, charge, plate, field fitting, workshop, restart)");
+}
+
 #include "Spillway.h"
 #include "SpillwayPads.h"
 
 void TestSpillway()
 {
+    TestGallery();
     // A single pad can change seats without losing its family or button
     // history. Connecting a second pad must not swap the two players.
     SpillwayPads Pads;
