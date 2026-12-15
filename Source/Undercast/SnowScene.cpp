@@ -96,6 +96,8 @@ void ASnowWalker::Tick(float Delta)
 #if !UE_BUILD_SHIPPING
         const bool Fresh=FParse::Param(FCommandLine::Get(),TEXT("FreshTest"));
         const bool Maintenance=FParse::Param(FCommandLine::Get(),TEXT("MaintenanceRoute"));
+        const bool Mechanical=FParse::Param(FCommandLine::Get(),TEXT("Mechanical"));
+        const auto ExpectedRoute=Mechanical ? FNight::Bypassed : FNight::Scouted;
         if (Fresh || FParse::Param(FCommandLine::Get(),TEXT("ResumeTest")))
         {
             // Boot a second process and drive the actual title bindings. A
@@ -110,10 +112,14 @@ void ASnowWalker::Tick(float Delta)
                     Trial%2 ? IE_Released : IE_Pressed,FPlatformTime::Cycles64()));
             if (Trial==16 && Fresh && Slot.ConfirmNew)
                 FScreenshotRequest::RequestScreenshot(TEXT("SaveConfirm"),false,true);
+            const bool Beyond=FParse::Param(FCommandLine::Get(),TEXT("GalleryResume"));
+            if (Trial==22 && Beyond) FScreenshotRequest::RequestScreenshot(TEXT("NightGalleryResume"),false,true);
             if (Trial==26)
             {
                 const bool Landing=FParse::Param(FCommandLine::Get(),TEXT("LandingResume"));
-                const bool AtCheckpoint=Landing ? Night.Scene==FNight::Landing && Night.Clear(Story.X,Story.Y)
+                const bool AtCheckpoint=Beyond ? Night.Scene==FNight::Landing && Night.PassageBy==ExpectedRoute &&
+                    Night.Carry() && Night.Clear(Story.X,Story.Y) && !Night.Talking() && Night.Goal()==FNight::None
+                    : Landing ? Night.Scene==FNight::Landing && Night.Clear(Story.X,Story.Y)
                     && !Night.Talking() && Night.HeardRequest==!Maintenance && Night.InspectedWheel==Maintenance
                                                 : Night.Halted();
                 const bool Passed=Slot.Status==ChapterSlot::State::Ready && Pad==TestPad &&
@@ -124,7 +130,7 @@ void ASnowWalker::Tick(float Delta)
                 if (Passed)
                 {
                     UE_LOG(LogTemp,Display,TEXT("Save restart test passed (%s, %s)"),
-                        Fresh ? TEXT("new game") : Landing ? TEXT("landing") : TEXT("desk"),TestPad ? TEXT("gamepad") : TEXT("keyboard"));
+                        Fresh ? TEXT("new game") : Beyond ? TEXT("gallery") : Landing ? TEXT("landing") : TEXT("desk"),TestPad ? TEXT("gamepad") : TEXT("keyboard"));
                     FPlatformMisc::RequestExit(false);
                 }
                 else FPlatformMisc::RequestExitWithStatus(false,1);
@@ -137,6 +143,7 @@ void ASnowWalker::Tick(float Delta)
             const bool TestPad=FParse::Param(FCommandLine::Get(),TEXT("NightPad"));
             const auto Keys=I;
             Route.Help=!Maintenance;
+            Route.Mechanical=Mechanical;
             I=Route.Next(Night,Story,StepTime);
             const bool Landing=Night.Scene==FNight::Landing;
             const bool Saving=FParse::Param(FCommandLine::Get(),TEXT("SaveTest"));
@@ -150,6 +157,7 @@ void ASnowWalker::Tick(float Delta)
                             Held ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
                 };
                 Queue(TestPad ? EKeys::Gamepad_FaceButton_Bottom : EKeys::E,I.Use);
+                Queue(TestPad ? EKeys::Gamepad_FaceButton_Left : EKeys::F,I.Alt);
                 Queue(TestPad ? EKeys::Gamepad_FaceButton_Right : EKeys::I,I.Bag);
                 if (Saving)
                 {
@@ -157,20 +165,21 @@ void ASnowWalker::Tick(float Delta)
                     Queue(TestPad ? EKeys::Gamepad_LeftShoulder : EKeys::F5,AtDesk || OneClue);
                 }
                 I.Use=Keys.Use;
+                I.Alt=Keys.Alt;
                 I.Bag=Keys.Bag;
             }
             const bool StopEarly=Saving && FParse::Param(FCommandLine::Get(),TEXT("ClueStop"));
-            const bool AtGrate=Landing && Night.Goal()==FNight::Passage && !Night.Talking() &&
-                Night.Nearby(Story)==FNight::Passage && Night.Idle>.5;
+            const bool Through=Landing && Night.PassageBy==ExpectedRoute && Night.Carry() && Night.Time>1;
             if (Pad==TestPad && Night.Registered && Night.Companion==FNight::Contestant && Night.Gear.Equipped() &&
-                (StopEarly ? OneClue && Slot.Message==ChapterSlot::Notice::Saved : AtGrate && (Film || LastShot==40)))
+                (StopEarly ? OneClue && Slot.Message==ChapterSlot::Notice::Saved : Through && (Film || LastShot==50)))
             {
                 UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, %s)"),
-                    Pad ? TEXT("gamepad") : TEXT("keyboard"),StopEarly ? TEXT("first clue") : TEXT("blocked passage"));
+                    Pad ? TEXT("gamepad") : TEXT("keyboard"),StopEarly ? TEXT("first clue") : Mechanical ? TEXT("brake bypass") : TEXT("scout release"));
                 FPlatformMisc::RequestExit(false);
             }
             TrialTime+=StepTime;
-            if (TrialTime>300)
+            // Allow the uninterrupted public route to finish the scout and crossing.
+            if (TrialTime>330)
             {
                 UE_LOG(LogTemp,Error,TEXT("Night timeout in %d"),int(Night.Scene));
                 FPlatformMisc::RequestExitWithStatus(false,1);
@@ -213,6 +222,27 @@ void ASnowWalker::Tick(float Delta)
                 {
                     if (OneClue && LastShot<31) Shot(31,TEXT("NightClueResume"));
                     else Shot(31,TEXT("NightLanding"));
+                    if (Night.PassageBy!=FNight::Blocked) Shot(50,TEXT("NightGallery"));
+                    else if (Night.Raising())
+                    {
+                        if (Night.Talking()) Shot(48,TEXT("NightOpen"));
+                        else if (Story.Y<390) Shot(49,TEXT("NightCross"));
+                        else if (Night.PuzzleTime>.68) Shot(47,TEXT("NightRising"));
+                    }
+                    else if (Night.Screen==FNight::ChoosePassage && !Night.Talking()) Shot(41,TEXT("NightChoose"));
+                    else if (Night.Screen==FNight::Scouting && Night.PuzzleTime>.6) Shot(42,TEXT("NightScout"));
+                    else if (Night.Screen==FNight::Returning)
+                    {
+                        if (Night.Talking()) Shot(43,TEXT("NightRing"));
+                        else if (Night.PuzzleTime<.55) Shot(44,TEXT("NightReturn"));
+                    }
+                    else if (Night.Screen==FNight::PullRing) Shot(45,TEXT("NightChain"));
+                    else if (Night.Screen==FNight::Wind)
+                    {
+                        if (Night.Talking()) Shot(43,TEXT("NightWinch"));
+                        else Shot(45,TEXT("NightWind"));
+                    }
+                    else if (Night.Screen==FNight::Release) Shot(46,TEXT("NightBrake"));
                     const auto Here=Night.Nearby(Story);
                     const int Base=Night.HeardRequest && Night.InspectedWheel ? 36 : 32;
                     if (Night.Talking())
@@ -489,7 +519,8 @@ void ASnowHUD::DrawHUD()
     const bool Landing=Chapter && Scene==FNight::Landing;
     const bool Office=Chapter && Scene==FNight::Reception;
     const bool Safe=Stage==FBeat::Safe || (Chapter && N.Carry());
-    const float Scale=High ? .86f : 1.f;
+    const bool Inside=Landing && N.PassageBy!=FNight::Blocked;
+    const float Scale=N.Raising() ? .86f-.35f*SnowRescue::Ease((477-R.Y)/197) : High ? .86f : 1.f;
     const FLinearColor Ice(.25,.94,1);
     auto Label=[&](FString Text,float Left,float Top,float Size,float Limit,FLinearColor C,bool Center=false){
         auto* Font=GEngine->GetLargeFont();
@@ -567,7 +598,14 @@ void ASnowHUD::DrawHUD()
     if (Chapter && Scene==FNight::Crossing) Background=13;
     if (Chapter && (Scene==FNight::Station || Scene==FNight::End)) Background=14;
     if (Office || Landing) Background=-1;
-    if (Landing)
+    if (Landing && !Gallery) Gallery=Painting(TEXT("Gallery"));
+    if (Inside)
+    {
+        Paint(Gallery,0,0,1672,941,White);
+        for (float Lamp : {176.f,997.f,1540.f})
+            Soft(Lamp,106,170,195,{1,.38,.04,float(.25+.045*sin(T*4+Lamp))});
+    }
+    else if (Landing)
     {
         if (!Quay) Quay=Painting(TEXT("Landing"));
         if (!PumpKeeper) PumpKeeper=Painting(TEXT("Keeper"));
@@ -595,6 +633,44 @@ void ASnowHUD::DrawHUD()
             const float Surface=J%2 ? 326 : 369;
             Soft(Fall+41*sin(J*47.)+Age*65,Surface+9*sin(31.*J)-53*Age*(1-Age),
                 7+11*Age,6,{.56,1,1,float(.78*(1-Age))});
+        }
+        // A narrow pipe runs to the release. The red handwheel and pull
+        // chain share the quay end of the same lifting mechanism.
+        if (!Winch) Winch=Painting(TEXT("Works"),520);
+        Soft(650,461,165,54,{.007,.012,.026,.96});
+        Paint(Winch,592,338,120,126,White,10.f/1254,627.f/1254,598.f/1254,626.f/1254);
+        if (N.Screen==FNight::Wind || N.Screen==FNight::Release)
+            Soft(649,367,118,70,N.Screen==FNight::Wind ? FLinearColor(1,.35,.035,.67) : FLinearColor(.22,1,1,.67));
+        Paint(Quay,961,278,31,163,White,750.f/1672,89.f/941,45.f/1672,181.f/941);
+        for (int J=0; J<9; ++J)
+            Paint(Quay,967,402+J*6,18,9,White,871.f/1672,220.f/941,20.f/1672,13.f/941);
+        const bool FoundRing=N.Screen==FNight::Returning || N.Screen==FNight::PullRing;
+        if (FoundRing)
+        {
+            const float RingX=N.Away() ? 916 : 976, RingY=N.Away() ? 228 : 453;
+            Soft(RingX,RingY,95,95,{1,.32,.016,.69});
+            for (int J=0;J<28;++J)
+                Soft(RingX+11*cos(J*PI/14),RingY+11*sin(J*PI/14),7,7,Gold);
+        }
+        if (N.Raising())
+        {
+            const float Open=SnowRescue::Ease(N.PuzzleTime/FNight::RaiseSeconds);
+            // Clip the rising bars to the stone arch. Reveal the gallery
+            // through it and run out the deck over the canal.
+            for (int J=0; J<108; ++J)
+            {
+                const float Half=J<62 ? sqrt(62*62-(62-J)*(62-J)) : 62;
+                const float Lift=108*Open;
+                if (J+Lift<108)
+                    Paint(Quay,881-Half,170+J,2*Half,1.2,White,(881-Half)/1672,(170+J+Lift)/941,2*Half/1672,1.f/941);
+                else
+                    Paint(Gallery,881-Half,170+J,2*Half,1.2,White,(936-4*Half)/1672,(4*J+30.f)/941,8*Half/1672,4.f/941);
+            }
+            Soft(881,265,235,164,{1,.37,.04,.6f*Open});
+            const float Length=163*Open;
+            Paint(Quay,820,278,122,Length,White,1262.f/1672,244.f/941,119.f/1672,Length/941);
+            for (float Edge : {812.f,937.f})
+                Paint(Quay,Edge,278,13,Length,White,489.f/1672,0,19.f/1672,Length/941);
         }
     }
     else if (Office) Paint(Hall,0,0,1672,941,White);
@@ -829,7 +905,7 @@ void ASnowHUD::DrawHUD()
         Pose = 2;
         Size = 102;
     }
-    else if (!Indoor)
+    else if (!Indoor && !N.Away())
     {
         if (High) { Size*=.88; CX+=N.Fright ? 10*sin(12*T)*N.Fright : 0; }
         Soft(CX+9,CY-1,85,16,{.035,.017,.08,.55});
@@ -840,7 +916,24 @@ void ASnowHUD::DrawHUD()
             CY -= 22*sin(PI*Hop);
         }
     }
-    if (Riding)
+    if (N.Away())
+    {
+        // Two bounds along the pipe. Reverse the same path on a recall,
+        // including one made before the first landing.
+        const float U=N.PuzzleTime/FNight::ScoutSeconds;
+        const bool Back=N.Screen!=FNight::Scouting;
+        const float Leg=U<.55f ? U/.55f : (U-.55f)/.45f;
+        const float PawX=U<.55f ? ShoulderX+(976-ShoulderX)*Leg : 976-13*Leg;
+        const float PawY=U<.55f ? ShoulderY+(399-ShoulderY)*Leg : 399-119*Leg;
+        const float Arc=4*Leg*(1-Leg);
+        const bool Left=U<.55f ? (ShoulderX>976)!=Back : !Back;
+        const bool Perched=U>=.999f;
+        Soft(PawX,PawY+2,67,19,{.006,.01,.029,.84f*(1-Arc)});
+        Soft(PawX,PawY-22,112,103,{.08,.84,1,.35});
+        if (Perched) Tile(2,PawX-42,PawY-56,84,84,White,.5,0,.5,.5);
+        else Tile(2,PawX-48,PawY-47-Arc*(U<.55f ? 83 : 35),96,96,White,Left ? 0 : .5,.5,Left ? .5 : -.5,.5);
+    }
+    else if (Riding)
     {
         if (!Behind) Carry();
     }
@@ -980,6 +1073,23 @@ void ASnowHUD::DrawHUD()
             if ((Office || Landing) && N.Companion!=FNight::Unregistered)
                 Label(FString(Alt)+TEXT("   Skip"),1470,845,25,160,Color);
             if (!N.Reunion && !Hold) Label(FString(Use)+TEXT("   Next"),1470,887,25,160,Color);
+        }
+        else if (Landing && N.Screen!=FNight::Walk)
+        {
+            const TCHAR* First=nullptr;
+            const TCHAR* Second=nullptr;
+            switch (N.Screen)
+            {
+            case FNight::ChoosePassage: First=TEXT("Ask Duchess to scout"); Second=TEXT("Read the winch"); break;
+            case FNight::Scouting: Second=TEXT("Call Duchess back"); break;
+            case FNight::Returning: case FNight::Recalling: Hint(TEXT("Duchess is coming back"),836,868); break;
+            case FNight::PullRing: First=TEXT("Pull the release chain"); Second=TEXT("Read the winch"); break;
+            case FNight::Wind: First=TEXT("Wind the red wheel"); Second=TEXT("Back"); break;
+            case FNight::Release: Second=TEXT("Trip the brake"); break;
+            default: break;
+            }
+            if (First && Second) Hint(*FString::Printf(TEXT("%s   %s         %s   %s"),Use,First,Alt,Second),836,868);
+            else if (Second) Hint(*FString::Printf(TEXT("%s   %s"),Alt,Second),836,868);
         }
         else if (N.Screen==FNight::Decide)
         {

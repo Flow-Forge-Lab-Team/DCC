@@ -71,6 +71,8 @@ private:
     UPROPERTY() TObjectPtr<UTexture2D> Hall;
     UPROPERTY() TObjectPtr<UTexture2D> Clerk;
     UPROPERTY() TObjectPtr<UTexture2D> Quay;
+    UPROPERTY() TObjectPtr<UTexture2D> Gallery;
+    UPROPERTY() TObjectPtr<UTexture2D> Winch;
     UPROPERTY() TObjectPtr<UTexture2D> PumpKeeper;
     UPROPERTY() TObjectPtr<UTexture2D> ThermalWalk;
 };

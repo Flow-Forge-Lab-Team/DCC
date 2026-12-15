@@ -425,6 +425,62 @@ static void investigationSave(const std::filesystem::path& dir,bool keeperFirst)
     assert(CP::Read(complete.substr(0,complete.size()-4)+"landing.clues=wheel\nend\n",parsed)==E::Malformed);
 }
 
+static void passageSave(const std::filesystem::path& dir,bool mechanical)
+{
+    CP c;
+    c.Place=Q::Landing; c.Route=Q::Together;
+    c.Rescued=c.Seen=c.Dressed=c.Found=c.Met=c.Registered=true;
+    c.HeardRequest=c.InspectedWheel=true;
+    const auto old=c.Write();
+    assert(old.find("landing.passage")==std::string::npos);
+    std::filesystem::create_directory(dir);
+    std::ofstream(dir/"opening.sav",std::ios::binary)<<old;
+    auto resume=[&](Q& n,SnowRescue& r) {
+        ChapterSlot slot;
+        slot.Open(dir,"passage");
+        assert(slot.Status==ChapterSlot::State::Ready);
+        slot.Advance(n,r,Dt,{0,0,true});
+        assert(n.Scene==Q::Landing && n.Carry() && !n.Talking() && n.Screen==Q::Walk && n.Clear(r.X,r.Y));
+        return slot;
+    };
+    Q n; SnowRescue r;
+    auto slot=resume(n,r);
+    NightExercise route;
+    route.Mechanical=mechanical;
+    bool attempted=false, crossed=false;
+    for (int i=0;i<900 && n.PassageBy==Q::Blocked;++i)
+    {
+        slot.Advance(n,r,Dt,route.Next(n,r,Dt));
+        const bool interrupt=(!attempted && (n.Away() || n.Screen==Q::Release)) ||
+            (!crossed && n.Raising() && r.Y<410);
+        slot.Save(n,interrupt);
+        if (n.Screen!=Q::Walk) assert(!CP::Capture(n));
+        if (interrupt)
+        {
+            Q loaded; SnowRescue spawn;
+            resume(loaded,spawn);
+            assert(CP::Snapshot(loaded)==old && loaded.Goal()==Q::Passage && !loaded.PuzzleTime);
+            if (attempted) crossed=true;
+            attempted=true;
+        }
+    }
+    assert(attempted && crossed && n.PassageBy==(mechanical ? Q::Bypassed : Q::Scouted));
+    const auto completed=CP::Snapshot(n).value();
+    for (int i=0;i<2;++i)
+    {
+        Q loaded; SnowRescue spawn;
+        auto again=resume(loaded,spawn);
+        assert(loaded.PassageBy==n.PassageBy && spawn.X==r.X && spawn.Y==r.Y);
+        loaded.Advance(spawn,Dt,{0,0,true});
+        again.Save(loaded,true);
+        assert(!loaded.Talking() && loaded.Goal()==Q::None && CP::Snapshot(loaded)==completed);
+    }
+    CP parsed;
+    assert(CP::Read(with(completed,"landing.clues","wheel"),parsed)==E::Inconsistent);
+    assert(CP::Read(with(completed,"landing.passage","scouting"),parsed)==E::OutOfRange);
+    assert(CP::Read(completed.substr(0,completed.size()-4)+"landing.passage=scouted\nend\n",parsed)==E::Malformed);
+}
+
 static void localSaves()
 {
     namespace fs=std::filesystem;
@@ -438,6 +494,8 @@ static void localSaves()
     landingSave(dir/"landing-lift",false);
     investigationSave(dir/"keeper-first",true);
     investigationSave(dir/"wheel-first",false);
+    passageSave(dir/"scout",false);
+    passageSave(dir/"brake",true);
     fs::remove_all(dir);
     printf("Local save tests passed (two routes, registration, gear, restart, failed and protected writes)\n");
 }

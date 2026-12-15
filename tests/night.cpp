@@ -419,8 +419,89 @@ static void investigation()
     printf("Settlement investigation passed (both orders, both histories, skip, repeat and retry)\n");
 }
 
+static void servicePassage()
+{
+    const Q::Input use{0,0,true}, alt{0,0,false,true}, retry{0,0,false,false,true};
+    for (bool help:{true,false}) for (bool mechanical:{true,false})
+    {
+        Q n;
+        SnowRescue r;
+        n.Choice=help ? Q::Together : Q::Alone;
+        n.Found=n.Registered=n.HeardRequest=n.InspectedWheel=true;
+        n.Companion=Q::Contestant;
+        n.EnterLanding(r);
+        auto inspect=[&]() {
+            NightExercise walk;
+            for (int i=0;i<200 && !n.Talking();++i) n.Advance(r,.08,walk.Next(n,r,.08));
+            assert(n.Talking() && n.Nearby(r)==Q::Passage);
+            n.Advance(r,.08,alt);
+            assert(n.Screen==Q::ChoosePassage && !n.Clear(881,380));
+        };
+        inspect();
+        n.Advance(r,.8,use);
+        assert(n.Away() && !n.Carry() && n.PuzzleTime>0);
+        n.Advance(r,1,alt);
+        assert(n.Carry() && n.Screen==Q::ChoosePassage && !n.Talking());
+        n.Advance(r,.08,alt);
+        assert(n.Talking() && n.Speech.front().Who==Q::Jack);
+        n.Advance(r,.08,use);
+        n.Advance(r,.08,use);
+        assert(n.Screen==Q::Release);
+        n.Advance(r,1.5,{0,1});
+        assert(n.Screen==Q::Walk && n.Nearby(r)==Q::None && n.Carry());
+        inspect();
+        if (mechanical)
+        {
+            // Walking away recalls her even before the first leap lands.
+            n.Advance(r,.4,use);
+            n.Advance(r,2,{0,1});
+            assert(n.Carry() && n.Screen==Q::Walk && n.Nearby(r)==Q::None);
+            inspect();
+            // A finished scout can still be abandoned at the chain.
+            n.Advance(r,2,use);
+            n.Advance(r,2,alt);
+            assert(n.Screen==Q::PullRing && n.Carry());
+            n.Advance(r,.08,alt);
+            n.Advance(r,.08,alt);
+            n.Advance(r,.08,use);
+            assert(n.Screen==Q::Release);
+            n.Advance(r,.08,alt);
+        }
+        else
+        {
+            n.Advance(r,2,use);
+            assert(n.Away() && n.Talking() && n.Speech.front().Who==Q::Duchess);
+            n.Advance(r,1,use);
+            assert(n.Away() && n.Screen==Q::Returning);
+            n.Advance(r,3,{});
+            assert(n.Carry() && n.Screen==Q::PullRing && n.PassageBy==Q::Blocked);
+            n.Advance(r,.08,use);
+        }
+        assert(n.Raising() && !n.Clear(881,380));
+        n.Advance(r,2,{});
+        assert(n.Clear(881,380) && n.Talking() && n.Speech.front().Who==Q::Keeper);
+        n.Advance(r,.08,use);
+        for (int i=0;i<40 && r.Y>=477 && n.Raising();++i) n.Advance(r,.08,{});
+        assert(n.Raising() && n.Carry() && n.Clear(r.X,r.Y));
+        auto interrupted=n; auto feet=r;
+        interrupted.Advance(feet,.08,retry);
+        assert(interrupted.Carry() && interrupted.Screen==Q::Walk && interrupted.Goal()==Q::Passage);
+        assert(!interrupted.Clear(881,380) && interrupted.Clear(feet.X,feet.Y));
+        n.Advance(r,2,{});
+        assert(n.PassageBy==(mechanical ? Q::Bypassed : Q::Scouted) && n.Carry());
+        assert(n.Goal()==Q::None && !n.Nearby(r) && n.Choice==(help ? Q::Together : Q::Alone));
+        const auto arrival=r;
+        n.Advance(r,.5,{1,0,true});
+        assert(r.Moving && !n.Talking() && !n.Encounter.Scrap);
+        n.Advance(r,.08,retry);
+        assert(r.X==arrival.X && r.Y==arrival.Y && n.Goal()==Q::None && n.Carry());
+    }
+    printf("Service passage passed (both lifts, recall, walk away, both solutions, interrupted crossing)\n");
+}
+
 int main()
 {
+    servicePassage();
     investigation();
     landing(true);
     landing(false);

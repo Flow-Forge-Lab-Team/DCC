@@ -31,6 +31,7 @@ struct ChapterCheckpoint
     bool Found = false, Met = false, Diagram = false, Powered = false;
     bool Registered = false, Jacket = false;
     bool HeardRequest = false, InspectedWheel = false;
+    Q::Solution PassageBy = Q::Blocked;
     bool operator==(const ChapterCheckpoint&) const = default;
 
     static constexpr int Version = 2;
@@ -80,6 +81,8 @@ struct ChapterCheckpoint
         if ((Registered && !PastLift) || ((Jacket || Place == Q::Landing) && !Registered)) return false;
         if (PastLift && !(Met && Decided && (Powered || Route == Q::Together))) return false;
         if (Place != Q::Landing && (HeardRequest || InspectedWheel)) return false;
+        if (PassageBy!=Q::Blocked && (!(HeardRequest && InspectedWheel)
+            || (PassageBy!=Q::Scouted && PassageBy!=Q::Bypassed))) return false;
         if (AtHome) return Route == Q::Unknown && !Print && !Found && !Met && !Diagram && !Powered;
         if (!Seen || !Dressed) return false;
         if (!Found && (Place != Q::Ash || Route != Q::Unknown || Met)) return false;
@@ -106,6 +109,7 @@ struct ChapterCheckpoint
         C.Found = N.Found; C.Met = N.Met; C.Diagram = N.Diagram; C.Powered = N.Powered;
         C.Registered = N.Registered; C.Jacket = N.Gear.Equipped();
         C.HeardRequest = N.HeardRequest; C.InspectedWheel = N.InspectedWheel;
+        C.PassageBy = N.PassageBy;
         if (!C.Consistent()) return std::nullopt;
         return C;
     }
@@ -128,6 +132,8 @@ struct ChapterCheckpoint
             Out += "\nlanding.clues=";
             Out += !HeardRequest ? "wheel" : !InspectedWheel ? "keeper" : "both";
         }
+        if (PassageBy!=Q::Blocked)
+            Out += PassageBy==Q::Scouted ? "\nlanding.passage=scouted" : "\nlanding.passage=bypassed";
         Out += "\nend\n";
         return Out;
     }
@@ -154,7 +160,7 @@ struct ChapterCheckpoint
 
         ChapterCheckpoint C;
         enum : unsigned { KChapter = 1u << std::size(Flags), KPlace = KChapter << 1,
-                          KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1 };
+                          KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1, KPassage = KClues << 1 };
         constexpr unsigned All = KChapter | KPlace | KRescue | KRoute | ((1u << std::size(Flags)) - 1);
         unsigned Keys = 0;
         std::string_view Body = Text.substr(HeadEnd + 1, Text.size() - HeadEnd - Trailer.size());
@@ -190,6 +196,13 @@ struct ChapterCheckpoint
                 C.HeardRequest = Value == "keeper" || Value == "both";
                 C.InspectedWheel = Value == "wheel" || Value == "both";
                 if (!C.HeardRequest && !C.InspectedWheel) Bad = E::OutOfRange;
+            }
+            else if (Key == "landing.passage")
+            {
+                Bit = KPassage;
+                if (Value == "scouted") C.PassageBy = Q::Scouted;
+                else if (Value == "bypassed") C.PassageBy = Q::Bypassed;
+                else Bad = E::OutOfRange;
             }
             else if (Key == "route")
             {
@@ -230,6 +243,7 @@ struct ChapterCheckpoint
         N.Seen = C.Seen; N.Dressed = C.Dressed; N.Tester = C.Tester; N.Print = C.Print;
         N.Found = C.Found; N.Met = C.Met; N.Diagram = C.Diagram; N.Powered = C.Powered;
         N.HeardRequest = C.HeardRequest; N.InspectedWheel = C.InspectedWheel;
+        N.PassageBy = C.PassageBy;
         if (N.Powered) std::copy(std::begin(Q::Targets), std::end(Q::Targets), N.Wheels.begin());
         // Retry on a completed desk would replay the chapter. Spawn first,
         // then restore both contestants without triggering the clerk again.
