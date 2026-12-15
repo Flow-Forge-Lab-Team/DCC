@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Equipment.h"
+#include "Drainage.h"
 #include "Progression.h"
 #include "PumpRoom.h"
 #include "SnowRescue.h"
@@ -46,6 +46,7 @@ struct QuietNight
     enum class Page { Progress, Jacket, Oilskin };
     Page Viewing=Page::Progress;
     Equipment Gear;
+    Drainage Drain;
     PumpRoom Encounter=PumpRoom::FirstFloor();
     CompanionStatus Companion = Unregistered;
     int EchoIndex = 0, Dial = 0, Misses = 0;
@@ -97,8 +98,10 @@ struct QuietNight
         // Continuing to the landing commits story victory. Practice, the
         // victory card and intermediate puzzle screens never change either fact.
         if (Scene!=Landing) return {};
-        return Progression::AfterFight(PassageBy==Scouted ? Progression::ScoutRelease :
+        auto XP=Progression::AfterFight(PassageBy==Scouted ? Progression::ScoutRelease :
             PassageBy==Bypassed ? Progression::BrakeBypass : Progression::Award{});
+        if (Drain.Stage==Drainage::Running) XP.Jack.Pump=XP.Duchess.Pump=40;
+        return XP;
     }
     bool CanInspect() const
     {
@@ -238,7 +241,8 @@ struct QuietNight
     }
     const char* Objective() const
     {
-        if (Scene==Landing && PassageBy!=Blocked) return "Inside the pump gallery";
+        if (Scene==Landing && PassageBy!=Blocked)
+            return Drain.Stage==Drainage::Running ? "Lower houses drained" : "Inside the pump gallery";
         switch (Goal())
         {
         case Resident: return "Meet the pump keeper by the bridge";

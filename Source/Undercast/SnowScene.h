@@ -6,7 +6,7 @@
 #include "ChapterSlot.h"
 #include "NightExercise.h"
 #include "PumpExercise.h"
-#include "Spillway.h"
+#include "PumpGallery.h"
 #include "SpillwayPads.h"
 #include "SnowScene.generated.h"
 
@@ -29,11 +29,10 @@ public:
     bool Painted = false;
     PumpRoom Practice;
     bool InRoom = false, Menu = false;
-#if !UE_BUILD_SHIPPING
-    Spillway Drill;
+    PumpGallery Drill;
+    Equipment PreviewGear;
     SpillwayPads Pads;
     bool InDrill=false, Second=false;
-#endif
     double FocusX = 1200, FocusY = 680, Zoom = 1;
 private:
     UPROPERTY() TObjectPtr<class UAudioComponent> Machinery;
@@ -46,10 +45,12 @@ private:
     UPROPERTY() TObjectPtr<class USoundWave> LandSound;
     void StartMachinery();
     bool PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
-#if !UE_BUILD_SHIPPING
     void SetSecond(bool Enabled);
     void DrillTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
+#if !UE_BUILD_SHIPPING
     void DrillTest(APlayerController& PC);
+    int GalleryStep=0, Journey=0;
+    void GalleryTest(APlayerController& PC, QuietNight::Input& Keys);
     int DrillStep=0;
     double PausedAt=0;
     PumpExercise PumpRoute;
@@ -78,6 +79,7 @@ private:
     void DrawPump(const ASnowWalker& Walker);
     void DrawDrill(const ASnowWalker& Walker);
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> DrillArt;
+    bool CoatArt=false;
     void LoadIllustration(const TCHAR* Name,int Size=0);
     static UTexture2D* Painting(const TCHAR* Name,int Size=0,const TCHAR* Coverage=nullptr);
     TArray<uint8> FightShadows;

@@ -38,16 +38,30 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
 #if !UE_BUILD_SHIPPING
     bool Toggle=Press(EKeys::Tab) || Press(EKeys::Gamepad_Special_Right);
     const bool Exercising=FParse::Param(FCommandLine::Get(),TEXT("DrillTest"));
+    const bool Rehearse=FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SaveTest"))
+        && FParse::Param(FCommandLine::Get(),TEXT("GalleryTest"));
     if (Exercising) ++DrillStep;
+    if (Rehearse) { ++GalleryStep; Dt=1./60; }
+#else
+    bool Toggle=false;
+    constexpr bool Exercising=false, Rehearse=false;
+    constexpr int DrillStep=0;
+#endif
 #if PLATFORM_MAC
     const bool HadPrimary=Pads.One.Device!=0;
     if (Exercising || !FApp::IsUnattended()) Pads.Read(DrillStep);
+#if !UE_BUILD_SHIPPING
+    if (Rehearse && GalleryStep>=34 && GalleryStep<=71)
+        Pads.Read(GalleryStep==71 ? 9 : GalleryStep==39 ? 30 : 20);
+#endif
     if (HadPrimary!=bool(Pads.One.Device) && (Menu || InDrill)) Pad=Pads.One.Device!=0;
 #endif
+#if !UE_BUILD_SHIPPING
     if (Exercising) DrillTest(PC);
+#endif
     if (Second && !Pads.Two.Device) SetSecond(false);
     if (!Second) Pads.AssignSingle(false);
-    const bool Focused=Exercising || FApp::HasFocus();
+    const bool Focused=Exercising || Rehearse || FApp::HasFocus();
     const bool KeyboardPair=Focused && Pads.Single() && Press(EKeys::J);
     if (InDrill && KeyboardPair)
     {
@@ -76,6 +90,8 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
                 Press(EKeys::R)||bool(P.Pressed&Button::Y),Press(EKeys::I)||bool(P.Pressed&Button::B)};
         }
     }
+#if !UE_BUILD_SHIPPING
+    if (Rehearse) GalleryTest(PC,Keys);
     const bool NightTest=OnFloor && !InRoom && !InDrill && FParse::Param(FCommandLine::Get(),TEXT("NightTest"));
     const bool Test=NightTest || FParse::Param(FCommandLine::Get(),TEXT("PumpTest"));
     const bool Film=Test && FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
@@ -130,18 +146,25 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             break;
         }
     }
-    if (!Toggle && !Menu && !InRoom && !OnFloor && !InDrill) return false;
+    const bool Preview=Menu && (Press(EKeys::G) || (Pads.One.Device || Pads.Two.Device ?
+        bool(Pads.One.Pressed&SpillwayPad::Right) : Press(EKeys::Gamepad_RightShoulder)));
     if (Toggle || Menu)
     {
         if (Toggle) Menu=!Menu;
-        else if (KeyboardPair || Keys.Alt || Keys.Use || Keys.Bag)
+        else if (Preview || KeyboardPair || Keys.Alt || Keys.Use || Keys.Bag)
         {
             Menu=false;
-            InDrill=Keys.Bag || KeyboardPair;
+            InDrill=Preview || Keys.Bag || KeyboardPair;
             Pads.AssignSingle(KeyboardPair);
             Second=KeyboardPair;
             if (KeyboardPair) Pad=false;
-            if (InDrill) Drill={};
+            if (Preview)
+            {
+                PreviewGear={};
+                PreviewGear.SetEquipped(Equipment::Owner,true);
+                Drill.Enter(true,{},true);
+            }
+            else if (InDrill) Drill={};
             InRoom=Keys.Use && !InDrill;
             if (InDrill || InRoom)
             {
@@ -164,15 +187,33 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         }
         return true;
     }
+#else
+    if (Toggle && InDrill) Keys.Retry=true;
+#endif
+    if (!InDrill && !InRoom && Night.Scene==QuietNight::Landing && Night.PassageBy!=QuietNight::Blocked
+        && Night.Screen==QuietNight::Walk && !Night.ShowGain && !Night.Talking() && Keys.Use && !Keys.Retry)
+    {
+        Drill.Enter(Night.PassageBy==QuietNight::Scouted,Night.Drain);
+        InDrill=true;
+        StartMachinery();
+        return true;
+    }
     if (InDrill)
     {
+        if (Drill.StoryRoom && Keys.Retry)
+        {
+            SetSecond(false);
+            InDrill=false;
+            if (Machinery) Machinery->SetPaused(!OnFloor && Night.Scene!=QuietNight::Landing);
+            if (Ambience && !OnFloor && Night.Scene!=QuietNight::Landing) Ambience->SetPaused(false);
+            Zoom=1;
+            return true;
+        }
         DrillTick(PC,Exercising ? 1./60 : Dt,Keys);
         return true;
     }
 
-#else
-    if (!OnFloor) return false;
-#endif
+    if (!OnFloor && !InRoom) return false;
     PumpRoom::Input Input{Keys.X,Keys.Y,
         Keys.Alt || PC.IsInputKeyDown(EKeys::F) || PC.IsInputKeyDown(EKeys::Gamepad_FaceButton_Left),
         Press(EKeys::SpaceBar)||Press(EKeys::Gamepad_FaceButton_Right),Keys.Use,

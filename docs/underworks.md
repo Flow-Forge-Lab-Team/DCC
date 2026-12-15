@@ -37,11 +37,27 @@ Approach the grate and press **E** or **A** to hear Jack’s assessment. Both ch
 
 Call Duchess back with **F** or **X** during her outward trip. You can still use the winch after she finds the ring. Walk away to leave the controls and return to try again. **R** or **Y** resets an unfinished attempt with both clues intact.
 
-The grate rises and the footbridge extends. The keeper calls out how you did it. Advance or skip that line and the pair cross together. Reaching the pump gallery saves the route. Retry and Resume now start inside, with Duchess on Jack’s shoulder. The pump still needs work.
+The grate rises and the footbridge extends. The keeper calls out how you did it. Advance or skip that line and the pair cross together. Reaching the pump gallery saves the route. Retry and Resume start at this checkpoint with Duchess on Jack’s shoulder.
 
-## Pump Gallery study
+## Pump Gallery
 
-[Compare five moments from the same shared camera](pump-gallery/README.md). These offline studies explore both service routes, a pressure plate, an optional coat upgrade and the restart. The playable chapter currently stops at the gallery checkpoint. Local co-op is available in [Spillway practice](../README.md).
+Dismiss the award, choose a coat in **I** and press **E** at the checkpoint. On a controller use **B** for equipment and **A** to enter. **R** or **Y** returns to the checkpoint. You keep the primed line, crystal, coat choice, discovery and completed repair. Each visit resets enemy positions and partial pressure.
+
+* **Read the floor.** Look for the brass pipe between the stalled drive and the big plate. If Duchess scouted, pull the chain from the upper walkway or the marked catch below. If you used the winch, turn the red wheel on the left. The first mechanism latches and ten creatures wake up.
+* **Take a detour.** Climb the stairs on the right. Either player can collect one echo crystal at the workshop. With Jack, press **E** or **A** away from other controls to fit it to his current coat. He puts on the winter jacket if necessary. Dodge to leave a double. The crystal stays with that coat until Jack recovers it at the bench. The coat never wears out.
+* **Start the pumps.** Stand on the brass plate until the blue ring fills. Either player can supply the weight. A hit interrupts your footing. Try leading the orange charge across the plate just as the violet pulse lands, or dodge off the plate with the crystal fitted. A double can attract the charge and hold the plate. Restoring drainage pays 40 XP to each contestant once, even with creatures still standing.
+* **Share the room.** Press **J** to switch one connected controller between Jack and Duchess. Jack stays on the keyboard when player two takes over. With two pads, press **Menu** on the second to join or leave. Disconnecting it returns Duchess to the computer. Both players move, strike and dodge independently in the same 36° view. The [controls](../README.md#the-pump-gallery) follow the connected device.
+
+The [five original studies](pump-gallery/README.md) set the visual target. The playable room uses the same paintings, smaller Duchess, articulated pose sheets and a shared camera. A first visit with a mixed-skill pair is still needed to measure pace, recognition of the charge and legibility at couch distance.
+
+### From the packaged game
+
+These are full Mac frames with scripted input. Open them at full size for the gameplay comparison. The opening gives Jack more space in the frame. In the gallery the double teal marker keeps Duchess readable on the edge of a violet pulse. The crowded plate still needs a couch-distance check.
+
+| Opening benchmark | Shared camera |
+| --- | --- |
+| ![Jack beside the lift](night/Lift.png) | ![Orange charge crossing the plate, both players visible](underworks/GalleryCharge.jpg) |
+| ![Jack beside the lift](night/Lift.png) | ![The restored drive on a later visit](underworks/GalleryRestored.jpg) |
 
 ## Separate practice room
 
@@ -56,6 +72,7 @@ Run `scripts/check` to drive both lifts through the desk, lose and retry with th
   Look in each run’s `Saved/Screenshots/Mac` for `NightBridge`, `NightRequest`, `NightQuestion` and `NightBuckets` at the bridge, and `NightInspect`, `NightStillWheel` and `NightBearing` at the machine. `NightClueResume` shows the remaining objective on restart. `NightGrate` shows where both leads converge.
 
   `NightChoose` shows the controls. Follow `NightScout`, `NightRing`, `NightReturn` and `NightChain` or `NightWinch`, `NightWind` and `NightBrake`. Compare `NightRising`, `NightOpen` and `NightCross` with `NightGallery` and the separate process’s `NightGalleryResume`.
+* `-GalleryTest` with `-SaveTest` drives both saved approaches in isolated slots. Check `GalleryEntry`, `GalleryPair`, `GalleryLane`, `GalleryEcho` (wheel route) and `GalleryRestart` in the run’s screenshots. The Mac tests use writable controller snapshots. They cannot establish Bluetooth reliability or input latency.
 * `-PumpTest` starts while Jack is asleep, enters practice through the menu, loses, retries, clears all six waves, opens the chest and wakes Jack on return. It checks the final 35 scrap, the paused chapter clock and the untouched registration and story encounter.
 
 These frames show packaged Mac gameplay. The first fight ended with zero scrap. The independent run finished with 35 scrap at 2:26. The tests use scripted input and do not check a physical controller.

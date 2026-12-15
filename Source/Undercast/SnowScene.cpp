@@ -538,10 +538,8 @@ void ASnowHUD::DrawHUD()
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
     if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
-#if !UE_BUILD_SHIPPING
     if (P->InDrill && !P->Menu) return DrawDrill(*P);
     if (!P->InDrill && DrillArt.Num()) DrillArt.Reset();
-#endif
     if (P->Menu || P->InRoom || P->Night.Scene==FNight::Underworks)
     {
         DrawPump(*P);
@@ -1168,7 +1166,9 @@ void ASnowHUD::DrawHUD()
             Row(270,true,XP.Jack);
             Row(465,false,XP.Duchess);
             Box(296,660,1080,1,{.14,.22,.28});
-            if (XP.Jack.GainedLevel() || XP.Duchess.GainedLevel())
+            if (XP.Jack.Pump)
+                Label(TEXT("Lower houses drained    +40 XP each"),298,698,29,665,Gold);
+            else if (XP.Jack.GainedLevel() || XP.Duchess.GainedLevel())
                 Label(FString::Printf(TEXT("%s reached level %d in the service passage."),
                     XP.Jack.GainedLevel() ? TEXT("Jack") : TEXT("Duchess"),
                     XP.Jack.GainedLevel() ? XP.Jack.Level() : XP.Duchess.Level()),298,698,29,665,Gold);
@@ -1303,6 +1303,9 @@ void ASnowHUD::DrawHUD()
         else
         {
             Hint(UTF8_TO_TCHAR(N.Objective()),350,67);
+            if (Inside && !N.ShowGain)
+                Hint(FString::Printf(TEXT("%s    %s"),Use,N.Drain.Stage==Drainage::Running ?
+                    TEXT("Revisit pump gallery") : TEXT("Enter pump gallery")),836,868);
             if (N.Time<5) Hint(FString::Printf(TEXT("%s   Walk      %s   Retry"),P->Pad ? TEXT("Stick") : TEXT("WASD"),RetryKey),1445,67);
             auto Here=N.Nearby(R);
             for (auto Spot:N.Spots())

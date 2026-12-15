@@ -27,6 +27,12 @@ After registering both contestants, use **I** to choose Jack’s outfit and **E*
 
 Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a standalone Underworks room. Use E at a pump between waves. Press R to retry or Tab then F to resume the story. On a controller use Menu then the bottom face button to enter.
 
+### The Pump Gallery
+
+**Try the encounter now.** In a Mac development build press **Tab → G** at the title (controller **Menu → RB**). This preview starts with the scout route and its own equipment. **R** or **Y** returns without changing the chapter.
+
+**Continue the story.** After crossing the service passage, dismiss the award and press **E** or **A** at the gallery checkpoint. Your route determines how to prime the pump. Use **Q** or a shoulder button for gear, **E** or **A** to interact, **F** or **X** to strike and **Space** or **B** to dodge. Press **J** with one controller connected to hand Duchess to player two, or **Menu** on a second controller. The [gallery guide](docs/underworks.md#pump-gallery) covers the detour and pressure plate.
+
 ### The Spillway
 
 Open the practice menu from the title or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. Interrupt a warning with a hit. A miss or getting caught breaks your own streak.

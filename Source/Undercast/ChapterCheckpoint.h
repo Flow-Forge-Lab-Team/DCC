@@ -34,6 +34,7 @@ struct ChapterCheckpoint
     Q::Solution PassageBy = Q::Blocked;
     enum class Oilskin { Pending, Declined, Stored, Worn };
     Oilskin Reward = Oilskin::Pending;
+    Drainage Drain;
     bool operator==(const ChapterCheckpoint&) const = default;
 
     static constexpr int Version = 2;
@@ -87,6 +88,9 @@ struct ChapterCheckpoint
             || (PassageBy!=Q::Scouted && PassageBy!=Q::Bypassed))) return false;
         if ((Reward!=Oilskin::Pending && PassageBy==Q::Blocked)
             || (Reward==Oilskin::Worn && Jacket)) return false;
+        if ((PassageBy==Q::Blocked && Drain!=Drainage{}) ||
+            (Drain.Gem==Drainage::Oilskin && Reward!=Oilskin::Stored && Reward!=Oilskin::Worn) ||
+            (Drain.Learned && (Drain.Gem==Drainage::Missing || Drain.Stage==Drainage::Cold))) return false;
         if (AtHome) return Route == Q::Unknown && !Print && !Found && !Met && !Diagram && !Powered;
         if (!Seen || !Dressed) return false;
         if (!Found && (Place != Q::Ash || Route != Q::Unknown || Met)) return false;
@@ -114,6 +118,7 @@ struct ChapterCheckpoint
         C.Registered = N.Registered; C.Jacket = N.Gear.Equipped();
         C.HeardRequest = N.HeardRequest; C.InspectedWheel = N.InspectedWheel;
         C.PassageBy = N.PassageBy;
+        C.Drain=N.Drain;
         if (N.Gear.Decision()==Equipment::Offer::Declined) C.Reward=Oilskin::Declined;
         if (N.Gear.Decision()==Equipment::Offer::Accepted)
             C.Reward=N.Gear.Equipped(Equipment::Coat::Oilskin) ? Oilskin::Worn : Oilskin::Stored;
@@ -147,6 +152,14 @@ struct ChapterCheckpoint
             Out += "\nlanding.oilskin=";
             Out += Reward==Oilskin::Declined ? "declined" : Reward==Oilskin::Worn ? "worn" : "stored";
         }
+        if (Drain.Stage!=Drainage::Cold)
+            Out += Drain.Stage==Drainage::Primed ? "\ngallery.pump=primed" : "\ngallery.pump=running";
+        if (Drain.Gem!=Drainage::Missing)
+        {
+            Out += "\ngallery.echo=";
+            Out += Drain.Gem==Drainage::Loose ? "loose" : Drain.Gem==Drainage::Jacket ? "jacket" : "oilskin";
+        }
+        if (Drain.Learned) Out += "\ngallery.discovery=pressure";
         Out += "\nend\n";
         return Out;
     }
@@ -174,7 +187,8 @@ struct ChapterCheckpoint
         ChapterCheckpoint C;
         enum : unsigned { KChapter = 1u << std::size(Flags), KPlace = KChapter << 1,
                           KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1, KPassage = KClues << 1,
-                          KOilskin = KPassage << 1 };
+                          KOilskin = KPassage << 1, KPump = KOilskin << 1,
+                          KGem = KPump << 1, KDiscovery = KGem << 1 };
         constexpr unsigned All = KChapter | KPlace | KRescue | KRoute | ((1u << std::size(Flags)) - 1);
         unsigned Keys = 0;
         std::string_view Body = Text.substr(HeadEnd + 1, Text.size() - HeadEnd - Trailer.size());
@@ -226,6 +240,27 @@ struct ChapterCheckpoint
                 else if (Value == "worn") C.Reward=Oilskin::Worn;
                 else Bad = E::OutOfRange;
             }
+            else if (Key == "gallery.pump")
+            {
+                Bit = KPump;
+                if (Value=="primed") C.Drain.Stage=Drainage::Primed;
+                else if (Value=="running") C.Drain.Stage=Drainage::Running;
+                else Bad=E::OutOfRange;
+            }
+            else if (Key == "gallery.echo")
+            {
+                Bit = KGem;
+                if (Value=="loose") C.Drain.Gem=Drainage::Loose;
+                else if (Value=="jacket") C.Drain.Gem=Drainage::Jacket;
+                else if (Value=="oilskin") C.Drain.Gem=Drainage::Oilskin;
+                else Bad=E::OutOfRange;
+            }
+            else if (Key == "gallery.discovery")
+            {
+                Bit = KDiscovery;
+                C.Drain.Learned=Value=="pressure";
+                if (!C.Drain.Learned) Bad=E::OutOfRange;
+            }
             else if (Key == "route")
             {
                 Bit = KRoute; Bad = E::OutOfRange;
@@ -266,6 +301,7 @@ struct ChapterCheckpoint
         N.Found = C.Found; N.Met = C.Met; N.Diagram = C.Diagram; N.Powered = C.Powered;
         N.HeardRequest = C.HeardRequest; N.InspectedWheel = C.InspectedWheel;
         N.PassageBy = C.PassageBy;
+        N.Drain=C.Drain;
         if (N.Powered) std::copy(std::begin(Q::Targets), std::end(Q::Targets), N.Wheels.begin());
         // Retry on a completed desk would replay the chapter. Spawn first,
         // then restore both contestants without triggering the clerk again.

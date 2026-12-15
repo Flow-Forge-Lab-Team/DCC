@@ -1,6 +1,6 @@
 # The Pump Gallery
 
-**Offline storyboards.** The [playable chapter](../underworks.md#service-passage) saves the choice of chain or winch and reaches the stalled drive. The encounter below starts at that checkpoint. These frames propose what follows. The campaign still plays solo.
+**Offline storyboards.** The [playable chapter](../underworks.md#service-passage) saves the choice of chain or winch and reaches the stalled drive. The encounter below starts at that checkpoint. These frames were made before the [playable encounter](../underworks.md#pump-gallery). The gallery now supports local co-op.
 
 ![The charge crosses the plate. Jack is clear of the lane, with Duchess below the right staircase.](Crossfire.jpg)
 
