@@ -136,9 +136,9 @@ struct FRoom
 
     void Sofa()
     {
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
-            for (int X : {-111,-36}) Box(Dark,{X,-74+S*101,-92},{8,8,12});
+            for (double X : {-111,-36}) Box(Dark,{X,-74+S*101,-92},{8,8,12});
             Cushion(Moss,{-78,-74+S*107,-56},{47,10,30},{0,0,0});
             Cushion(Moss,{-89,-74+S*48.5,-61},{35,48.5,10},{0,0,0},2.6);
             Cushion(Moss,{-46,-74+S*48.5,-32},{14,49,29},{-8,0,S*2.1},1.4,S>0);
@@ -181,7 +181,7 @@ struct FRoom
         for (int I=0; I<14; ++I)
             Ball(Brass,{-418+I*1.1,-656,31-5*sin(I*.24)},{1.8,1,1.7});
         Box(Oak,{-422,-468,-68},{40,97,5});
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Box(Dark,{-422,-468+44*S,-84},{39,4,28});
             Box(Blue,{-420,-468+22*S,-61},{21,33,8},S*4);
@@ -191,9 +191,9 @@ struct FRoom
         {
             double Y=-176+I*9;
             Box(Paint,{-432,Y,-56},{13,5,65});
-            for (int Z : {-88,-24}) Ball(Paint,{-432,Y,Z},{13,5,8});
+            for (double Z : {-88,-24}) Ball(Paint,{-432,Y,Z},{13,5,8});
         }
-        for (int Z : {-83,-29}) Rod(Paint,{-432,-184,Z},{-432,-40,Z},6);
+        for (double Z : {-83,-29}) Rod(Paint,{-432,-184,Z},{-432,-40,Z},6);
         Rod(Brass,{-432,-184,-98},{-432,-184,-23},3);
         Disc(Red,{-432,-184,-23},9,3);
     }
@@ -203,8 +203,8 @@ struct FRoom
         Box(Oak,{-179,-69,-57},{61,125,5});
         Box(Dark,{-179,-69,-60},{56,120,2});
         Box(Dark,{-179,-69,-85},{51,113,2});
-        for (int S : {-1,1})
-            for (int T : {-1,1})
+        for (double S : {-1,1})
+            for (double T : {-1,1})
                 Box(Dark,{-179+S*25,-69+T*55,-79},{5,5,38});
         for (int I=0; I<4; ++I)
         {
@@ -277,7 +277,7 @@ struct FRoom
         auto* Pilot = Set.Finish(0x8ccac4,.4,.62);
         for (int I=0; I<3; ++I) Ball(Pilot,Local(13.1,-16+I*1.5,-73),{.4,.4,.4});
         Box(Steel,Local(13,6,-72),{.4,23,.5},45);
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             FVector P=Local(-11,6*S,-12);
             for (int I=1; I<=18; ++I)
@@ -290,14 +290,14 @@ struct FRoom
         }
         Box(Black,Local(12,33,-35),{6,19,2},31);
         for (int I=0; I<7; ++I)
-            Box(I ? Paint : Red,Local(12,33,-33.9)+FRotator(0,31,0).RotateVector({0,I*2-6,0}),{3.6,1,.35},31);
+            Box(I ? Paint : Red,Local(12,33,-33.9)+FRotator(0,31,0).RotateVector({0,I*2.0-6,0}),{3.6,1,.35},31);
     }
 
     void Books()
     {
         Box(Dark,{3,-246,4},{3,98,204});
-        for (int S : {-1,1}) Box(Dark,{-15,-246+S*48,4},{37,4,204});
-        for (int I=0; I<=6; ++I) Box(Oak,{-15,-246,-94+I*33},{37,96,3});
+        for (double S : {-1,1}) Box(Dark,{-15,-246+S*48,4},{37,4,204});
+        for (int I=0; I<=6; ++I) Box(Oak,{-15,-246,-94+I*33.0},{37,96,3});
         Mat Covers[] = {Red,Black,Blue,Green,Dark,Paint};
         for (int Row=0; Row<6; ++Row)
         {
@@ -361,13 +361,13 @@ struct FRoom
         Box(Wall,{13,-420,30},{12,500,256});
         Box(Wall,{13,271,30},{12,378,256});
         Box(Wall,{13,-44,149},{12,252,18});
-        for (int X : {-444,6})
+        for (double X : {-444,6})
         {
             Box(Paint,{X,-105,-92},{3,1130,12});
             Box(Paint,{X,-105,154},{5,1130,8});
             Box(Dark,{X,-105,-97},{4,1130,2});
         }
-        for (int Y : {-675,465})
+        for (double Y : {-675,465})
         {
             Box(Wall,{-219,Y,30},{458,10,256});
             Box(Paint,{-219,Y,-92},{458,14,12});
@@ -380,16 +380,16 @@ struct FRoom
         Box(Wall,{-260,-530,30},{10,280,256});
         // Entry door, recessed panels, deadbolt and mat.
         Box(Oak,{-365,-666,5},{100,8,206});
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Box(Dark,{-365+S*50,-661,5},{7,7,214});
-            for (int Z : {-48,51}) Box(Dark,{-365+S*21,-661,Z},{34,3,83});
+            for (double Z : {-48,51}) Box(Dark,{-365+S*21,-661,Z},{34,3,83});
         }
         Ball(Brass,{-405,-654,4},{6,11,6});
         Box(Moss,{-365,-594,-97},{109,63,2});
         Box(Oak,{-270,-500,62},{5,109,15});
-        for (int I=0; I<4; ++I) Rod(Brass,{-270,-540+I*26,62},{-282,-540+I*26,66},2);
-        for (int S : {-1,1})
+        for (int I=0; I<4; ++I) Rod(Brass,{-270,-540+I*26.0,62},{-282,-540+I*26.0,66},2);
+        for (double S : {-1,1})
         {
             Disc(Ivory,{-33,93+S*11,-95},18,6);
             Disc(S>0 ? Blue : Dark,{-33,93+S*11,-92},15,.5);
@@ -414,10 +414,10 @@ struct FRoom
         Box(Dark,{-99,-639,-9},{162,65,5});
         for (int I=0; I<5; ++I)
         {
-            int X=-229+I*46;
+            const double X=-229+I*46;
             if (I<3)
             {
-                int Door=-152+I*53;
+                const double Door=-152+I*53;
                 Box(Oak,{Door,-607,-55},{51,4,78});
                 Box(Dark,{Door,-604,-55},{43,3,66});
                 Rod(Brass,{Door-7,-600,-25},{Door+7,-600,-25},1.6);
@@ -427,10 +427,10 @@ struct FRoom
             Ball(Brass,{X+12,-628,59},{3,6,3});
             for (int J=0; J<4; ++J)
                 for (int K=0; K<5; ++K)
-                    Box(Ivory,{X+(K-2)*9.2,-668,13*J+1},{8.97,3,12.8});
+                    Box(Ivory,{X+(K-2)*9.2,-668,13.0*J+1},{8.97,3,12.8});
         }
         // Basin and swan neck.
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Box(Steel,{-88+S*31,-635,-6},{3,43,1});
             Box(Steel,{-88,-635+S*20,-6},{62,3,1});
@@ -442,7 +442,7 @@ struct FRoom
         for (int I=0; I<5; ++I)
         {
             Disc(Ivory,{-35,-630,-5.9+I*1.1},24-I*.6,1);
-            Rod(Steel,{-49+I*7,-652,-6.2},{-49+I*7,-610,-6.2},.5);
+            Rod(Steel,{-49+I*7.0,-652,-6.2},{-49+I*7.0,-610,-6.2},.5);
         }
         Rod(Steel,{-88,-659,-7},{-88,-659,13},2.7);
         for (int I=0; I<18; ++I)
@@ -460,22 +460,22 @@ struct FRoom
             Ball(Oak,P,{4,2,7},I*40);
         }
         Box(Oak,{-149,-620,-5.6},{36,19,1.8},-6);
-        for (int I=0; I<3; ++I) Ball(I ? Red : Green,{-159+I*8,-623+I*3,-1},{8,7,8});
+        for (int I=0; I<3; ++I) Ball(I ? Red : Green,{-159+I*8.0,-623+I*3.0,-1},{8,7,8});
         // Enamel stove, burners, four controls and a covered pot.
         Box(Ivory,{-213,-635,-51},{66,68,93});
         Box(Black,{-213,-599,-57},{55,4,51});
         Box(Steel,{-213,-596,-34},{53,2,2});
         Box(Black,{-213,-596,-81},{53,2,3});
         Rod(Steel,{-239,-590,-27},{-187,-590,-27},3);
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Rod(Steel,{-213+S*24,-590,-27},{-213+S*24,-602,-27},2);
             Rod(Black,{-199+S*10,-621,11},{-199+S*17,-621,11},3);
         }
         for (int I=0; I<4; ++I)
         {
-            Disc(Black,{-228+30*(I%2),-650+30*(I/2),-3},24,3);
-            Rod(Black,{-236+15*I,-602,-14},{-236+15*I,-595,-14},6);
+            Disc(Black,{-228+30.0*(I%2),-650+30.0*(I/2),-3},24,3);
+            Rod(Black,{-236+15.0*I,-602,-14},{-236+15.0*I,-595,-14},6);
         }
         Disc(Red,{-199,-621,7},23,17);
         Disc(Steel,{-199,-621,16},24,2);
@@ -483,8 +483,8 @@ struct FRoom
         Box(Ivory,{-222,-465,-7},{65,76,182});
         for (int I : {0,1})
         {
-            Box(Paint,{-187,-465,I ? 59 : -31},{7,75,I ? 49 : 128});
-            Rod(Steel,{-180,-438,I ? 41 : -11},{-180,-438,I ? 70 : 24},3);
+            Box(Paint,{-187,-465,I ? 59.0 : -31.0},{7,75,I ? 49.0 : 128.0});
+            Rod(Steel,{-180,-438,I ? 41.0 : -11.0},{-180,-438,I ? 70.0 : 24.0},3);
         }
         Box(Paper,{-183,-473,7},{.5,22,30},0,0,-7);
         for (int I=0; I<7; ++I)
@@ -492,9 +492,9 @@ struct FRoom
         Ball(Red,{-182,-470,19},{3,4,4});
         for (int J=0; J<2; ++J)
         {
-            Box(Oak,{-7,-504,31+J*36},{27,118,4});
+            Box(Oak,{-7,-504,31+J*36.0},{27,118,4});
             for (int I : {0,1,3,4,5})
-                Jar({-8,-550+15*I+J*8,33+J*36},I%2 ? Blue : Red,7+I%3*2,10+I%3*4+J*3);
+                Jar({-8,-550+15.0*I+J*8,33+J*36.0},I%2 ? Blue : Red,7+I%3*2,10+I%3*4+J*3);
         }
         // Breakfast nook with work jacket draped over the back of the chair.
         Disc(Oak,{-82,-271,-23},83,5);
@@ -503,14 +503,14 @@ struct FRoom
         Disc(Ivory,{-76,-284,-20},26,1);
         Jar({-66,-258,-20.5},Green,8,19);
         Box(Oak,{-154,-306,-53},{42,42,5});
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Box(Dark,{-172,-306+18*S,-49},{4,4,98});
             Box(Dark,{-136,-306+18*S,-76},{4,4,44});
         }
-        for (int I=0; I<3; ++I) Box(Oak,{-172,-306,-6-I*11},{4,34,6});
+        for (int I=0; I<3; ++I) Box(Oak,{-172,-306,-6-I*11.0},{4,34,6});
         Cushion(Moss,{-179,-306,-29},{6,19,34},{-4,0,0});
-        for (int S : {-1,1})
+        for (double S : {-1,1})
             Cushion(Moss,{-175,-306+17*S,-24},{8,7,31},{S*13.,0,S*6.});
     }
 
@@ -520,13 +520,13 @@ struct FRoom
         Box(Oak,{-331,453,-43},{162,11,110});
         Cushion(Ivory,{-331,346,-55},{78,102,13},{0,0,0});
         Cushion(Plaid,{-331,316,-44},{81,75,9},{0,0,0},2);
-        for (int S : {-1,1})
+        for (double S : {-1,1})
             Cushion(Paper,{-331+S*37,416,-33},{35,23,11},{0,4.*S,-13});
         Box(Oak,{-217,428,-69},{49,49,58});
         for (int I=0; I<3; ++I)
         {
-            Box(Dark,{-217,402,-51-I*16},{44,3,14});
-            Ball(Brass,{-217,399,-51-I*16},{4,4,4});
+            Box(Dark,{-217,402,-51-I*16.0},{44,3,14});
+            Ball(Brass,{-217,399,-51-I*16.0},{4,4,4});
         }
         Disc(Brass,{-217,428,-38},22,4);
         Disc(Brass,{-217,428,-23},3,30);
@@ -543,20 +543,20 @@ struct FRoom
             }
         }
         Box(Moss,{-325,213,-97},{164,66,2});
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Box(Paint,{-325,213+S*27,-95.96},{161,2,.1});
             for (int J=0; J<32; ++J)
-                Box(Paint,{-325+83*S,182+J*2,-97},{5,1,.7},sin(J)*13);
+                Box(Paint,{-325+83*S,182+J*2.0,-97},{5,1,.7},sin(J)*13);
         }
         // A book left open at the foot of the bed.
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Box(Blue,{-280+S*7,270,-35.2},{14,21,1},-3,S*7);
             Box(Paper,{-280+S*7,270,-34.2},{13,20,1.4},-3,S*7);
         }
         Box(Oak,{-212,314,4},{51,97,204});
-        for (int S : {-1,1})
+        for (double S : {-1,1})
         {
             Box(Dark,{-239,314+24*S,4},{4,46,196});
             Rod(Brass,{-243,314+6*S,-3},{-243,314+6*S,18},2);
@@ -566,11 +566,11 @@ struct FRoom
     {
         for (int I=0; I<9; ++I)
             for (int J=0; J<14; ++J)
-                Box((I+J)%2 ? Paint : Blue,{-166+I*20,181+20*J,-97},{19.7,19.7,2});
+                Box((I+J)%2 ? Paint : Blue,{-166+I*20.0,181+20.0*J,-97},{19.7,19.7,2});
         Box(Ivory,{-85,419,-69},{178,80,54});
         Box(Blue,{-85,419,-42},{160,66,1});
-        for (int I=0; I<3; ++I) Jar({-30-I*10,452,-37.5},I ? Blue : Green,7,13+I*3);
-        for (int S : {-1,1})
+        for (int I=0; I<3; ++I) Jar({-30-I*10.0,452,-37.5},I ? Blue : Green,7,13+I*3);
+        for (double S : {-1,1})
         {
             Box(Ivory,{-85,419+S*37,-40},{178,6,5});
             Box(Ivory,{-85+S*84,419,-40},{10,74,5});
@@ -578,8 +578,8 @@ struct FRoom
         Rod(Steel,{-177,378,99},{6,378,99},3);
         for (int I=0; I<18; ++I)
         {
-            Ball(Steel,{-165+I*5,378,96},{2,5,10});
-            Box(Blue,{-165+I*5,375,4},{8,.8,178},I%2 ? 43 : -43);
+            Ball(Steel,{-165+I*5.0,378,96},{2,5,10});
+            Box(Blue,{-165+I*5.0,375,4},{8,.8,178},I%2 ? 43 : -43);
         }
         Box(Ivory,{-6,326,-64},{24,41,64});
         Disc(Ivory,{-31,326,-86},32,20);
@@ -605,8 +605,8 @@ struct FRoom
         Rod(Steel,{-160,454,13},{-160,454,85},2);
         Rod(Steel,{-160,454,85},{-160,433,85},2);
         Disc(Steel,{-160,433,83},14,4);
-        for (int Y : {209,235}) Disc(Steel,{-3,Y,-3},6,7);
-        for (int Y : {209,235}) Disc(Brass,{-3,Y,1},5,2);
+        for (double Y : {209,235}) Disc(Steel,{-3,Y,-3},6,7);
+        for (double Y : {209,235}) Disc(Brass,{-3,Y,1},5,2);
         Jar({-14,254,-6},Green,7,12);
         Rod(Brass,{-169,199,12},{-169,274,12},2);
         Box(Plaid,{-168,239,-16},{4,48,58});
