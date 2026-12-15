@@ -43,6 +43,8 @@ struct QuietNight
     bool HeardRequest = false, InspectedWheel = false;
     Solution PassageBy = Blocked;
     bool ShowGain = false;
+    enum class Page { Progress, Jacket, Oilskin };
+    Page Viewing=Page::Progress;
     Equipment Gear;
     PumpRoom Encounter=PumpRoom::FirstFloor();
     CompanionStatus Companion = Unregistered;
@@ -465,14 +467,32 @@ struct QuietNight
         {
             if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
             ShowGain=false;
-            if (I.Bag) Screen=Screen==Inventory ? Walk : Inventory;
-            else if (Scene==Landing)
+            if (I.Bag)
             {
-                if (I.Use || I.Alt) Screen=Walk;
+                Screen=Screen==Inventory ? Walk : Inventory;
+                Viewing=Scene==Landing ? Page::Progress : Page::Jacket;
             }
+            else if (Viewing==Page::Progress)
+            {
+                if (I.Alt && !I.Use && PassageBy!=Blocked)
+                    Viewing=Gear.Decision()==Equipment::Offer::Declined ? Page::Jacket : Page::Oilskin;
+                else if (I.Use || I.Alt) Screen=Walk;
+            }
+            else if (Viewing==Page::Oilskin && Gear.Decision()==Equipment::Offer::Pending)
+            {
+                if (I.Use!=I.Alt)
+                {
+                    Gear.Decide(I.Use);
+                    if (I.Alt) Viewing=Page::Jacket;
+                    Sound=I.Use ? Chord : Latch;
+                }
+            }
+            else if (I.Alt && Gear.Decision()==Equipment::Offer::Accepted)
+                Viewing=Viewing==Page::Oilskin ? Page::Jacket : Page::Oilskin;
             else if (I.Use)
             {
-                Gear.SetEquipped(Equipment::Contestant::Jack,!Gear.Equipped());
+                const auto Item=Viewing==Page::Oilskin ? Equipment::Coat::Oilskin : Equipment::Coat::Jacket;
+                Gear.SetEquipped(Equipment::Owner,!Gear.Equipped(Item),Item);
                 Sound=Latch;
             }
             return;

@@ -103,6 +103,9 @@ void ASnowWalker::Tick(float Delta)
         const bool Maintenance=FParse::Param(FCommandLine::Get(),TEXT("MaintenanceRoute"));
         const bool Mechanical=FParse::Param(FCommandLine::Get(),TEXT("Mechanical"));
         const auto ExpectedRoute=Mechanical ? FNight::Bypassed : FNight::Scouted;
+        const bool JacketOn=Night.Gear.Equipped() && Night.Gear.Constitution()==14;
+        const bool RewardChecked=Mechanical ? Night.Gear.Decision()==Equipment::Offer::Declined && JacketOn :
+            Night.Gear.Equipped(Equipment::Coat::Oilskin) && Night.Gear.Constitution()==16;
         if (Fresh || FParse::Param(FCommandLine::Get(),TEXT("ResumeTest")))
         {
             // Boot a second process and drive the actual title bindings. A
@@ -136,7 +139,7 @@ void ASnowWalker::Tick(float Delta)
                     (Fresh ? Night.Scene==FNight::Escape && !Night.Registered && !Night.Gear.Equipped()
                            : AtCheckpoint && Night.Registered && Night.Companion==FNight::Contestant &&
                              Night.Choice==(Maintenance ? FNight::Alone : FNight::Together) && Night.Tester==!Maintenance &&
-                             Night.Gear.Equipped() && Night.Gear.Constitution()==14);
+                             (Beyond ? RewardChecked : JacketOn));
                 if (Passed)
                 {
                     LogProgress();
@@ -181,8 +184,9 @@ void ASnowWalker::Tick(float Delta)
             }
             const bool StopEarly=Saving && FParse::Param(FCommandLine::Get(),TEXT("ClueStop"));
             const bool Through=Landing && Night.PassageBy==ExpectedRoute && Night.Carry() && Night.Time>1;
-            if (Pad==TestPad && Night.Registered && Night.Companion==FNight::Contestant && Night.Gear.Equipped() &&
-                (StopEarly ? OneClue && Slot.Message==ChapterSlot::Notice::Saved : Through && Route.InspectedProgress && !Paused && (Film || LastShot==51)))
+            if (Pad==TestPad && Night.Registered && Night.Companion==FNight::Contestant &&
+                (StopEarly ? OneClue && JacketOn && Slot.Message==ChapterSlot::Notice::Saved :
+                    Through && RewardChecked && !Paused && (Film || LastShot==55)))
             {
                 LogProgress();
                 UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, %s)"),
@@ -234,7 +238,14 @@ void ASnowWalker::Tick(float Delta)
                 {
                     if (OneClue && LastShot<31) Shot(31,TEXT("NightClueResume"));
                     else Shot(31,TEXT("NightLanding"));
-                    if (Paused) Shot(51,TEXT("NightProgress"));
+                    if (Paused)
+                    {
+                        if (Night.Viewing==FNight::Page::Progress) Shot(51,TEXT("NightProgress"));
+                        else if (Night.Gear.Decision()==Equipment::Offer::Pending) Shot(52,TEXT("NightOffer"));
+                        else if (RewardChecked) Shot(54,Mechanical ? TEXT("NightDeclined") : TEXT("NightEquippedOilskin"));
+                        else Shot(53,TEXT("NightStored"));
+                    }
+                    else if (RewardChecked) Shot(55,TEXT("NightOutfit"));
                     else if (Night.PassageBy!=FNight::Blocked) Shot(50,TEXT("NightGallery"));
                     else if (Night.Raising())
                     {
@@ -801,6 +812,13 @@ void ASnowHUD::DrawHUD()
         Tile(6,Anchor-34*Scale,Rest-34*Scale,68*Scale,68*Scale,White,(V%2+int(Left))*.5f,V/2*.5f,Left ? -.5f : .5f,.5);
     };
     const bool BenchBehind=Chapter && N.BenchCatBehind(R.Y);
+    using Coat=Equipment::Coat;
+    using Offer=Equipment::Offer;
+    using Page=FNight::Page;
+    auto Oilskin=[&](float Left,float Top,float K,int Facing,int Frame){
+        if (!OilskinWalk) OilskinWalk=Painting(TEXT("Oilskin"));
+        Paint(OilskinWalk,Left,Top,256*K,320*K,White,Frame/16.f,Facing/8.f,1/16.f,1/8.f);
+    };
     // At the desk Jack stands still. Both chapter sheets share the idle
     // pose. Row 224 falls between cuffs and clogs in all eight views.
     auto Contestant=[&](float Left,float Top,float K,int Facing) {
@@ -813,6 +831,11 @@ void ASnowHUD::DrawHUD()
         if (N.Halted())
         {
             Contestant(X-128*Scale,Y-259*Scale-Breath,Scale,R.Facing);
+            return;
+        }
+        if (Landing && N.Gear.Equipped(Coat::Oilskin))
+        {
+            Oilskin(X-128*Scale,Y-259*Scale-Breath,Scale,R.Facing,Cell);
             return;
         }
         if (Landing && !N.Gear.Equipped())
@@ -1018,6 +1041,45 @@ void ASnowHUD::DrawHUD()
         else if (P->SavedFor>0 && P->Slot.Message==ChapterSlot::Notice::Saved) Save=TEXT("Saved");
         Hint(Save,1445,N.Halted() || N.Time>=5 ? 67 : 128);
     }
+    if (N.Screen==FNight::Inventory && N.Viewing!=Page::Progress)
+    {
+        const bool Oil=N.Viewing==Page::Oilskin;
+        const auto Item=Oil ? Coat::Oilskin : Coat::Jacket;
+        const bool Worn=N.Gear.Equipped(Item);
+        const bool Pending=Oil && N.Gear.Decision()==Offer::Pending;
+        const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
+        const TCHAR* Other=P->Pad ? TEXT("X") : TEXT("F");
+        Veil(.63f);
+        Box(272,161,1128,619,Ink);
+        Box(272,161,1128,3,Ice);
+        Label(Pending ? TEXT("PUMP KEEPER’S OFFER") : TEXT("INVENTORY"),328,200,32,560,Ice);
+        Label(TEXT("PAUSED"),1268,202,26,150,Gold,true);
+        Box(328,258,1016,1,{.14,.22,.28});
+        Soft(515,462,428,455,{.03,.31,.43,.45});
+        Soft(515,625,201,40,{.04,.69,.86,.53});
+        if (Pending || N.Gear.Equipped(Coat::Oilskin)) Oilskin(515-128*1.85f,625-259*1.85f,1.85f,1,0);
+        else Contestant(515-128*1.85f,625-259*1.85f,1.85f,1);
+        Label(Oil ? TEXT("JACK    /    UNCOMMON") : TEXT("JACK    /    COMMON"),745,306,27,580,Ice);
+        Label(Oil ? TEXT("Keeper’s oilskin") : TEXT("Winter jacket"),742,353,52,600,White);
+        if (Pending)
+            Label(TEXT("You opened the grate. Take this. It keeps the spray off."),745,425,26,599,Gold);
+        else
+            Label(Worn ? TEXT("EQUIPPED") : TEXT("IN INVENTORY"),745,424,27,580,Gold);
+        Box(745,492,599,1,{.14,.22,.28});
+        Label(TEXT("Constitution"),745,562,33,245,White);
+        Label(TEXT("Now"),1060,520,24,120,White,true);
+        Label(Worn ? TEXT("After removal") : TEXT("After equip"),1252,520,24,184,Ice,true);
+        Label(FString::FromInt(N.Gear.Constitution()),1060,555,48,130,White,true);
+        Label(FString::FromInt(N.Gear.Constitution(true,Item)),1252,555,48,130,Ice,true);
+        Box(328,665,1016,1,{.14,.22,.28});
+        Label(FString::Printf(TEXT("%s    %s"),P->Pad ? TEXT("A") : TEXT("E"),
+            Pending ? TEXT("Accept") : Worn ? TEXT("Remove") : TEXT("Equip")),328,702,31,300,Gold);
+        if (Pending || N.Gear.Decision()==Offer::Accepted)
+            Label(FString::Printf(TEXT("%s    %s"),Other,Pending ? TEXT("Decline") :
+                Oil ? TEXT("Compare jacket") : TEXT("Compare oilskin")),702,702,31,395,White);
+        Label(FString(Bag)+(Pending ? TEXT("    Later") : TEXT("    Close")),1252,702,31,184,White,true);
+        return;
+    }
     if (Landing && N.CanInspect())
     {
         const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
@@ -1055,11 +1117,16 @@ void ASnowHUD::DrawHUD()
             if (XP.Jack.GainedLevel() || XP.Duchess.GainedLevel())
                 Label(FString::Printf(TEXT("%s reached level %d in the service passage."),
                     XP.Jack.GainedLevel() ? TEXT("Jack") : TEXT("Duchess"),
-                    XP.Jack.GainedLevel() ? XP.Jack.Level() : XP.Duchess.Level()),298,698,29,755,Gold);
+                    XP.Jack.GainedLevel() ? XP.Jack.Level() : XP.Duchess.Level()),298,698,29,665,Gold);
+            if (Inside)
+                Label(FString::Printf(TEXT("%s    %s"),P->Pad ? TEXT("X") : TEXT("F"),
+                    N.Gear.Decision()==Offer::Pending ? TEXT("View offer") : TEXT("Equipment")),1090,698,29,205,Ice,true);
             Label(FString(Bag)+TEXT("    Close"),1300,698,29,152,White,true);
             return;
         }
-        Hint(P->Pad ? TEXT("B   Progress") : TEXT("I   Progress"),878,67);
+        const TCHAR* Options=!Inside ? TEXT("Progress") : N.Gear.Decision()==Offer::Pending ?
+            TEXT("Progress   /   Keeper’s offer") : TEXT("Progress   /   Equipment");
+        Hint(*FString::Printf(TEXT("%s   %s"),Bag,Options),878,67);
         if (N.ShowGain)
         {
             Box(306,762,1060,135,Ink);
@@ -1083,32 +1150,6 @@ void ASnowHUD::DrawHUD()
     {
         const bool Worn=N.Gear.Equipped();
         const TCHAR* Bag=P->Pad ? TEXT("B") : TEXT("I");
-        if (N.Screen==FNight::Inventory)
-        {
-            Veil(.63f);
-            Box(272,161,1128,619,Ink);
-            Box(272,161,1128,3,Ice);
-            Label(TEXT("INVENTORY"),328,200,32,560,Ice);
-            Label(TEXT("PAUSED"),1268,202,26,150,Gold,true);
-            Box(328,258,1016,1,{.14,.22,.28});
-            Soft(515,462,428,455,{.03,.31,.43,.45});
-            Soft(515,625,201,40,{.04,.69,.86,.53});
-            Contestant(515-128*1.85f,625-259*1.85f,1.85f,1);
-            Label(TEXT("OWNER    /    JACK"),745,306,27,580,Ice);
-            Label(TEXT("Winter jacket"),742,353,52,600,White);
-            Label(Worn ? TEXT("EQUIPPED") : TEXT("IN INVENTORY"),745,424,27,580,Gold);
-            Box(745,492,599,1,{.14,.22,.28});
-            Label(TEXT("Constitution"),745,562,33,245,White);
-            Label(TEXT("Now"),1060,520,24,120,White,true);
-            Label(Worn ? TEXT("After removal") : TEXT("After equip"),1252,520,24,184,Ice,true);
-            Label(FString::FromInt(N.Gear.Constitution()),1060,555,48,130,White,true);
-            Label(FString::FromInt(N.Gear.Constitution(true)),1252,555,48,130,Ice,true);
-            Box(328,665,1016,1,{.14,.22,.28});
-            Label(FString::Printf(TEXT("%s    %s"),P->Pad ? TEXT("A") : TEXT("E"),
-                Worn ? TEXT("Remove jacket") : TEXT("Equip jacket")),328,702,31,540,Gold);
-            Label(FString(Bag)+TEXT("    Close"),1252,702,31,184,White,true);
-            return;
-        }
         Box(0,694,1672,247,Ink);
         Box(0,694,1672,2,Ice);
         Paint(Clerk,12,624,317,317,White,0,.5,.5,.5);

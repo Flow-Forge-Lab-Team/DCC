@@ -12,7 +12,7 @@ struct NightExercise
     Step Jacket=Open;
     double PausedAt=0, DeskX=0, DeskY=0;
     bool StayedPaused=true;
-    bool Mechanical=false, InspectedProgress=false;
+    bool Mechanical=false;
     Q::Input Next(const Q& N,const SnowRescue& R,double Dt)
     {
         Held+=Dt;
@@ -36,13 +36,13 @@ struct NightExercise
             if (N.Time<1) { Held=0; return {}; }
             if (N.PassageBy!=Q::Blocked)
             {
-                if (N.Screen==Q::Inventory)
-                {
-                    InspectedProgress=true;
-                    return Tap(false,1.5);
-                }
-                if (!InspectedProgress) return {0,0,false,false,false,true};
-                return {};
+                if (N.Screen!=Q::Inventory)
+                    return {0,0,false,false,false,N.Gear.Decision()==Equipment::Offer::Pending};
+                if (N.Viewing==Q::Page::Progress) return Tap(true,1.5);
+                // Exercise both answers, including a separate press to put it on.
+                if (N.Gear.Decision()==Equipment::Offer::Pending) return Tap(Mechanical,1.5);
+                if (!Mechanical && !N.Gear.Equipped(Equipment::Coat::Oilskin)) return Tap(false,1.5);
+                return {0,0,false,false,false,Tap(false,1.5).Use};
             }
             if (N.Away() || N.Raising()) { Held=0; return {}; }
             if (N.Screen!=Q::Walk)

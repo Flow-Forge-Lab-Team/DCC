@@ -570,8 +570,66 @@ static void independentProgress()
     printf("Independent progress passed (threshold, practice, recall, crossing retry, skip, both solutions)\n");
 }
 
+static void galleryEquipment()
+{
+    using Offer=Equipment::Offer;
+    constexpr auto oil=Equipment::Coat::Oilskin;
+    const Q::Input use{0,0,true}, alt{0,0,false,true}, bag{0,0,false,false,false,true};
+    for (auto solution:{Q::Scouted,Q::Bypassed})
+    {
+        Q n;
+        SnowRescue r;
+        n.Found=n.Registered=true;
+        n.Companion=Q::Contestant;
+        n.EnterLanding(r);
+        auto press=[&](Q::Input i){ n.Advance(r,.25,i); };
+        press(bag); press(alt);
+        assert(n.Screen==Q::Walk && n.Gear.Decision()==Offer::Pending);
+        n.Gear.SetEquipped(Equipment::Owner,true,oil);
+        assert(n.Gear.Constitution()==12);
+        const bool jacket=solution==Q::Scouted;
+        n.Gear.SetEquipped(Equipment::Owner,jacket);
+        n.PassageBy=solution;
+        n.EnterLanding(r,true);
+        auto xp=n.Progress();
+        press(alt); // Dismiss the award, then put off the decision.
+        const auto time=n.Time;
+        press(bag); press(alt);
+        assert(n.Viewing==Q::Page::Oilskin && n.Gear.Constitution(true,oil)==16);
+        press({1,0,true,true}); press(bag);
+        assert(n.Time==time && n.Screen==Q::Walk && n.Gear.Decision()==Offer::Pending);
+        press(bag); press(alt);
+        Q refused=n;
+        refused.Advance(r,.25,alt);
+        refused.Gear.Decide(true);
+        refused.Gear.SetEquipped(Equipment::Owner,true,oil);
+        assert(refused.Gear.Decision()==Offer::Declined && refused.Viewing==Q::Page::Jacket);
+        assert(refused.Gear.Constitution()==(jacket ? 14 : 12) && refused.Progress()==xp);
+        press(use);
+        assert(n.Gear.Decision()==Offer::Accepted && n.Gear.Equipped()==jacket && !n.Gear.Equipped(oil));
+        n.Gear.SetEquipped(Equipment::Contestant::Duchess,true,oil);
+        assert(!n.Gear.Equipped(oil));
+        for (int i=0;i<2;++i)
+        {
+            press(use);
+            n.Gear.SetEquipped(Equipment::Owner,true,oil);
+            n.Gear.SetEquipped(Equipment::Contestant::Duchess,false,oil);
+            assert(!n.Gear.Equipped() && n.Gear.Equipped(oil) && n.Gear.Constitution()==16);
+            assert(n.Gear.Constitution(true,oil)==12 && n.Gear.Constitution(true)==14);
+            press(alt); press(use);
+            assert(n.Gear.Equipped() && !n.Gear.Equipped(oil) && n.Gear.Constitution()==14);
+            press(alt); press(use); press(use);
+            assert(n.Gear.Constitution()==12 && n.Progress()==xp && !n.Encounter.Scrap);
+        }
+        press(use); press(bag); press({0,0,false,false,true});
+        assert(n.Gear.Equipped(oil) && n.Gear.Constitution()==16 && n.Progress()==xp);
+    }
+    printf("Gallery equipment passed (defer, decline, accept, ownership, swap, retry)\n");
+}
+
 int main()
 {
+    galleryEquipment();
     independentProgress();
     servicePassage();
     investigation();

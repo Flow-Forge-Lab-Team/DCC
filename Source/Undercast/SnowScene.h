@@ -75,4 +75,5 @@ private:
     UPROPERTY() TObjectPtr<UTexture2D> Winch;
     UPROPERTY() TObjectPtr<UTexture2D> PumpKeeper;
     UPROPERTY() TObjectPtr<UTexture2D> ThermalWalk;
+    UPROPERTY() TObjectPtr<UTexture2D> OilskinWalk;
 };

@@ -122,6 +122,13 @@ if [[ ${1:-} == --test ]]; then
       grep -F 'Night test passed' "$log"
       grep -Fx 'landing.clues=both' "$slot"
       grep -Fx "landing.passage=$solution" "$slot"
+      if [[ $stop == wheel ]]; then
+        grep -Fx 'landing.oilskin=declined' "$slot"
+        grep -Fx 'opening.jacket=yes' "$slot"
+      else
+        grep -Fx 'landing.oilskin=worn' "$slot"
+        grep -Fx 'opening.jacket=no' "$slot"
+      fi
       progress=$(grep -o 'Story progress .*' "$log")
       echo "$progress"
       cp "$slot" "$session/gallery-$stop"

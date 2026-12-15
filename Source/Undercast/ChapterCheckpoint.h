@@ -32,6 +32,8 @@ struct ChapterCheckpoint
     bool Registered = false, Jacket = false;
     bool HeardRequest = false, InspectedWheel = false;
     Q::Solution PassageBy = Q::Blocked;
+    enum class Oilskin { Pending, Declined, Stored, Worn };
+    Oilskin Reward = Oilskin::Pending;
     bool operator==(const ChapterCheckpoint&) const = default;
 
     static constexpr int Version = 2;
@@ -83,6 +85,8 @@ struct ChapterCheckpoint
         if (Place != Q::Landing && (HeardRequest || InspectedWheel)) return false;
         if (PassageBy!=Q::Blocked && (!(HeardRequest && InspectedWheel)
             || (PassageBy!=Q::Scouted && PassageBy!=Q::Bypassed))) return false;
+        if ((Reward!=Oilskin::Pending && PassageBy==Q::Blocked)
+            || (Reward==Oilskin::Worn && Jacket)) return false;
         if (AtHome) return Route == Q::Unknown && !Print && !Found && !Met && !Diagram && !Powered;
         if (!Seen || !Dressed) return false;
         if (!Found && (Place != Q::Ash || Route != Q::Unknown || Met)) return false;
@@ -110,6 +114,9 @@ struct ChapterCheckpoint
         C.Registered = N.Registered; C.Jacket = N.Gear.Equipped();
         C.HeardRequest = N.HeardRequest; C.InspectedWheel = N.InspectedWheel;
         C.PassageBy = N.PassageBy;
+        if (N.Gear.Decision()==Equipment::Offer::Declined) C.Reward=Oilskin::Declined;
+        if (N.Gear.Decision()==Equipment::Offer::Accepted)
+            C.Reward=N.Gear.Equipped(Equipment::Coat::Oilskin) ? Oilskin::Worn : Oilskin::Stored;
         if (!C.Consistent()) return std::nullopt;
         return C;
     }
@@ -134,6 +141,12 @@ struct ChapterCheckpoint
         }
         if (PassageBy!=Q::Blocked)
             Out += PassageBy==Q::Scouted ? "\nlanding.passage=scouted" : "\nlanding.passage=bypassed";
+        // Earlier gallery saves have no decision and can still open the offer.
+        if (Reward!=Oilskin::Pending)
+        {
+            Out += "\nlanding.oilskin=";
+            Out += Reward==Oilskin::Declined ? "declined" : Reward==Oilskin::Worn ? "worn" : "stored";
+        }
         Out += "\nend\n";
         return Out;
     }
@@ -160,7 +173,8 @@ struct ChapterCheckpoint
 
         ChapterCheckpoint C;
         enum : unsigned { KChapter = 1u << std::size(Flags), KPlace = KChapter << 1,
-                          KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1, KPassage = KClues << 1 };
+                          KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1, KPassage = KClues << 1,
+                          KOilskin = KPassage << 1 };
         constexpr unsigned All = KChapter | KPlace | KRescue | KRoute | ((1u << std::size(Flags)) - 1);
         unsigned Keys = 0;
         std::string_view Body = Text.substr(HeadEnd + 1, Text.size() - HeadEnd - Trailer.size());
@@ -202,6 +216,14 @@ struct ChapterCheckpoint
                 Bit = KPassage;
                 if (Value == "scouted") C.PassageBy = Q::Scouted;
                 else if (Value == "bypassed") C.PassageBy = Q::Bypassed;
+                else Bad = E::OutOfRange;
+            }
+            else if (Key == "landing.oilskin")
+            {
+                Bit = KOilskin;
+                if (Value == "declined") C.Reward=Oilskin::Declined;
+                else if (Value == "stored") C.Reward=Oilskin::Stored;
+                else if (Value == "worn") C.Reward=Oilskin::Worn;
                 else Bad = E::OutOfRange;
             }
             else if (Key == "route")
@@ -254,6 +276,8 @@ struct ChapterCheckpoint
             N.Registered = true;
             N.Companion = Q::Contestant;
             N.Gear.SetEquipped(Equipment::Owner, C.Jacket);
+            if (C.Reward!=Oilskin::Pending) N.Gear.Decide(C.Reward!=Oilskin::Declined);
+            if (C.Reward==Oilskin::Worn) N.Gear.SetEquipped(Equipment::Owner,true,Equipment::Coat::Oilskin);
         }
         N.Speech.clear();
         N.Fade = 0;
