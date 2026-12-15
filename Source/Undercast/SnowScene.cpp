@@ -121,7 +121,12 @@ void ASnowWalker::Tick(float Delta)
             if (Trial==16 && Fresh && Slot.ConfirmNew)
                 FScreenshotRequest::RequestScreenshot(TEXT("SaveConfirm"),false,true);
             const bool Beyond=FParse::Param(FCommandLine::Get(),TEXT("GalleryResume"));
-            if (Trial==15 && Beyond) FScreenshotRequest::RequestScreenshot(TEXT("NightGalleryResume"),false,true);
+            if (Trial==15 && Beyond)
+            {
+                if (!Night.Achievement() || Night.Announcement())
+                    FPlatformMisc::RequestExitWithStatus(false,1);
+                FScreenshotRequest::RequestScreenshot(TEXT("NightGalleryResume"),false,true);
+            }
             if (Beyond && (Trial==17 || Trial==18))
                 PC->InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,TestPad ? EKeys::Gamepad_FaceButton_Right : EKeys::I,
                     Trial==17 ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
@@ -246,7 +251,12 @@ void ASnowWalker::Tick(float Delta)
                         else Shot(53,TEXT("NightStored"));
                     }
                     else if (RewardChecked) Shot(55,TEXT("NightOutfit"));
-                    else if (Night.PassageBy!=FNight::Blocked) Shot(50,TEXT("NightGallery"));
+                    else if (Night.PassageBy!=FNight::Blocked)
+                    {
+                        if (LastShot<50 && !Night.Announcement())
+                            FPlatformMisc::RequestExitWithStatus(false,1);
+                        Shot(50,TEXT("NightGallery"));
+                    }
                     else if (Night.Raising())
                     {
                         if (Night.Talking()) Shot(48,TEXT("NightOpen"));
@@ -1090,7 +1100,9 @@ void ASnowHUD::DrawHUD()
             Veil(.52f);
             Box(236,167,1200,607,Ink);
             Box(236,167,1200,3,Ice);
-            Label(TEXT("CONTESTANT PROGRESS"),298,208,33,760,Ice);
+            Label(TEXT("CONTESTANT PROGRESS"),298,208,33,465,Ice);
+            if (const char* Name=N.Achievement())
+                Label(FString(TEXT("Achievement   /   "))+UTF8_TO_TCHAR(Name),812,211,26,403,Gold);
             Label(TEXT("PAUSED"),1308,211,26,150,Gold,true);
             auto Row=[&](float Top,bool Jack,const Progression::Record& Record){
                 Box(296,Top,1080,1,{.14,.22,.28});
@@ -1129,11 +1141,17 @@ void ASnowHUD::DrawHUD()
         Hint(*FString::Printf(TEXT("%s   %s"),Bag,Options),878,67);
         if (N.ShowGain)
         {
-            Box(306,762,1060,135,Ink);
-            Box(306,762,1060,2,Ice);
-            const TCHAR* Cause=!Inside ? TEXT("PUMP FLOOR CLEARED") :
-                Scout ? TEXT("DUCHESS FOUND THE RELEASE") : TEXT("JACK RELEASED THE BRAKE");
-            Label(Cause,350,783,26,665,Ice);
+            const char* ReactionText=N.Announcement();
+            const float Top=ReactionText ? 707 : 762;
+            Box(306,Top,1060,897-Top,Ink);
+            Box(306,Top,1060,2,Ice);
+            if (ReactionText)
+            {
+                Label(TEXT("PUBLIC SERVICE    /    ACHIEVEMENT"),350,728,26,432,Ice);
+                Label(UTF8_TO_TCHAR(N.Achievement()),804,724,33,320,Gold);
+                Label(UTF8_TO_TCHAR(ReactionText),350,774,31,972,White);
+            }
+            else Label(TEXT("PUMP FLOOR CLEARED"),350,783,26,665,Ice);
             auto Gain=[](const TCHAR* Name,const Progression::Record& Record,bool Passage){
                 const int Amount=Passage ? Record.Passage : Record.Fight;
                 if (!Amount) return FString();
@@ -1143,7 +1161,7 @@ void ASnowHUD::DrawHUD()
             };
             Label(Gain(TEXT("Jack"),XP.Jack,Inside),350,830,32,440,XP.Jack.GainedLevel() ? Gold : White);
             Label(Gain(TEXT("Duchess"),XP.Duchess,Inside),837,830,32,485,XP.Duchess.GainedLevel() ? Gold : White);
-            Label(P->Pad ? TEXT("A   Continue") : TEXT("E   Continue"),1154,783,25,174,White);
+            Label(P->Pad ? TEXT("A   Continue") : TEXT("E   Continue"),1154,Top+21,25,174,White);
         }
     }
     if (Office && N.Halted())

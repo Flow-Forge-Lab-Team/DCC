@@ -63,6 +63,34 @@ struct QuietNight
         return DX*DX+DY*DY < RingRadius*RingRadius;
     }
     bool Halted() const { return Scene==Reception && Registered && Companion==Contestant && !Talking(); }
+    AudienceHistory Audiences() const
+    {
+        using Reaction=AudienceHistory::Reaction;
+        AudienceHistory History;
+        // Waiting to help earns sympathy for Jack but leaves Duchess in the cold.
+        if (Choice==Together || Choice==Alone)
+        {
+            History.Jack.Crossing=Choice==Together ? Reaction::Sympathy : Reaction::Disapproval;
+            History.Duchess.Crossing=Choice==Together ? Reaction::Concern : Reaction::Relief;
+        }
+        if (Powered) History.Jack.Lift=Reaction::Admiration;
+        if (PassageBy==Scouted)
+        {
+            History.Jack.Passage=Reaction::Amusement;
+            History.Duchess.Passage=Reaction::Delight;
+        }
+        else if (PassageBy==Bypassed) History.Jack.Passage=Reaction::Admiration;
+        return History;
+    }
+    const char* Achievement() const { return PassageBy==Blocked ? nullptr : "Unpaid Overtime"; }
+    const char* Announcement() const
+    {
+        // The crossing is saved immediately, even while the notice is visible.
+        if (!ShowGain || !Achievement()) return nullptr;
+        return PassageBy==Scouted ?
+            "Duchess found the release. The grate is open. Your invoice has been deleted." :
+            "Jack freed the brake. The grate is open. Your invoice has been deleted.";
+    }
     Progression Progress() const
     {
         // Continuing to the landing commits story victory. Practice, the

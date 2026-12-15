@@ -590,8 +590,58 @@ static void oilskinRestore()
     printf("Gallery save passed (earlier save, unresolved, declined, stored, worn and removed)\n");
 }
 
+static void achievementRestart()
+{
+    // Start with an earlier save, then quit on the very frame of the award.
+    const auto dir=std::filesystem::temp_directory_path()/("undercast-award-"+
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    assert(std::filesystem::create_directory(dir));
+    const Q::Input resume{0,0,true}, fresh{0,0,false,true};
+    for (bool mechanical:{false,true})
+    {
+        CP c;
+        c.Place=Q::Landing; c.Route=Q::Together;
+        c.Rescued=c.Seen=c.Dressed=c.Found=c.Met=c.Registered=true;
+        c.HeardRequest=c.InspectedWheel=true;
+        // The public pass doesn't prevent Jack from powering the lift himself.
+        c.Diagram=c.Powered=true;
+        std::ofstream(dir/"opening.sav",std::ios::binary)<<c.Write();
+        ChapterSlot slot;
+        slot.Open(dir,"award");
+        Q n; SnowRescue r;
+        slot.Advance(n,r,Dt,resume);
+        assert(!n.Achievement() && !n.Announcement());
+        NightExercise route;
+        route.Mechanical=mechanical;
+        for (int i=0;i<900 && !n.Announcement();++i)
+            slot.Advance(n,r,Dt,route.Next(n,r,Dt));
+        assert(n.Announcement() && n.Achievement());
+        const auto history=n.Audiences();
+        assert(history.Jack.Lift==AudienceHistory::Reaction::Admiration);
+        const std::string award=n.Achievement();
+        slot.Save(n,false);
+        for (int i=0;i<2;++i)
+        {
+            ChapterSlot restart;
+            restart.Open(dir,"restart");
+            Q loaded; SnowRescue spawn;
+            restart.Advance(loaded,spawn,Dt,resume);
+            assert(loaded.Achievement() && award==loaded.Achievement() && !loaded.Announcement());
+            assert(loaded.Audiences()==history && CP::Snapshot(loaded)==CP::Snapshot(n));
+            restart.Save(loaded,true);
+        }
+        Q next; SnowRescue start;
+        slot.Advance(next,start,Dt,fresh);
+        slot.Advance(next,start,Dt,fresh);
+        assert(next.Scene==Q::Escape && next.Audiences()==AudienceHistory{} && !next.Achievement());
+    }
+    std::filesystem::remove_all(dir);
+    printf("Achievement restart passed (immediate autosave, repeated resume and new game)\n");
+}
+
 int main()
 {
+    achievementRestart();
     oilskinRestore();
     progressRestore();
     localSaves();
