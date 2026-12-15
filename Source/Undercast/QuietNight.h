@@ -7,10 +7,11 @@
 // Portable chapter rules. Positions use the same painted floor as SnowRescue.
 struct QuietNight
 {
-    enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End };
+    enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End, Reception };
     enum Action { None, Forecast, Clock, Tools, Window, Clothes, Door, Lamp, Scarf, Bench,
-                  Fence, Return, Neighbor, Driver, Shelter, Bus, Tunnel, Pipe, Back, Motor, Panel, Lift };
-    enum Speaker { Jack, Woman, Operator, Service, Radio };
+                  Fence, Return, Neighbor, Driver, Shelter, Bus, Tunnel, Pipe, Back, Motor, Panel, Lift,
+                  Desk, Kiosk };
+    enum Speaker { Jack, Woman, Operator, Service, Radio, Registrar };
     enum Route { Unknown, Searching, Replied, Together, Alone };
     enum Mode { Walk, Decide, Echo, Balance };
     enum Cue { Silent, Cry, Latch, Low, High, Wrong, Chord, Impact };
@@ -29,9 +30,10 @@ struct QuietNight
     Mode Screen = Walk;
     Route Choice = Unknown;
     Cue Sound = Silent;
-    double Reunion = 0, Time = 0, Idle = 0, Still = 0, Fade = 0, PuzzleTime = 0, Fright = 0;
+    double Reunion = 0, Time = 0, Idle = 0, Still = 0, Fade = 0, PuzzleTime = 0, Fright = 0, Scan = 0;
     bool Seen = false, Dressed = false, Tester = false, Found = false, Print = false;
     bool Met = false, Diagram = false, Powered = false;
+    bool Scanning = false, Registered = false;
     int EchoIndex = 0, Dial = 0, Misses = 0;
     std::array<int,3> Wheels{0,0,0};
     std::vector<Line> Speech;
@@ -39,6 +41,15 @@ struct QuietNight
     static constexpr int Targets[] = {2,1,3};
     static constexpr double Shock = 17;
     static constexpr double BenchX = 1460, BenchY = 543, LeapSeconds = .68;
+    // Reception: both lift routes arrive at the same doors. Rule one is the scan circle.
+    static constexpr double ArriveX = 360, ArriveY = 480, RingX = 914, RingY = 571, RingRadius = 190, ScanSeconds = 3.2;
+    bool InRing(const SnowRescue& R) const
+    {
+        const double DX = R.X-RingX, DY = (R.Y-RingY)/.766;
+        return DX*DX+DY*DY < RingRadius*RingRadius;
+    }
+    // The increment stops here, before the companion scan.
+    bool Halted() const { return Scene==Reception && Registered && !Talking(); }
     bool ShowRuins() const { return Scene==Ash || (Scene==Collapse && Time>=11.4); }
     bool BenchCatBehind(double FeetY) const
     {
@@ -55,6 +66,8 @@ struct QuietNight
         Fade = .38;
         Screen = Walk;
         Speech.clear();
+        Scan = 0;
+        Scanning = false;
         R = {};
         R.Depth = .766;
         R.Opening = To==Stairs || To==Escape;
@@ -75,6 +88,11 @@ struct QuietNight
         case Ash: Go(R,Ash,800,650,7); break;
         case Crossing: Go(R,Crossing,145,665); break;
         case Station: Go(R,Station,164,649); break;
+        case Reception:
+            if (Halted()) { *this = {}; R = {}; break; }
+            Registered = false;
+            Go(R,Reception,ArriveX,ArriveY);
+            break;
         }
     }
 
@@ -94,6 +112,8 @@ struct QuietNight
             {Driver,1070,435,"Talk to the driver"}, {Tunnel,1470,348,"Follow the tracks"}}}, 6}; break;
         case Station: Out = {{{{Back,98,646,"Back to the bus"}, {Motor,484,636,"Inspect the winch"},
             {Panel,1356,586,"Open the control box"}, {Lift,1102,422,"Call the lift"}}}, 4}; break;
+        case Reception: Out = {{{{Desk,940,470,Scanning?"Ask about the circle":"Begin the scan"},
+            {Kiosk,1480,665,"Read the terminal"}}}, 2}; break;
         default: break;
         }
         return Out;
@@ -121,6 +141,7 @@ struct QuietNight
         case Crossing: return Choice==Unknown || Choice==Replied ? Neighbor :
             Choice==Searching ? Return : !Met ? Driver : Tunnel;
         case Station: return Powered || Choice==Together ? Lift : !Diagram ? Motor : Panel;
+        case Reception: return Registered ? None : Desk;
         default: return None;
         }
     }
@@ -142,6 +163,7 @@ struct QuietNight
         case Motor: return "Read the old winch";
         case Panel: return "Balance the lift at the control box";
         case Lift: return "Call the lift";
+        case Desk: return Scanning ? "Stay inside the scan circle" : "Register at the desk";
         default: return "";
         }
     }
@@ -287,6 +309,22 @@ struct QuietNight
             }
             else Say(Jack,"Dead call button. I'll have to bring the car up myself.");
             break;
+        case Kiosk:
+            Say(Service,"Welcome, contestant. Merchandise unlocks after your first broadcast.");
+            Say(Jack,"Contestant. Sure."); break;
+        case Desk:
+            if (Scanning) Say(Registrar,"Inside the circle until the light closes. Rule one.");
+            else
+            {
+                Scanning=true; Sound=Latch;
+                Say(Registrar,Choice==Together ? "Public gate. Your two friends are queued at desk nine."
+                    : "Maintenance lift. Unusual. Your labor has been noted.");
+                Say(Registrar,"Registration rule one: stay inside the circle.");
+                Say(Registrar,"Step out before the light closes and we begin again.");
+                Say(Jack,"And if I step out twice?");
+                Say(Registrar,"Then you are processed differently. Please stand still.");
+            }
+            break;
         default: break;
         }
     }
@@ -304,6 +342,14 @@ struct QuietNight
         }
         if (Scene==Home) return X>134 && X<1555 && !(X<308 && Y>681) && !(X>1320 && Y>690)
             && Y>std::max(333.,std::abs(X-803)*.22+251);
+        if (Scene==Reception)
+        {
+            // Lift doors and back wall, the curved counter, the terminal, both stairwells.
+            if (X<120 || X>1600 || (X<300 && Y<490) || (X<560 && Y<330) || (X<850 && Y<280)) return false;
+            if (X>=850 && X<1345 && Y<(X<1000 ? 417+(X-850)*.35 : 482)) return false;
+            if ((X>=1345 && Y<430) || (X>1430 && Y<650)) return false;
+            return !(X<380 && Y>620) && !(X>1590 && Y>600) && Y<790;
+        }
         if (Scene==Crossing) return Y>319 && (X>436 || Y>540) && (X<799 || X>1028 || Y>382)
             && (X<1520 || Y<680);
         return Y>std::max(315.,.37*X-15) && (X>703 || Y>606) && (X>322 || Y<710)
@@ -429,7 +475,12 @@ private:
             if (I.Alt || Time>=Shock) Go(R,Ash,800,650,7);
             else if (Previous<2.5 && Time>=2.5) Sound=Impact;
             return;
-        case End: return;
+        case End:
+            if (I.Use && Time>1.8) { Sound=Latch; Go(R,Reception,ArriveX,ArriveY); }
+            return;
+        case Reception:
+            if (Registered) return;
+            break;
         default: break;
         }
         constexpr double InvDepth = 1.0 / 0.766;
@@ -452,5 +503,22 @@ private:
         Still=Id==Bench && !R.Moving ? Still+Dt : 0;
         Idle=I.Use || R.Moving ? 0 : Idle+Dt;
         if (I.Use && Id!=None) { R.Moving=false; Interact(R,Id); }
+        else if (Scanning) Measure(R,Dt);
+    }
+    void Measure(const SnowRescue& R,double Dt)
+    {
+        if (!InRing(R))
+        {
+            if (Scan>0) { Scan=0; Sound=Wrong; ++Misses; Say(Registrar,"Outside the circle. We begin again."); }
+            return;
+        }
+        Scan+=Dt;
+        if (Scan<ScanSeconds) return;
+        Scanning=false; Registered=true; Sound=Chord;
+        Say(Registrar,"Jack Mercer. Recorded. Thank you for standing still.");
+        Say(Jack,"Who's watching all this?");
+        Say(Registrar,"Audience figures are not available at your tier.");
+        Say(Registrar,"Next: one unregistered companion. Please set her in the circle.");
+        Say(Jack,"She is not going to like that.");
     }
 };

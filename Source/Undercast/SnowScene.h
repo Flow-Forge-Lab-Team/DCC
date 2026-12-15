@@ -43,6 +43,7 @@ private:
     void Exercise(APlayerController& PC);
     NightExercise Route;
     int LastShot = -1;
+    double Done = 0;
     int Trial = -3;
     double Since = 0;
 #endif
@@ -58,7 +59,11 @@ public:
 private:
     void DrawPump(const ASnowWalker& Walker);
     void LoadIllustration(const TCHAR* Name,int Size=0);
+    static UTexture2D* Painting(const TCHAR* Name,int Size=0);
     TArray<uint8> FightShadows;
     TArray<uint8> Shadows;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> Art;
+    // Kept apart from Art: the pump view appends to Art at fixed indices.
+    UPROPERTY() TObjectPtr<UTexture2D> Hall;
+    UPROPERTY() TObjectPtr<UTexture2D> Clerk;
 };
