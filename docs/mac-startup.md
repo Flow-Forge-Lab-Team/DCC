@@ -279,3 +279,20 @@ At the observed 1.3% baseline crash rate, a six-launch `scripts/mac --test` run 
 ### Verification
 
 On 2026-12-14, `scripts/check` and `scripts/mac --test` passed on the updated scripts. All six test logs (`snow.log`, `test.log`, `apartment.log`, `portrait.log`, `night.log`, `pump.log`) recorded `-LLM` in `commandline` and `Metadata set : llm="1"`. A separate `open --args -LLM` launch with `-stdout -FullStdOutLogOutput` recorded `-LLM`, `llm="1"`, `LogInit: LLM enabled CsvWriter: off TraceWriter: off`, and `Engine is initialized`.
+
+## Pre-main disable experiment
+
+**The pre-`main()` route is not viable on stock UE 5.8.2.** Calling `FLowLevelMemTracker::Get().ProcessCommandLine(TEXT(""))` from a C++ static constructor fails immediately before `main()` inside `FCsvProfiler::FCsvProfiler()` -> `FCommandLine::Get()`. No C++ hook was retained, and the temporary `-LLM` launcher workaround stays in place.
+
+On 2026-12-14, FLO-5242 tested a Mac-only, non-editor (`#if PLATFORM_MAC && !WITH_EDITOR && ENABLE_LOW_LEVEL_MEM_TRACKER`) `__attribute__((constructor))` in a scratch `Source/Undercast/MacLlmPreMain.cpp`. The hook inspected `_NSGetArgc()`/`_NSGetArgv()`, skipped disabling when `-LLM`, `-LLMCSV`, or `-trace` was present, and otherwise called `FLowLevelMemTracker::Get().BootstrapInitialise()` followed by `ProcessCommandLine(TEXT(""))` while the process was still single-threaded.
+
+### Build and debugger gate
+
+- **Build:** `scripts/check` and `scripts/mac` compiled, cooked (with `UndercastEditor` unaffected), and staged a Development package against stock UE 5.8.2 (arm64 executable UUID `bfc8755d-52eb-348d-83c6-f6f86ea7f49c`).
+- **Unflagged LLDB launch:** with `nthreads = 1` before `main()`, `dyld4::LibSystemHelpers::callInitializer` ran the constructor into `UE::LLMPrivate::FLLMGlobals::ProcessCommandLineInner`. Its first statement (`LLM.cpp:2311`) is `CSV_METADATA(TEXT("LLM"), TEXT("0"))`, which constructs `FCsvProfiler::Get()`. `FCsvProfiler::FCsvProfiler()` (`CsvProfiler.cpp:3784`) calls `FCommandLine::Get()`, triggering a fatal error before `bShouldDisable` or `Clear()` is ever reached:
+  - `Fatal error: [File:./Runtime/Core/Private/Misc/CommandLine.cpp] [Line: 63] Attempting to get the command line but it hasn't been initialized yet.`
+  - Top frames: `BasicFatalLog` → `FCommandLine::Get` → `FCsvProfiler::FCsvProfiler` → `FCsvProfiler::SetMetadata` → `FLLMGlobals::ProcessCommandLineInner` → `dyld4::LibSystemHelpers::callInitializer`.
+- **Why pre-initializing `FCommandLine::Set()` is unsafe:** `FCsvProfiler::FCsvProfiler()` (`CsvProfiler.cpp:3758-3838`) also acquires a sync event from `FPlatformProcess::GetSynchEventFromPool()`, binds five `FCoreDelegates` static callbacks (`OnBeginFrame`, `OnEndFrame`, `OnBeginFrameRT`, `OnEndFrameRT`, `OnSystemResolutionChanged`), and queries `FEngineVersion` and platform/device APIs during dyld image initialization; `FCommandLine::Set()` (`CommandLine.cpp:87-91`) also permanently latches `OriginalCmdLine` on first call before `LaunchMac.cpp` constructs `GSavedCommandLine`.
+- **No narrower public API:** `FLowLevelMemTracker::EnabledState` is `private` (`LowLevelMemTracker.h:736`), and `ProcessCommandLine` is the only public `CORE_API` method that disables LLM. After `main()` begins, `LaunchMac.cpp` enters `[NSApp run]` before game modules load.
+
+Because the spike failed the debugger gate, the C++ hook was removed and neither unflagged smoke tests nor the 600-launch matrix were run (zero attempts in either arm). The remaining permanent fixes are an upstream UE 5.8.x fix from Epic or a source-built engine.
