@@ -71,6 +71,7 @@ struct NightExercise
             I.Bag=Tap(false,1.4).Use;
             return I;
         }
+        if (N.Halted()) return Tap(false,2);
         if (N.Scene==Q::Reception && N.Scanning)
         {
             Held=0; // Give the clerk's closing line a full read after the timed scan.

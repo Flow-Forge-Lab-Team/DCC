@@ -25,7 +25,7 @@ struct PumpRoom
     // Presentation only. Nothing in the rules reads these timers.
     static constexpr double RecoilTime=.24, ImpactTime=.2, EvadeTime=.45;
 
-    enum Outcome { Playing, Won, Lost };
+    enum Outcome { Playing, Won, Lost, Arrival };
     enum Kind { Cindermaw, Bellcap };
     enum Phase { Hunt, Warn, Charge, Burst, Rest };
     enum Beat { Idle, Windup, Active, Recovery };
@@ -62,6 +62,16 @@ struct PumpRoom
     std::array<Drop,30> Loot{};
 
     PumpRoom(int Attempt=0) : Run(Attempt) { Spawn(); }
+    // The story stops after the first pair. Only the practice room rotates
+    // formations, drops scrap and lets the player operate pumps or the chest.
+    static PumpRoom FirstFloor()
+    {
+        PumpRoom Floor;
+        Floor.Story=true;
+        Floor.State=Arrival;
+        return Floor;
+    }
+    bool IsStory() const { return Story; }
     double StrikeCooldown() const { return Bonus==0 ? .39 : StrikeDelay; }
     double LureCooldown() const { return Bonus==2 ? 5 : LureDelay; }
     Beat StrikeBeat() const
@@ -90,7 +100,7 @@ struct PumpRoom
     }
     int Nearby() const
     {
-        if (State!=Playing || Alive()) return -1;
+        if (Story || State!=Playing || Alive()) return -1;
         if (Wave==Waves) return GapSq(Jack,Chest)<=155.0*155.0 ? 3 : -1;
         for (int J=0;J<3;++J) if (GapSq(Jack,Pumps[J])<=265.0*265.0) return J;
         return -1;
@@ -149,8 +159,13 @@ struct PumpRoom
     }
     void Advance(double Dt,Input I)
     {
-        if (I.Retry) { *this=PumpRoom(Run+1); return; }
+        if (I.Retry) { *this=Story ? FirstFloor() : PumpRoom(Run+1); return; }
         if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+        if (State==Arrival)
+        {
+            if (I.Use) State=Playing;
+            return;
+        }
         if (!std::isfinite(I.X)) I.X = 0.0;
         if (!std::isfinite(I.Y)) I.Y = 0.0;
         // Small steps keep fast dashes and hits consistent on slower frames.
@@ -185,6 +200,7 @@ struct PumpRoom
     }
 
 private:
+    bool Story=false;
     Point Dash;
     int Drops=0;
     int ActiveCount=0;
@@ -317,12 +333,14 @@ private:
                     if (!--E.HP)
                     {
                         E.Flash=.32;
+                        if (Story) continue;
                         Loot[Drops]={E.Pos,(Drops+1)%4==0,true};
                         ++Drops;
                     }
                 }
                 Impact=Landed ? ImpactTime : 0;
                 Miss=Landed ? 0 : ImpactTime;
+                if (Story && Landed && !Alive()) State=Won;
             }
             Strike=std::max(0.,Strike-H);
         }

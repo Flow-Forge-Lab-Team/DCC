@@ -23,6 +23,8 @@ These documents describe the approved design. The [DCC project](https://linear.a
 
 Run `scripts/try main` after merge. [The Last Quiet Night](docs/night.md) opens at 2:17 a.m. Wake Jack with E, investigate the open window, collect his jacket and clogs and follow Duchess. Hold S to come down the stairs. Explore with WASD, interact with E, use F for the alternate action and R to retry the current area. Escape quits. On a controller use the left stick and the bottom, left and top face buttons respectively.
 
-Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a standalone Underworks room. Hold F to strike, press Space to dodge and Q to heal. Use E at a pump between waves. Press R to retry or Tab then F to resume the story. On a controller use Menu then the bottom face button to enter.
+After registering both contestants, use **I** to choose Jack’s outfit and **E** to enter [the first Underworks encounter](docs/underworks.md). Press E again when ready. Hold F to strike, press Space to dodge and Q to heal.
+
+Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a standalone Underworks room. Use E at a pump between waves. Press R to retry or Tab then F to resume the story. On a controller use Menu then the bottom face button to enter.
 
 Use `-Rescue` for the [standalone illustrated courtyard](docs/rescue.md) with its original framing. Use `-Apartment` for the [sleep study](docs/m1/sleep.md) and its development cameras. Press F for free flight, Space for the inspection views and R for the wide. The [original courtyard](M0.md) is available with `-Courtyard`. See the [original concepts](docs/m1/README.md) and the [apartment](docs/m1/environment.md) for earlier visual studies.

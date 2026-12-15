@@ -66,9 +66,7 @@ void ASnowWalker::Tick(float Delta)
         Press(EKeys::R)||Press(EKeys::Gamepad_FaceButton_Top),
         Press(EKeys::I)||Press(EKeys::Gamepad_FaceButton_Right)};
     const bool Paused=Night.Screen==FNight::Inventory;
-#if !UE_BUILD_SHIPPING
     if (Chapter && !Paused && PumpTick(*PC,Dt,I)) return;
-#endif
     const auto Before = Story;
     auto Previous = Night.Scene;
     if (Chapter)
@@ -161,12 +159,6 @@ void ASnowWalker::Tick(float Delta)
             if (Route.Jacket==NightExercise::Finished && Route.StayedPaused && Night.Halted() &&
                 !Paused && Night.Gear.Equipped() && Night.Time>Route.PausedAt && (Film || LastShot==30) &&
                 Pad==TestPad) Done+=StepTime;
-            if (Done>1 && Painted && Night.Choice==FNight::Together)
-            {
-                UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, two contestants, jacket equipped/removed/re-equipped, paused and resumed)"),
-                    Pad ? TEXT("gamepad") : TEXT("keyboard"));
-                FPlatformMisc::RequestExit(false);
-            }
         }
 #endif
         Night.Advance(Story,StepTime,I);
@@ -181,6 +173,7 @@ void ASnowWalker::Tick(float Delta)
         }
         if (Night.Sound==FNight::Impact) Disaster=UGameplayStatics::SpawnSound2D(this,Effects[Night.Sound]);
         else if (Night.Sound!=FNight::Silent) UGameplayStatics::PlaySound2D(this,Effects[Night.Sound],.68f);
+        if (Night.Scene==FNight::Underworks) StartMachinery();
         if (Paused || InBag) return;
     }
     else if (I.Retry) Story={};
@@ -331,7 +324,7 @@ void ASnowHUD::DrawHUD()
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
     if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
-    if (P->Menu || P->InRoom)
+    if (P->Menu || P->InRoom || P->Night.Scene==FNight::Underworks)
     {
         DrawPump(*P);
         return;
@@ -769,7 +762,8 @@ void ASnowHUD::DrawHUD()
         Label(TEXT("REGISTRATION CLERK     /     JACK AND DUCHESS REGISTERED"),354,725,28,1200,Ice);
         Label(Worn ? TEXT("Jacket equipped. Looking warmer already, Jack.") :
             TEXT("Jack, your jacket is in inventory. Open it to pause and equip."),354,778,36,1240,White);
-        Label(FString::Printf(TEXT("%s   Inventory       /       %s   Play again"),Bag,P->Pad ? TEXT("Y") : TEXT("R")),
+        Label(FString::Printf(TEXT("%s   Underworks       /       %s   Inventory       /       %s   Play again"),
+            P->Pad ? TEXT("A") : TEXT("E"),Bag,P->Pad ? TEXT("Y") : TEXT("R")),
             354,862,28,780,Gold);
         Label(FString::Printf(TEXT("Jack    /    Constitution   %d"),N.Gear.Constitution()),1190,862,28,413,White);
         return;

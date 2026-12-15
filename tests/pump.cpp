@@ -256,8 +256,47 @@ static void movement()
     assert(room.Jack.X<770);
 }
 
+static void firstFloor(double dt)
+{
+    R room=R::FirstFloor();
+    PumpExercise route;
+    room.Advance(90,{1,1,true,true});
+    assert(room.State==R::Arrival && !room.Time && !room.Distance);
+    const auto start=room;
+    bool lane=false,ring=false,assist=false;
+    for (double t=0;t<120 && room.State!=R::Won;t+=dt)
+    {
+        auto input=route.Next(room,dt);
+        if (input.Retry) assert(room.State==R::Lost);
+        room.Advance(dt,input);
+        if (input.Retry)
+        {
+            assert(room.State==R::Arrival && !room.Time && !room.Run && !room.Hurt);
+            assert(room.Health==start.Health && room.Tonics==start.Tonics && room.Alive()==start.Alive());
+            assert(!R::Gap(room.Jack,start.Jack) && !R::Gap(room.Cat,start.Cat));
+            for (int j=0;j<start.Alive();++j)
+                assert(!R::Gap(room.Enemies[j].Pos,start.Enemies[j].Pos));
+        }
+        for (const auto& e:room.Enemies)
+        {
+            lane|=e.Action==R::Warn && e.Type==R::Cindermaw;
+            ring|=e.Action==R::Warn && e.Type==R::Bellcap;
+            assist|=e.Distracted && room.Lure>0 && room.CatMoving;
+        }
+        assert(!room.Scrap && room.Bonus==-1 && room.Nearby()==-1);
+        for (const auto& d:room.Loot) assert(!d.Active);
+    }
+    assert(route.Retried && lane && ring && assist && room.Distance>0);
+    assert(room.State==R::Won && !room.Alive() && room.Wave==1);
+    double stopped=room.Time;
+    room.Advance(5,{1,1,true,false,true});
+    assert(room.State==R::Won && room.Time==stopped && !room.Scrap);
+    printf("Underworks: defeat, retry, assist, both threats and clear at dt %.3f\n",dt);
+}
+
 int main()
 {
+    for (double dt:{.08,1./60}) firstFloor(dt);
     movement();
     telegraphs();
     strikes();

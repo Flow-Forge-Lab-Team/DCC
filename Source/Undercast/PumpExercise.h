@@ -10,6 +10,12 @@ struct PumpExercise
     R::Input Next(const R& N,double Dt)
     {
         R::Input I;
+        if (N.State==R::Arrival)
+        {
+            Pause+=Dt;
+            if (Pause>=2) { I.Use=true; Pause=0; }
+            return I;
+        }
         if (N.State==R::Lost && !Retried)
         {
             Pause+=Dt;
