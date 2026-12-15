@@ -71,25 +71,40 @@ if [[ ${1:-} == --test ]]; then
   # The sandbox denies writes to the external build volume. Give this run
   # its own container temp directory and move its evidence out after exit.
   bundle=$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")
-  exercise=$(mktemp -d "$HOME/Library/Containers/$bundle/Data/tmp/SaveTest.XXXXXXXX")
-  "$app/Contents/MacOS/Undercast" -LLM -NightTest -SaveTest -UserDir="$exercise" \
-    -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
-    -NoSplash -NoSound -stdout > "$session/night.log" 2>&1
-  grep -F 'Night test passed' "$session/night.log"
-  grep -F 'Manual save test passed' "$session/night.log"
-  slot="$exercise/Saved/SaveExercise/opening.sav"
-  cp "$slot" "$session/checkpoint"
-  for action in ResumeTest FreshTest; do
-    for control in Keyboard NightPad; do
-      log="$session/$action-$control.log"
-      "$app/Contents/MacOS/Undercast" -LLM "-$action" "-$control" -UserDir="$exercise" \
-        -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 -NoSplash -NoSound -stdout > "$log" 2>&1
-      grep -F 'Save restart test passed' "$log"
-      cmp "$slot" "$session/checkpoint"
+  for stop in desk landing; do
+    exercise=$(mktemp -d "$HOME/Library/Containers/$bundle/Data/tmp/SaveTest.XXXXXXXX")
+    args=(-CombatQuit)
+    resume=-DeskResume
+    if [[ $stop == landing ]]; then
+      args=(-NightPad)
+      resume=-LandingResume
+    fi
+    log="$session/night-$stop.log"
+    "$app/Contents/MacOS/Undercast" -LLM -NightTest -SaveTest "${args[@]}" -UserDir="$exercise" \
+      -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+      -NoSplash -NoSound -stdout > "$log" 2>&1
+    grep -F 'Manual save test passed' "$log"
+    slot="$exercise/Saved/SaveExercise/opening.sav"
+    if [[ $stop == landing ]]; then
+      grep -F 'Night test passed' "$log"
+      grep -F 'Landing manual save test passed' "$log"
+      grep -Fx 'place=landing' "$slot"
+    else
+      grep -F 'Quit during story combat' "$log"
+      grep -Fx 'place=reception' "$slot"
+    fi
+    cp "$slot" "$session/checkpoint-$stop"
+    for action in ResumeTest FreshTest; do
+      for control in Keyboard NightPad; do
+        log="$session/$stop-$action-$control.log"
+        "$app/Contents/MacOS/Undercast" -LLM "-$action" "-$control" "$resume" -UserDir="$exercise" \
+          -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 -NoSplash -NoSound -stdout > "$log" 2>&1
+        grep -F 'Save restart test passed' "$log"
+        cmp "$slot" "$session/checkpoint-$stop"
+      done
     done
+    mv "$exercise" "$session/save-test-$stop"
   done
-
-  mv "$exercise" "$session/save-test"
 
   "$app/Contents/MacOS/Undercast" -LLM -PumpTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
     -NoSplash -NoSound -stdout > "$session/pump.log" 2>&1

@@ -25,7 +25,8 @@
             396,791,32,1200,Ice);
         Label(Enter ? FString::Printf(TEXT("%s   Begin       /       %s   Move       /       Hold %s   Strike       /       %s   Dodge"),
             UseKey,Pad ? TEXT("Left stick") : TEXT("WASD"),Pad ? TEXT("X") : TEXT("F"),Pad ? TEXT("B") : TEXT("Space")) :
-            FString::Printf(TEXT("%s   %s"),RetryKey,Won ? TEXT("Replay encounter") : TEXT("Retry encounter")),
+            Won ? FString::Printf(TEXT("%s   Continue to the landing       /       %s   Replay encounter"),UseKey,RetryKey) :
+            FString::Printf(TEXT("%s   Retry encounter"),RetryKey),
             396,870,28,1200,Accent);
         return;
     }

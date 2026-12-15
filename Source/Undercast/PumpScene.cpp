@@ -80,9 +80,10 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             break;
         case 9: Key(EKeys::E,false); break;
         case 10:
-            if (Night.Scene==QuietNight::Escape && Painted && PumpRoute.Retried)
+            if (Night.Scene==QuietNight::Escape && Painted && PumpRoute.Retried &&
+                Practice.Scrap==35 && Practice.Wave==PumpRoom::Waves)
             {
-                UE_LOG(LogTemp,Display,TEXT("Pump test passed"));
+                UE_LOG(LogTemp,Display,TEXT("Pump test passed (six waves, 35 scrap, story untouched)"));
                 FPlatformMisc::RequestExit(false);
             }
             break;
@@ -106,7 +107,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
                 FocusX=Night.Encounter.Jack.X; FocusY=Night.Encounter.Jack.Y-42; Zoom=1;
             }
         }
-        const bool Fighting=InRoom || OnFloor;
+        const bool Fighting=InRoom || OnFloor || Night.Scene==QuietNight::Landing;
         if (Ambience) Ambience->SetPaused(Menu || Fighting);
         if (Disaster) Disaster->SetPaused(Menu || Fighting);
         if (Machinery) Machinery->SetPaused(Menu || !Fighting);
@@ -137,6 +138,8 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         return true;
     }
 #endif
+    // Let the chapter consume a fresh victory press and autosave on that same tick.
+    if (!InRoom && Night.LeavingFloor(Keys)) return false;
     const auto Was=Room;
     Room.Advance(Dt,Input);
 
@@ -201,6 +204,11 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         Action(EKeys::F,EKeys::Gamepad_FaceButton_Left,Expected.Attack);
         Action(EKeys::SpaceBar,EKeys::Gamepad_FaceButton_Right,Expected.Dodge);
         Action(EKeys::Q,EKeys::Gamepad_LeftShoulder,Expected.Heal);
+        if (NightTest && Room.State==PumpRoom::Won && (WinTime+=Dt)>1 && Done>1 && Painted &&
+            PumpRoute.Retried && Night.Registered && Night.Companion==QuietNight::Contestant &&
+            Night.Choice==QuietNight::Together && Night.Gear.Equipped() && Room.IsStory() &&
+            !Room.Scrap && !Room.Alive() && (Film || PumpShot==62))
+            Expected.Use=true;
         Action(EKeys::E,EKeys::Gamepad_FaceButton_Bottom,Expected.Use);
         // Each capture fires the first time its moment happens, in any order.
         auto Shot=[&](int Id,const TCHAR* Name) {
@@ -215,19 +223,11 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             if (Room.Lure>0) Shot(3,TEXT("NightAssist"));
             for (const auto& E:Room.Enemies)
                 if (E.Action==PumpRoom::Warn) Shot(4,TEXT("NightWarning"));
-            if (Room.State==PumpRoom::Won)
+            if (Room.State==PumpRoom::Won) Shot(5,TEXT("NightClear"));
+            if (Room.State==PumpRoom::Playing && Room.Time>1 && FParse::Param(FCommandLine::Get(),TEXT("CombatQuit")))
             {
-                Shot(5,TEXT("NightClear"));
-                WinTime+=Dt;
-                if (WinTime>1 && Done>1 && Painted && PumpRoute.Retried && Night.Registered &&
-                    Night.Companion==QuietNight::Contestant && Night.Choice==QuietNight::Together &&
-                    Night.Gear.Equipped() && Room.IsStory() && !Room.Scrap && !Room.Alive() &&
-                    (Film || PumpShot==62))
-                {
-                    UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, two contestants, jacket equipped/removed/re-equipped, paused and resumed, Underworks defeat, retry and clear)"),
-                        Pad ? TEXT("gamepad") : TEXT("keyboard"));
-                    FPlatformMisc::RequestExit(false);
-                }
+                UE_LOG(LogTemp,Display,TEXT("Quit during story combat"));
+                FPlatformMisc::RequestExit(false);
             }
             return true;
         }

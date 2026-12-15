@@ -70,4 +70,6 @@ private:
     // Kept apart from Art: the pump view appends to Art at fixed indices.
     UPROPERTY() TObjectPtr<UTexture2D> Hall;
     UPROPERTY() TObjectPtr<UTexture2D> Clerk;
+    UPROPERTY() TObjectPtr<UTexture2D> Quay;
+    UPROPERTY() TObjectPtr<UTexture2D> ThermalWalk;
 };

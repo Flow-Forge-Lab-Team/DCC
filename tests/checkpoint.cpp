@@ -318,6 +318,64 @@ static void localFailures(const std::filesystem::path& dir)
     }
 }
 
+static void landingSave(const std::filesystem::path& dir,bool help)
+{
+    // Start from a version 2 desk file, then reopen before and after committing the clear.
+    CP desk;
+    desk.Place=Q::Reception;
+    desk.Route=help ? Q::Together : Q::Alone;
+    desk.Rescued=desk.Seen=desk.Dressed=desk.Found=desk.Met=desk.Registered=true;
+    desk.Diagram=desk.Powered=!help;
+    desk.Jacket=help;
+    std::filesystem::create_directory(dir);
+    const auto file=dir/"opening.sav";
+    std::ofstream(file,std::ios::binary)<<desk.Write();
+    auto resume=[&](Q& n,SnowRescue& r) {
+        ChapterSlot slot;
+        slot.Open(dir,"landing");
+        assert(slot.Status==ChapterSlot::State::Ready);
+        slot.Advance(n,r,Dt,{0,0,true});
+        return slot;
+    };
+    Q n; SnowRescue r;
+    auto slot=resume(n,r);
+    assert(n.Halted());
+    slot.Advance(n,r,Dt,{0,0,true});
+    n.Encounter.State=PumpRoom::Won;
+    slot.Save(n,false);
+    slot.Save(n,true);
+    Q before; SnowRescue first;
+    resume(before,first);
+    assert(before.Halted() && before.InRing(first));
+
+    slot.Advance(n,r,Dt,{0,0,true});
+    const auto start=r;
+    slot.Save(n,false);
+    n.Advance(r,1,{1,0});
+    assert(r.X>start.X);
+    for (bool manual:{false,true})
+    {
+        if (manual)
+        {
+            slot.Save(n,true);
+            assert(slot.Message==ChapterSlot::Notice::Saved);
+        }
+        Q loaded; SnowRescue spawn;
+        resume(loaded,spawn);
+        assert(loaded.Scene==Q::Landing && spawn.X==start.X && spawn.Y==start.Y && !spawn.Moving);
+        assert(durable(n,loaded) && loaded.Registered && loaded.Companion==Q::Contestant);
+        assert(loaded.Gear.Equipped()==help && loaded.Gear.Constitution()==(help ? 14 : 12));
+        loaded.Advance(spawn,Dt,{1,0,true});
+        assert(spawn.Moving && loaded.Scene==Q::Landing);
+    }
+    const auto saved=CP::Snapshot(n).value();
+    CP parsed;
+    assert(CP::Read(with(with(saved,"opening.jacket","no"),"registered","no"),parsed)==E::Inconsistent);
+    assert(CP::Read(with(saved,help ? "met" : "powered","no"),parsed)==E::Inconsistent);
+    n.Companion=Q::Property;
+    assert(!CP::Snapshot(n));
+}
+
 static void localSaves()
 {
     namespace fs=std::filesystem;
@@ -327,6 +385,8 @@ static void localSaves()
     localRoute(dir/"gate",true);
     localRoute(dir/"lift",false);
     localFailures(dir/"failures");
+    landingSave(dir/"landing-gate",true);
+    landingSave(dir/"landing-lift",false);
     fs::remove_all(dir);
     printf("Local save tests passed (two routes, registration, gear, restart, failed and protected writes)\n");
 }

@@ -30,6 +30,7 @@ struct NightExercise
         if (N.Screen==Q::Echo) return N.Note()<4 ? Q::Input{} : Tap(!Q::Pattern[N.EchoIndex]);
         if (N.Screen==Q::Balance) return Tap(N.Wheels[N.Dial]==Q::Targets[N.Dial]);
         if (N.Scene==Q::Prologue) return Tap(false,2.8);
+        if (N.Scene==Q::Landing) return N.Time<1 ? Q::Input{} : Walk(1350-R.X,495-R.Y);
         if (N.Scene==Q::Stairs) return {0,1};
         if (N.Scene==Q::Collapse && Skip) return Tap(true);
         if (N.Scene==Q::Tree)
