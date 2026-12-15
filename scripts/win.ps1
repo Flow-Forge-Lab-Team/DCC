@@ -274,7 +274,7 @@ Invoke-Checked -FilePath $EditorCmd -StepName 'apartment-materials.py' -Argument
     '-run=pythonscript',
     "-script=$(Join-Path $Project 'apartment-materials.py')",
     '-EnablePlugins=PythonScriptPlugin',
-    '-unattended', '-NoSound', '-NoSplash', '-nullrhi', '-stdout',
+    '-unattended', '-NoSound', '-NoSplash', '-AllowCommandletRendering', '-stdout',
     "-ZenDataPath=$ZenPath"
 )
 
