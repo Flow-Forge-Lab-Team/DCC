@@ -1,6 +1,6 @@
 ---
 name: new-issue
-description: "Write one issue, in Linear or GitHub, in the shape start-work expects: goal, acceptance criteria, Needs PC, and Risk: high when it applies. Use when asked to create, write, file or plan an issue or ticket, or to split a plan into issues."
+description: "Write one issue, in Linear or GitHub, in the shape start-work expects: goal, acceptance criteria, Needs PC, and Risk: high when it applies. Use before editing code or files for any unissued feature, fix, or refactor in a workflow-enabled repo unless the user explicitly opts out (e.g. 'no issue', 'skip issue', or scratch exploration), or when asked to create, write, file, or plan an issue or ticket, or to split a plan into issues."
 ---
 
 # New issue

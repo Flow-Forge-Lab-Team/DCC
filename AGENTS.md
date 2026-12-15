@@ -7,6 +7,11 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
 
 `new-issue` writes issues; `start-work` executes them through auto-merge.
 
+- **Issue first (default):** Before editing files for a feature, fix, or
+  refactor that does not already name an issue or PR, file one in this repo's
+  tracker (`Tracker:` below — Linear by default, or GitHub Issues) with
+  `new-issue` and execute it via `start-work`. Skip only when the user
+  explicitly opts out (e.g. "no issue", "skip issue", or scratch exploration).
 - Linear is the default tracker unless this repo says GitHub Issues. Issues
   declare Goal, ACs, `Proof: tests | refactor | none`, `Needs PC:`, and
   `Risk: high (<why>)` when applicable. Move Linear work to In Progress; use
