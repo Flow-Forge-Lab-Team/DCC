@@ -5,7 +5,7 @@ public class UndercastTarget : TargetRules
     public UndercastTarget(TargetInfo target) : base(target)
     {
         Type = TargetType.Game;
-        DefaultBuildSettings = BuildSettingsVersion.V7;
+        DefaultBuildSettings = BuildSettingsVersion.Latest;
         IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
         ExtraModuleNames.Add("Undercast");
     }
