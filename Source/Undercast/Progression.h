@@ -1,5 +1,19 @@
 #pragma once
 
+// Private story history. Each checkpoint event has one slot per contestant.
+// These reactions have no numerical value or connection to the finale totals.
+struct AudienceHistory
+{
+    enum class Reaction { None, Sympathy, Disapproval, Concern, Relief, Admiration, Amusement, Delight };
+    struct Record
+    {
+        Reaction Crossing=Reaction::None, Lift=Reaction::None, Passage=Reaction::None;
+        bool operator==(const Record&) const = default;
+    };
+    Record Jack, Duchess;
+    bool operator==(const AudienceHistory&) const = default;
+};
+
 // Each award is keyed by an existing version 2 checkpoint fact. A passage
 // has one outcome, even if the player tried both mechanisms.
 struct Progression

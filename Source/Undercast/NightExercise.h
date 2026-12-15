@@ -36,6 +36,7 @@ struct NightExercise
             if (N.Time<1) { Held=0; return {}; }
             if (N.PassageBy!=Q::Blocked)
             {
+                if (N.Announcement()) return Tap(false,.54);
                 if (N.Screen!=Q::Inventory)
                     return {0,0,false,false,false,N.Gear.Decision()==Equipment::Offer::Pending};
                 if (N.Viewing==Q::Page::Progress) return Tap(true,1.5);

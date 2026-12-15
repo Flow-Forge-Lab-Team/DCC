@@ -627,8 +627,68 @@ static void galleryEquipment()
     printf("Gallery equipment passed (defer, decline, accept, ownership, swap, retry)\n");
 }
 
+static void privateReactions()
+{
+    using Reaction=AudienceHistory::Reaction;
+    const Q::Input use{0,0,true}, skip{0,0,false,true}, retry{0,0,false,false,true};
+    for (bool help:{true,false})
+    {
+        Q opening;
+        SnowRescue feet;
+        NightExercise route{help,!help};
+        for (int tick=0;tick<6000 && opening.Scene!=Q::Underworks;++tick)
+            opening.Advance(feet,.08,route.Next(opening,feet,.08));
+        assert(opening.Scene==Q::Underworks && !opening.Achievement());
+        const auto before=opening.Audiences();
+        assert(before.Jack.Crossing==(help ? Reaction::Sympathy : Reaction::Disapproval));
+        assert(before.Duchess.Crossing==(help ? Reaction::Concern : Reaction::Relief));
+        assert(before.Jack.Lift==(help ? Reaction::None : Reaction::Admiration));
+        assert(before.Duchess.Lift==Reaction::None);
+        assert(before.Jack.Passage==Reaction::None && before.Duchess.Passage==Reaction::None);
+        auto practice=opening;
+        practice.Encounter=PumpRoom();
+        practice.Encounter.State=PumpRoom::Won;
+        practice.Advance(feet,.08,use);
+        assert(practice.Audiences()==before && !practice.Achievement() && !practice.Announcement());
+
+        for (bool mechanical:{true,false})
+        {
+            auto n=opening;
+            auto r=feet;
+            n.Encounter.State=PumpRoom::Won;
+            n.Advance(r,.08,use);
+            NightExercise passage;
+            passage.Mechanical=mechanical;
+            for (int tick=0;tick<1200 && n.PassageBy==Q::Blocked;++tick)
+            {
+                assert(n.Audiences()==before && !n.Achievement() && !n.Announcement());
+                n.Advance(r,.08,passage.Next(n,r,.08));
+            }
+            auto earned=before;
+            earned.Jack.Passage=mechanical ? Reaction::Admiration : Reaction::Amusement;
+            if (!mechanical) earned.Duchess.Passage=Reaction::Delight;
+            assert(n.Audiences()==earned && n.Achievement() && n.Announcement());
+            for (auto dismiss:{use,skip,retry,Q::Input{}})
+            {
+                auto again=n;
+                auto spawn=r;
+                again.Advance(spawn,.08,dismiss);
+                if (!dismiss.Use && !dismiss.Alt && !dismiss.Retry) again.Advance(spawn,6,{});
+                assert(!again.Announcement());
+                for (auto input:{use,retry,skip,use})
+                {
+                    again.Advance(spawn,.08,input);
+                    assert(again.Achievement() && !again.Announcement() && again.Audiences()==earned);
+                }
+            }
+        }
+    }
+    printf("Private reactions passed (both openings, both passages, practice, skip, timeout and retry)\n");
+}
+
 int main()
 {
+    privateReactions();
     galleryEquipment();
     independentProgress();
     servicePassage();
