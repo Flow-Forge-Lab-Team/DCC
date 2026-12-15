@@ -89,6 +89,8 @@ void PropSnowRescue()
             r.Advance(dt, rx, rng.U(-1.5, 1.5), rng.Coin(0.15), rng.Coin(0.15));
             assert(std::isfinite(r.X) && std::isfinite(r.Y) && r.X >= 170 && r.X <= 1500 && r.Y >= 420 && r.Y <= 818);
             assert(SnowRescue::Clear(r.X, r.Y) && r.Facing >= 0 && r.Facing < 8 && r.Distance >= b.Distance);
+            if (!(dt > 0) || !std::isfinite(dt))
+                assert(r.X == b.X && r.Y == b.Y && r.Time == b.Time && r.Distance == b.Distance && r.Stage == b.Stage && r.Facing == b.Facing);
             if (b.Stage == Beat::Safe) assert(r.Stage == Beat::Safe);
             if (b.Stage == Beat::Search && r.Stage == Beat::Calling) assert(!b.Called);
         }
@@ -153,6 +155,15 @@ void PropQuietNight()
         }
         assert(n.Scene == Q::End && n.Choice == (help ? Q::Together : Q::Alone) && n.Powered != help && n.Tester == help);
     }
+    // Invalid Dt (<= 0, NaN, +/-Inf) is a strict no-op in QuietNight.
+    for (double badDt : {0.0, -0.5, std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()})
+    {
+        Q n; SnowRescue r; n.Go(r, Q::Home, 665, 520);
+        Q nb = n; SnowRescue rb = r;
+        n.Advance(r, badDt, {1, 1, true, true, false});
+        assert(n.Scene == nb.Scene && n.Time == nb.Time && r.X == rb.X && r.Y == rb.Y && r.Distance == rb.Distance && r.Time == rb.Time);
+    }
     for (int i = 0; i < 100; ++i) // Retry checkpoint durability
     {
         Q n; SnowRescue r;
@@ -200,7 +211,10 @@ void PropPumpRoom()
             R::Input in{rng.Coin(0.005) ? std::numeric_limits<double>::quiet_NaN() : rng.U(-1.5, 1.5),
                 rng.U(-1.5, 1.5), rng.Coin(0.35), rng.Coin(0.1), rng.Coin(0.1), rng.Coin(0.05), false};
             auto ps = room.State; int php = room.Health; double phurt = room.Hurt;
+            double px = room.Jack.X, py = room.Jack.Y, pt = room.Time, pd = room.Distance;
             room.Advance(dt, in);
+            if (!(dt > 0) || !std::isfinite(dt))
+                assert(room.Jack.X == px && room.Jack.Y == py && room.Time == pt && room.Distance == pd && room.Health == php && room.State == ps);
             assert(room.Jack.X >= 270 && room.Jack.X <= 2130 && room.Jack.Y >= 320 && room.Jack.Y <= 1290);
             assert(room.Cat.X >= 270 && room.Cat.X <= 2130 && room.Cat.Y >= 320 && room.Cat.Y <= 1290);
             for (R::Point p : R::Pumps)
