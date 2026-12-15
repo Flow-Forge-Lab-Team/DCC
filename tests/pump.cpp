@@ -4,14 +4,15 @@
 
 using R=PumpRoom;
 
-static void run(double dt)
+static void run(double dt,int expectedSteps)
 {
     R room;
     PumpExercise route;
     bool lost=false, distracted=false, healed=false, dodged=false, collected=false;
-    int bonuses=0;
+    int bonuses=0, steps=0;
     for (double t=0;t<300;t+=dt)
     {
+        ++steps;
         auto i=route.Next(room,dt);
         int before=room.Health;
         room.Advance(dt,i);
@@ -40,7 +41,7 @@ static void run(double dt)
         if (room.Bonus>=0) bonuses|=1<<room.Bonus;
         if (room.State!=R::Won) continue;
         assert(lost && dodged && healed && collected && distracted && room.CatDistance>0);
-        assert(bonuses==7 && !room.Alive() && room.Wave==R::Waves);
+        assert(bonuses==7 && !room.Alive() && room.Wave==R::Waves && steps==expectedSteps);
         assert(room.Scrap==35);
         room.Advance(.08,{0,0,false,false,true});
         assert(room.Scrap==35); // Chest pays only once.
@@ -98,5 +99,8 @@ int main()
 {
     movement();
     telegraphs();
-    for (double dt:{.08,1./24,1./60}) run(dt);
+    struct Case { double dt; int steps; };
+    for (auto c : {Case{.08, 1942}, Case{1./24, 3753}, Case{1./60, 10077}})
+        run(c.dt,c.steps);
+    return 0;
 }

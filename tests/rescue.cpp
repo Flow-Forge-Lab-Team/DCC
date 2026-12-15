@@ -12,4 +12,5 @@ int main()
     encounter.Reset();
     assert(!encounter.Complete());
     assert(encounter.Try(0));
+    return 0;
 }

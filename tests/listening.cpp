@@ -23,4 +23,5 @@ int main()
         assert(std::abs(P.Head-Q.Head) < .001 && std::abs(P.Lid-Q.Lid) < .001);
         assert(P.Lid >= 0 && P.Lid <= 1 && std::abs(P.Breath) <= 1);
     }
+    return 0;
 }

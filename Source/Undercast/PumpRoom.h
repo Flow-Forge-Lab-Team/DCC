@@ -13,7 +13,7 @@ struct PumpRoom
         double X=0, Y=0;
         bool Attack=false, Dodge=false, Use=false, Heal=false, Retry=false;
     };
-    static constexpr double Depth=.766, Radius=135, Reach=170, Width=77, Splash=195;
+    static constexpr double Depth=.766, InvDepth=1.0/Depth, Radius=135, Reach=170, Width=77, Splash=195;
     static constexpr Point Pumps[3]={{770,730},{1630,730},{1200,998}}, Chest={1200,390};
     static constexpr int MaxHealth=100, Waves=6;
     static constexpr double HurtDuration=1.1, HealDuration=.65;
@@ -50,26 +50,32 @@ struct PumpRoom
     double LureCooldown() const { return Bonus==2 ? 5 : LureDelay; }
     int Alive() const
     {
-        return int(std::count_if(Enemies.begin(),Enemies.end(),[](const Enemy& E){return E.HP>0;}));
+        int N = 0;
+        for (int J = 0; J < ActiveCount; ++J) N += Enemies[J].HP > 0;
+        return N;
     }
     int Nearby() const
     {
         if (State!=Playing || Alive()) return -1;
-        if (Wave==Waves) return Gap(Jack,Chest)<=155 ? 3 : -1;
-        for (int J=0;J<3;++J) if (Gap(Jack,Pumps[J])<=265) return J;
+        if (Wave==Waves) return GapSq(Jack,Chest)<=155.0*155.0 ? 3 : -1;
+        for (int J=0;J<3;++J) if (GapSq(Jack,Pumps[J])<=265.0*265.0) return J;
         return -1;
     }
-    static Point Delta(Point A,Point B) { return {B.X-A.X,(B.Y-A.Y)/Depth}; }
-    static double Length(Point V) { return std::hypot(V.X,V.Y); }
-    static double Gap(Point A,Point B) { return Length(Delta(A,B)); }
+    static constexpr Point Delta(Point A,Point B) { return {B.X-A.X,(B.Y-A.Y)*InvDepth}; }
+    static constexpr double LengthSq(Point V) { return V.X*V.X+V.Y*V.Y; }
+    static double Length(Point V) { return std::sqrt(LengthSq(V)); }
+    static constexpr double GapSq(Point A,Point B) { return LengthSq(Delta(A,B)); }
+    static double Gap(Point A,Point B) { return std::sqrt(GapSq(A,B)); }
     static Point Unit(Point V)
     {
-        double L=Length(V);
-        return L>1.e-6 ? Point{V.X/L,V.Y/L} : Point{};
+        double LSq=LengthSq(V);
+        if (LSq<=1.e-12) return {};
+        double Inv=1.0/std::sqrt(LSq);
+        return {V.X*Inv,V.Y*Inv};
     }
-    static Point Offset(Point P,Point V,double D) { return {P.X+V.X*D,P.Y+V.Y*Depth*D}; }
-    static double Dot(Point A,Point B) { return A.X*B.X+A.Y*B.Y; }
-    static constexpr double Clearance=Radius+37;
+    static constexpr Point Offset(Point P,Point V,double D) { return {P.X+V.X*D,P.Y+V.Y*Depth*D}; }
+    static constexpr double Dot(Point A,Point B) { return A.X*B.X+A.Y*B.Y; }
+    static constexpr double Clearance=Radius+37, ClearanceSq=Clearance*Clearance;
 
     // Test a straight ground segment against the pumps. The first obstructing
     // disc supplies a tangent for runners and a hard stop for charging maws.
@@ -80,7 +86,7 @@ struct PumpRoom
             Point To=Delta(A,P);
             double Along=Dot(V,To);
             if (Along<=0) continue;
-            double Cut=Clearance*Clearance-Dot(To,To)+Along*Along;
+            double Cut=ClearanceSq-Dot(To,To)+Along*Along;
             if (Cut<=0) continue;
             double Entry=std::max(0.,Along-std::sqrt(Cut));
             if (Entry>=D) continue;
@@ -91,10 +97,18 @@ struct PumpRoom
     }
     static Point Steer(Point A,Point B)
     {
-        Point P, V=Unit(Delta(A,B));
-        if (ClearRun(A,V,Gap(A,B),&P)>=Gap(A,B)-.01) return V;
-        Point N=Unit(Delta(A,P));
-        double S=std::min(1.,(Clearance+8)/Gap(A,P));
+        Point Diff=Delta(A,B);
+        double DistSq=LengthSq(Diff);
+        if (DistSq<=1.e-12) return {};
+        double Dist=std::sqrt(DistSq);
+        Point V{Diff.X/Dist,Diff.Y/Dist};
+        Point P;
+        if (ClearRun(A,V,Dist,&P)>=Dist-.01) return V;
+        Point ToP=Delta(A,P);
+        double GapP=std::sqrt(LengthSq(ToP));
+        if (GapP<=1.e-6) return V;
+        Point N{ToP.X/GapP,ToP.Y/GapP};
+        double S=std::min(1.,(Clearance+8)/GapP);
         double C=std::sqrt(1-S*S);
         if (N.X*V.Y<N.Y*V.X) S=-S;
         return {N.X*C-N.Y*S,N.X*S+N.Y*C};
@@ -102,31 +116,50 @@ struct PumpRoom
     void Advance(double Dt,Input I)
     {
         if (I.Retry) { *this=PumpRoom(Run+1); return; }
+        if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+        if (!std::isfinite(I.X)) I.X = 0.0;
+        if (!std::isfinite(I.Y)) I.Y = 0.0;
         // Small steps keep fast dashes and hits consistent on slower frames.
         while (Dt>1.e-8 && State==Playing)
         {
             double H=std::min(Dt,1./60);
             Dt-=H;
             Time+=H;
-            for (double* T:{&Hurt,&Healing,&Pickup,&DodgeWait,&StrikeWait,&LureWait,&Lure})
-                *T=std::max(0.,*T-H);
-            for (auto& E:Enemies) E.Flash=std::max(0.,E.Flash-H);
+            Hurt=std::max(0.,Hurt-H);
+            Healing=std::max(0.,Healing-H);
+            Pickup=std::max(0.,Pickup-H);
+            DodgeWait=std::max(0.,DodgeWait-H);
+            StrikeWait=std::max(0.,StrikeWait-H);
+            LureWait=std::max(0.,LureWait-H);
+            Lure=std::max(0.,Lure-H);
+            for (int J=0;J<ActiveCount;++J) Enemies[J].Flash=std::max(0.,Enemies[J].Flash-H);
+            DodgingInStep=false;
             Player(H,I);
             I.Dodge=I.Heal=I.Use=false;
             if (State!=Playing) break;
             Companion(H);
-            for (auto& E:Enemies)
-                if (E.HP && State==Playing) Act(E,H);
+            for (int J=0;J<ActiveCount;++J)
+                if (Enemies[J].HP && State==Playing) Act(Enemies[J],H);
         }
     }
 
 private:
     Point Dash;
     int Drops=0;
+    int ActiveCount=0;
+    bool DodgingInStep=false;
+    double CatOrbitX=1.0, CatOrbitY=0.0;
+    int CatOrbitSlot=0;
 
-    static int Face(Point V)
+    static constexpr int Face(Point V)
     {
-        return (8+int(std::round(std::atan2(V.Y,V.X)*4/3.14159265)))%8;
+        const double AX = V.X < 0 ? -V.X : V.X;
+        const double AY = V.Y < 0 ? -V.Y : V.Y;
+        if (!(AX > 0.0 || AY > 0.0)) return 0;
+        if (AY < AX * 0.41421356237309505) return V.X >= 0.0 ? 0 : 4;
+        if (AY > AX * 2.41421356237309505) return V.Y >= 0.0 ? 2 : 6;
+        if (V.X >= 0.0) return V.Y >= 0.0 ? 1 : 7;
+        return V.Y >= 0.0 ? 3 : 5;
     }
     static Point Inside(Point P)
     {
@@ -137,7 +170,7 @@ private:
         Point Before=P;
         P=Inside(Offset(P,V,D));
         for (Point C:Pumps)
-            if (Gap(C,P)<Clearance) P=Offset(C,Unit(Delta(C,P)),Clearance);
+            if (GapSq(C,P)<ClearanceSq) P=Offset(C,Unit(Delta(C,P)),Clearance);
         return Gap(Before,P);
     }
     void Spawn()
@@ -145,8 +178,8 @@ private:
         static constexpr Point Gates[]={{410,450},{1950,870},{440,1180},{1900,430},{960,1250},{1540,1250}};
         Enemies={};
         // The fifth wave flips the pack balance before the last full rush.
-        int Count=Wave+(Wave<5);
-        for (int J=0;J<Count;++J)
+        ActiveCount=Wave+(Wave<5);
+        for (int J=0;J<ActiveCount;++J)
         {
             auto& E=Enemies[J];
             E.Type=(J+(Wave==5))%2 ? Bellcap : Cindermaw;
@@ -179,37 +212,42 @@ private:
             Healing=HealDuration;
         }
         Point V{I.X,I.Y};
-        if (Length(V)>1) V=Unit(V);
+        const double VSq=LengthSq(V);
+        if (VSq>1.0) { const double Inv=1.0/std::sqrt(VSq); V={V.X*Inv,V.Y*Inv}; }
         if (I.Dodge && !DodgeWait)
         {
-            double Angle=Facing*3.14159265/4;
-            Dash=Length(V) ? Unit(V) : Point{std::cos(Angle),std::sin(Angle)};
+            static constexpr double DirX[8]={1,0.7071067811865475,0,-0.7071067811865475,-1,-0.7071067811865475,0,0.7071067811865475};
+            static constexpr double DirY[8]={0,0.7071067811865475,1,0.7071067811865475,0,-0.7071067811865475,-1,-0.7071067811865475};
+            Dash=VSq>1.e-12 ? Unit(V) : Point{DirX[Facing&7],DirY[Facing&7]};
             Facing=Face(Dash);
             Dodge=.26;
             DodgeWait=DodgeDelay;
             Strike=0;
         }
-        if (Dodge)
+        if (Dodge>0.0)
         {
+            DodgingInStep=true;
             Moving=false;
             Move(Jack,Dash,1060*std::min(H,Dodge));
             Dodge=std::max(0.,Dodge-H);
         }
         else
         {
-            double Step=Move(Jack,V,H*(Strike ? 230 : 365));
+            double Step=VSq>0.0 ? Move(Jack,V,H*(Strike ? 230 : 365)) : 0.0;
             Moving=Step>.001;
             Distance+=Step;
             if (Moving && !Strike) Facing=Face(V);
             if (I.Attack && !StrikeWait)
             {
-                double Best=Reach+35;
+                double BestSq=(Reach+35)*(Reach+35);
                 Aim=Facing*3.14159265/4;
-                for (const auto& E:Enemies)
+                for (int J=0;J<ActiveCount;++J)
                 {
-                    double D=Gap(Jack,E.Pos);
-                    if (!E.HP || D>=Best) continue;
-                    Best=D;
+                    const auto& E=Enemies[J];
+                    if (!E.HP) continue;
+                    double DSq=GapSq(Jack,E.Pos);
+                    if (DSq>=BestSq) continue;
+                    BestSq=DSq;
                     Point To=Delta(Jack,E.Pos);
                     Aim=std::atan2(To.Y,To.X);
                     Facing=Face(To);
@@ -220,11 +258,15 @@ private:
             if (Strike>.22 && Strike-H<=.22)
             {
                 Point Forward{std::cos(Aim),std::sin(Aim)};
-                for (auto& E:Enemies)
+                constexpr double ReachSq=Reach*Reach;
+                for (int J=0;J<ActiveCount;++J)
                 {
-                    if (!E.HP || Gap(Jack,E.Pos)>Reach) continue;
+                    auto& E=Enemies[J];
+                    if (!E.HP) continue;
                     Point To=Delta(Jack,E.Pos);
-                    if (Length(To)>36 && Dot(Forward,Unit(To))<.173648) continue;
+                    double TSq=LengthSq(To);
+                    if (TSq>ReachSq) continue;
+                    if (TSq>36.0*36.0 && Dot(Forward,To)<.173648*std::sqrt(TSq)) continue;
                     E.Flash=.16;
                     if (!--E.HP)
                     {
@@ -236,9 +278,11 @@ private:
             }
             Strike=std::max(0.,Strike-H);
         }
-        for (auto& D:Loot)
+        constexpr double PickSq=105.0*105.0;
+        for (int J=0;J<Drops;++J)
         {
-            if (!D.Active || Gap(Jack,D.Pos)>105) continue;
+            auto& D=Loot[J];
+            if (!D.Active || GapSq(Jack,D.Pos)>PickSq) continue;
             D.Active=false;
             ++Scrap;
             if (D.Tonic) ++Tonics;
@@ -250,46 +294,65 @@ private:
     {
         // Pick a hunter near Jack, draw it sideways, then return. With the
         // floor quiet she inspects unclaimed loot and eventually the chest.
-        double Angle=std::floor(Time/3.5)*1.8;
-        Point Goal=Offset(Jack,{std::cos(Angle),std::sin(Angle)},135);
-        double Best=750;
-        Enemy* Prey=nullptr;
-        for (auto& E:Enemies)
+        int Slot = int(std::floor(Time * (1.0 / 3.5)));
+        if (Slot != CatOrbitSlot)
         {
+            CatOrbitSlot = Slot;
+            double Angle = Slot * 1.8;
+            CatOrbitX = std::cos(Angle);
+            CatOrbitY = std::sin(Angle);
+        }
+        Point Goal = Offset(Jack, {CatOrbitX, CatOrbitY}, 135);
+        double BestSq=750.0*750.0;
+        Enemy* Prey=nullptr;
+        bool AnyAlive=false;
+        Enemy* DistractedEnemy=nullptr;
+        for (int J=0;J<ActiveCount;++J)
+        {
+            auto& E=Enemies[J];
             if (!Lure || !E.HP) E.Distracted=false;
-            double D=Gap(Jack,E.Pos);
-            if (E.HP && E.Action==Hunt && D<Best) { Prey=&E; Best=D; }
+            if (!E.HP) continue;
+            AnyAlive=true;
+            if (E.Distracted) DistractedEnemy=&E;
+            if (E.Action==Hunt)
+            {
+                double DSq=GapSq(Jack,E.Pos);
+                if (DSq<BestSq) { Prey=&E; BestSq=DSq; }
+            }
         }
         if (!LureWait && Prey)
         {
             Prey->Distracted=true;
+            DistractedEnemy=Prey;
             Lure=2.5;
             LureWait=LureCooldown();
         }
-        if (!Alive())
+        if (!AnyAlive)
         {
             if (Wave==Waves) Goal=Chest;
-            for (const auto& D:Loot) if (D.Active) { Goal=D.Pos; break; }
+            for (int J=0;J<Drops;++J) if (Loot[J].Active) { Goal=Loot[J].Pos; break; }
         }
-        for (auto& E:Enemies)
+        if (DistractedEnemy)
         {
-            if (!E.Distracted) continue;
-            Point V=Unit(Delta(Jack,E.Pos));
+            Point V=Unit(Delta(Jack,DistractedEnemy->Pos));
             Goal=Offset(Jack,{-V.Y,V.X},320);
         }
         Goal=Inside(Goal);
+        constexpr double CatClearSq=(Clearance+5)*(Clearance+5);
         for (Point P:Pumps)
-            if (Gap(P,Goal)<Clearance+5) Goal=Offset(P,Unit(Delta(P,Jack)),Clearance+5);
-        double D=Gap(Cat,Goal);
-        CatMoving=D>(CatMoving ? 24 : 95);
+            if (GapSq(P,Goal)<CatClearSq) Goal=Offset(P,Unit(Delta(P,Jack)),Clearance+5);
+        double DSq=GapSq(Cat,Goal);
+        double Thresh=CatMoving ? 24.0 : 95.0;
+        CatMoving=DSq>Thresh*Thresh;
         if (!CatMoving) return;
+        double D=std::sqrt(DSq);
         Point V=Steer(Cat,Goal);
         CatFacing=Face(V);
         CatDistance+=Move(Cat,V,H*(Lure ? 550 : std::clamp(2*D,180.,470.)));
     }
     void HurtJack(int Amount)
     {
-        if (Hurt || Dodge) return;
+        if (Hurt || Dodge || DodgingInStep) return;
         Hurt=HurtDuration;
         Health=std::max(0,Health-Amount);
         if (!Health) State=Lost;
@@ -301,37 +364,50 @@ private:
         if (E.Action==Hunt)
         {
             Point Goal=E.Distracted ? Cat : Jack;
-            double D=Gap(E.Pos,Goal);
-            Point V=Unit(Delta(E.Pos,Goal));
+            Point Diff=Delta(E.Pos,Goal);
+            double DSq=LengthSq(Diff);
+            double D=std::sqrt(DSq);
+            Point V=D>1.e-6 ? Point{Diff.X/D,Diff.Y/D} : Point{};
             E.Facing=Face(V);
             bool Maw=E.Type==Cindermaw;
-            if (!E.Timer && D<=(Maw ? 420 : 515) && (!Maw || ClearRun(E.Pos,V,D)>=D-.01))
+            double Range=Maw ? 420.0 : 515.0;
+            if (!E.Timer && D<=Range && (!Maw || (D>1.e-3 && ClearRun(E.Pos,V,D)>=D-.01)))
             {
-                E.Action=Warn;
-                E.Timer=E.Windup();
-                E.Target=Goal;
+                Point Target=Goal;
                 if (Maw)
                 {
                     Point End=Inside(Offset(Goal,V,95));
                     Point Dir=Unit(Delta(E.Pos,End));
-                    E.Target=Offset(E.Pos,Dir,ClearRun(E.Pos,Dir,Gap(E.Pos,End)));
+                    double RunDist=ClearRun(E.Pos,Dir,Gap(E.Pos,End));
+                    if (RunDist<=1.0) goto chase;
+                    Target=Offset(E.Pos,Dir,RunDist);
                 }
+                E.Action=Warn;
+                E.Timer=E.Windup();
+                E.Target=Target;
                 return;
             }
-            Point Seek=Steer(E.Pos,Goal);
-            if (D<90) Seek={};
-            for (auto& Other:Enemies)
+        chase:
+            Point Seek=D>=90.0 ? Steer(E.Pos,Goal) : Point{};
+            constexpr double SepSq=115.0*115.0;
+            for (int J=0;J<ActiveCount;++J)
             {
-                double Space=Gap(E.Pos,Other.Pos);
-                if (!Other.HP || Space>=115 || &Other==&E) continue;
-                Point Away=Unit(Delta(Other.Pos,E.Pos));
-                Seek.X+=Away.X*(115-Space)/32;
-                Seek.Y+=Away.Y*(115-Space)/32;
+                auto& Other=Enemies[J];
+                if (!Other.HP || &Other==&E) continue;
+                Point AwayDiff=Delta(Other.Pos,E.Pos);
+                double SpaceSq=LengthSq(AwayDiff);
+                if (SpaceSq>=SepSq || SpaceSq<=1.e-12) continue;
+                double Space=std::sqrt(SpaceSq);
+                double Scale=(115.0-Space)/(32.0*Space);
+                Seek.X+=AwayDiff.X*Scale;
+                Seek.Y+=AwayDiff.Y*Scale;
             }
-            if (Length(Seek)>.1)
+            double SeekSq=LengthSq(Seek);
+            if (SeekSq>.01)
             {
                 E.Facing=Face(Seek);
-                E.Distance+=Move(E.Pos,Unit(Seek),H*(Maw ? 185 : 126));
+                double Inv=1.0/std::sqrt(SeekSq);
+                E.Distance+=Move(E.Pos,{Seek.X*Inv,Seek.Y*Inv},H*(Maw ? 185 : 126));
             }
         }
         else if (E.Action==Warn && !E.Timer)
@@ -341,16 +417,22 @@ private:
             {
                 E.Action=Burst;
                 E.Timer=.36;
-                if (Gap(E.Target,Jack)<=Splash) HurtJack(17);
+                if (GapSq(E.Target,Jack)<=Splash*Splash) HurtJack(17);
             }
         }
         else if (E.Action==Charge || E.Action==Burst)
         {
             if (E.Action==Charge)
             {
-                Point V=Unit(Delta(E.Pos,E.Target));
-                E.Distance+=Move(E.Pos,V,Gap(E.Pos,E.Target)*std::min(1.,H/Before));
-                if (Gap(Jack,E.Pos)<=Width) HurtJack(14);
+                Point Diff=Delta(E.Pos,E.Target);
+                double DistSq=LengthSq(Diff);
+                if (DistSq>1.e-12)
+                {
+                    double Dist=std::sqrt(DistSq);
+                    Point V{Diff.X/Dist,Diff.Y/Dist};
+                    E.Distance+=Move(E.Pos,V,Dist*std::min(1.,H/Before));
+                }
+                if (GapSq(Jack,E.Pos)<=Width*Width) HurtJack(14);
             }
             if (!E.Timer) { E.Action=Rest; E.Timer=E.Type==Cindermaw ? 1.45 : 1.95; }
         }

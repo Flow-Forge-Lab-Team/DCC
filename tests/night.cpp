@@ -3,19 +3,22 @@
 #include <cstdio>
 using Q=QuietNight;
 
-static void play(bool help,double dt)
+static void play(bool help,double dt,int expectedSteps)
 {
     Q n;
     SnowRescue r;
     NightExercise test{help,!help};
     bool carried=false;
+    int steps=0;
     for (double t=0;t<240;t+=dt)
     {
+        ++steps;
         auto i=test.Next(n,r,dt);
         n.Advance(r,dt,i);
         if (r.Stage==SnowRescue::Beat::Safe) carried=true;
         if (n.Scene==Q::End)
         {
+            assert(steps==expectedSteps);
             assert(carried && n.Dressed && n.Seen && n.Met && n.Found);
             assert(n.Choice==(help ? Q::Together : Q::Alone));
             assert(n.Tester==help && n.Powered!=help);
@@ -67,10 +70,11 @@ static void aftermath()
 int main()
 {
     aftermath();
-    for (double dt : {.08,1./24,1./60})
+    struct Case { double dt; int help, solo; };
+    for (auto c : {Case{.08, 2232, 1522}, Case{1./24, 4235, 2877}, Case{1./60, 10505, 7146}})
     {
-        play(true,dt);
-        play(false,dt);
+        play(true,c.dt,c.help);
+        play(false,c.dt,c.solo);
     }
     Q n;
     SnowRescue r;
@@ -113,4 +117,5 @@ int main()
     n.Go(r,Q::Station,1102,422);
     n.Advance(r,.05,use);
     assert(n.Scene==Q::Station && !n.Powered && n.Goal()==Q::Motor);
+    return 0;
 }

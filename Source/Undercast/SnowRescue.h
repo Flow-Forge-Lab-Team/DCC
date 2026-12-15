@@ -36,6 +36,25 @@ struct SnowRescue
         return {X, Y, Turn*16};
     }
 
+    static constexpr int Octant8(double DX, double DY)
+    {
+        const double AX = DX < 0 ? -DX : DX;
+        const double AY = DY < 0 ? -DY : DY;
+        if (!(AX > 0.0 || AY > 0.0)) return 0;
+        // tan(pi/8) = sqrt(2)-1, tan(3*pi/8) = sqrt(2)+1
+        if (AY < AX * 0.41421356237309505) return DX >= 0.0 ? 0 : 4;
+        if (AY > AX * 2.41421356237309505) return DY >= 0.0 ? 2 : 6;
+        if (DX >= 0.0) return DY >= 0.0 ? 1 : 7;
+        return DY >= 0.0 ? 3 : 5;
+    }
+
+    static bool Clear(double A, double B)
+    {
+        if ((A < 410 && B < 622) || (A < 795 && B < 450)) return false;
+        if (B > 755 && (A < 240 || A > 1390)) return false;
+        return (A < 1016 || B > 586) && (A < 1350 || B > 610);
+    }
+
     static double Ease(double T)
     {
         T = std::clamp(T, 0., 1.);
@@ -47,13 +66,22 @@ struct SnowRescue
         if (Stage == Beat::Calling) return 984 - 98*Ease((Time-.55)/.92);
         return Called ? 886 : 984;
     }
-    double Gap() const { return std::hypot(X-(Branch()-66), (Y-554)/Depth); }
-    bool Near() const { return Gap() <= 230; }
-    bool CanCatch() const { return Gap() <= 83; }
+    double GapSq() const
+    {
+        const double DX = X - (Branch() - 66);
+        const double DY = (Y - 554) / Depth;
+        return DX * DX + DY * DY;
+    }
+    double Gap() const { return std::sqrt(GapSq()); }
+    bool Near() const { return GapSq() <= 230.0 * 230.0; }
+    bool CanCatch() const { return GapSq() <= 83.0 * 83.0; }
     bool Called = false;
 
     void Advance(double Dt, double Right, double Down, bool Coax, bool Reach)
     {
+        if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+        if (!std::isfinite(Right)) Right = 0.0;
+        if (!std::isfinite(Down)) Down = 0.0;
         Time += Dt;
         Moving = false;
         if (Opening)
@@ -64,22 +92,21 @@ struct SnowRescue
         }
         if (Free())
         {
-            const double Speed = 265*Dt/std::max(1., std::hypot(Right, Down));
+            const double MagSq = Right * Right + Down * Down;
+            const double Speed = 265.0 * Dt / (MagSq > 1.0 ? std::sqrt(MagSq) : 1.0);
             const double TX = std::clamp(X+Right*Speed, 170., 1500.);
             const double TY = std::clamp(Y+Down*Speed*Depth, 420., 818.);
             // Slide around the lamp, raised planter and bench, even on diagonals.
-            auto Clear = [](double A, double B) {
-                if ((A < 410 && B < 622) || (A < 795 && B < 450)) return false;
-                if (B > 755 && (A < 240 || A > 1390)) return false;
-                return (A < 1016 || B > 586) && (A < 1350 || B > 610);
-            };
             const double OldX = X, OldY = Y;
             if (Clear(TX,Y)) X = TX;
             if (Clear(X,TY)) Y = TY;
-            double DX = X-OldX, DY = (Y-OldY)/Depth;
+            const double DX = X-OldX, DY = (Y-OldY)/Depth;
             Moving = DX != 0 || DY != 0;
-            Distance += std::hypot(DX,DY);
-            if (Moving) Facing = (8+int(std::round(std::atan2(DY,DX)*4/3.14159265)))%8;
+            if (Moving)
+            {
+                Distance += std::sqrt(DX*DX + DY*DY);
+                Facing = Octant8(DX, DY);
+            }
             if (Stage == Beat::Safe) return;
             if (!Moving && Near()) Facing = 7;
             if (Coax && Stage == Beat::Search && Near())
@@ -105,8 +132,9 @@ struct SnowRescue
         }
         else if (Stage == Beat::Reaching)
         {
-            X = StartX + (Branch()-66-StartX)*Ease(Time/.45);
-            Y = StartY + (554-StartY)*Ease(Time/.45);
+            const double E = Ease(Time/.45);
+            X = StartX + (Branch()-66-StartX)*E;
+            Y = StartY + (554-StartY)*E;
             if (Time >= .86) { Stage = Beat::Jump; Time = 0; }
         }
         else if (Stage == Beat::Jump && Time >= .63)
