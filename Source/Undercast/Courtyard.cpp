@@ -1,4 +1,5 @@
 #include "Courtyard.h"
+#include "PadLabels.h"
 #include "Apartment.h"
 #include "SnowScene.h"
 #include "Camera/CameraComponent.h"
@@ -335,8 +336,9 @@ void ACourtyardHUD::DrawHUD()
     DrawRect(FLinearColor(.004,.009,.022,.85),X,Y,384*Scale,76*Scale);
     DrawRect(FLinearColor(1,.48,.16),X,Y,3*Scale,76*Scale);
     DrawText(TEXT("U N D E R C A S T     /     02:17 AM"),FLinearColor(1,.62,.28),X+17*Scale,Y+11*Scale,GEngine->GetSmallFont(),Scale);
-    DrawText(Safe ? TEXT("Duchess is safe   /   R / Y to reset") :
-        Near ? TEXT("E  /  A     Bring Duchess down") : TEXT("Find Duchess in the tree"),
+    const auto Buttons=PadLabels::Current();
+    PadLabels::Draw(*this,Safe ? FString::Printf(TEXT("Duchess is safe   /   R / %s to reset"),Buttons.Y) :
+        Near ? FString::Printf(TEXT("E  /  %s     Bring Duchess down"),Buttons.A) : TEXT("Find Duchess in the tree"),
         FLinearColor::White,X+17*Scale,Y+34*Scale,GEngine->GetMediumFont(),1.3*Scale);
 }
 
