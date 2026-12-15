@@ -39,6 +39,10 @@ Call Duchess back with **F** or **X** during her outward trip. You can still use
 
 The grate rises and the footbridge extends. The keeper calls out how you did it. Advance or skip that line and the pair cross together. Reaching the pump gallery saves the route. Retry and Resume now start inside, with Duchess on Jack’s shoulder. The pump still needs work.
 
+## Pump Gallery study
+
+[Compare five moments from the same shared camera](pump-gallery/README.md). These offline studies explore both service routes, a pressure plate, an optional coat upgrade and the restart. The playable chapter currently stops at the gallery checkpoint. Local co-op is available in [Spillway practice](../README.md).
+
 ## Separate practice room
 
 In a development build, **Tab** then **E** opens [The Sump](sump.md). **Tab** then **F** resumes the story. The six waves, pump choices, scrap and chest belong to that run alone. On the story floor the pumps provide cover and the fight ends as soon as both creatures fall.
