@@ -8,22 +8,48 @@
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 
-#if !UE_BUILD_SHIPPING
+void ASnowWalker::StartMachinery()
+{
+    FocusX=1200; FocusY=680; Zoom=1;
+    if (Ambience) Ambience->SetPaused(true);
+    if (!PumpEffects.Num())
+    {
+        for (auto Name : {TEXT("Piston"),TEXT("Rush"),TEXT("Clank"),TEXT("Bruise"),TEXT("Chitter"),TEXT("Bloom")})
+        {
+            auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
+            PumpEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
+            if (!PumpEffects.Last()) UE_LOG(LogTemp,Fatal,TEXT("Missing sound %s"),Name);
+        }
+        Machinery=UGameplayStatics::SpawnSound2D(this,PumpEffects[0],.42f);
+    }
+    if (Machinery) Machinery->SetPaused(false);
+}
+
 bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys)
 {
     auto Press=[&](FKey K){ return PC.WasInputKeyJustPressed(K); };
+    if (Press(EKeys::Gamepad_Special_Right) || Press(EKeys::Gamepad_FaceButton_Right) ||
+        Press(EKeys::Gamepad_LeftShoulder)) Pad=true;
+    if (Press(EKeys::Tab) || Press(EKeys::SpaceBar) || Press(EKeys::Q)) Pad=false;
+    const bool OnFloor=Night.Scene==QuietNight::Underworks;
+    auto& Room=InRoom ? Practice : Night.Encounter;
+#if !UE_BUILD_SHIPPING
     bool Toggle=Press(EKeys::Tab) || Press(EKeys::Gamepad_Special_Right);
-    const bool Test=FParse::Param(FCommandLine::Get(),TEXT("PumpTest"));
+    const bool NightTest=OnFloor && !InRoom && FParse::Param(FCommandLine::Get(),TEXT("NightTest"));
+    const bool Test=NightTest || FParse::Param(FCommandLine::Get(),TEXT("PumpTest"));
     const bool Film=Test && FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
     if (Test)
     {
         if (!Film && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) Dt=.08;
         TrialTime+=Dt;
-        if (TrialTime>480 || (MenuStep<4 && TrialTime>5) || (MenuStep>=5 && WinTime>2))
+        if (TrialTime>480 || (!NightTest && ((MenuStep<4 && TrialTime>5) || (MenuStep>=5 && WinTime>2))))
         {
             UE_LOG(LogTemp,Error,TEXT("Pump test timeout in wave %d"),Room.Wave);
             FPlatformMisc::RequestExitWithStatus(false,1);
         }
+    }
+    if (Test && !NightTest)
+    {
         // Drive the menu through the player controller. Check that the same
         // chapter frame comes back after a loss, a retry and a successful run.
         auto Key=[&](FKey K,bool Held) {
@@ -42,13 +68,14 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         case 2: if (Menu && TrialTime>1.2) Key(EKeys::Gamepad_FaceButton_Bottom,true); break;
         case 3: Key(EKeys::Gamepad_FaceButton_Bottom,false); break;
         case 4:
-            if (Room.State==PumpRoom::Won && (WinTime+=Dt)>1.5) Key(EKeys::Gamepad_Special_Right,true);
+            if (Practice.State==PumpRoom::Won && (WinTime+=Dt)>1.5) Key(EKeys::Gamepad_Special_Right,true);
             break;
         case 5: Key(EKeys::Gamepad_Special_Right,false); break;
         case 6: if (Menu) Key(EKeys::F,true); break;
         case 7: Key(EKeys::F,false); break;
         case 8:
-            if (!InRoom && !Menu && Night.Scene==QuietNight::Prologue && Night.Time==ChapterTime)
+            if (!InRoom && !Menu && Night.Scene==QuietNight::Prologue && Night.Time==ChapterTime &&
+                Night.Encounter.State==PumpRoom::Arrival && !Night.Encounter.Scrap && !Night.Registered)
                 Key(EKeys::E,true);
             break;
         case 9: Key(EKeys::E,false); break;
@@ -61,10 +88,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             break;
         }
     }
-    if (!Toggle && !Menu && !InRoom) return false;
-    if (Press(EKeys::Gamepad_Special_Right) || Press(EKeys::Gamepad_FaceButton_Right) ||
-        Press(EKeys::Gamepad_LeftShoulder)) Pad=true;
-    if (Press(EKeys::Tab) || Press(EKeys::SpaceBar) || Press(EKeys::Q)) Pad=false;
+    if (!Toggle && !Menu && !InRoom && !OnFloor) return false;
     if (Toggle || Menu)
     {
         if (Toggle) Menu=!Menu;
@@ -74,23 +98,18 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             InRoom=Keys.Use;
             if (InRoom)
             {
-                Room=PumpRoom();
-                FocusX=1200; FocusY=680; Zoom=1;
-                if (!PumpEffects.Num())
-                {
-                    for (auto Name : {TEXT("Piston"),TEXT("Rush"),TEXT("Clank"),TEXT("Bruise"),TEXT("Chitter"),TEXT("Bloom")})
-                    {
-                        auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
-                        PumpEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
-                        if (!PumpEffects.Last()) UE_LOG(LogTemp,Fatal,TEXT("Missing sound %s"),Name);
-                    }
-                    Machinery=UGameplayStatics::SpawnSound2D(this,PumpEffects[0],.42f);
-                }
+                Practice=PumpRoom();
+                StartMachinery();
+            }
+            else if (OnFloor)
+            {
+                FocusX=Night.Encounter.Jack.X; FocusY=Night.Encounter.Jack.Y-42; Zoom=1;
             }
         }
-        if (Ambience) Ambience->SetPaused(Menu || InRoom);
-        if (Disaster) Disaster->SetPaused(Menu || InRoom);
-        if (Machinery) Machinery->SetPaused(Menu || !InRoom);
+        const bool Fighting=InRoom || OnFloor;
+        if (Ambience) Ambience->SetPaused(Menu || Fighting);
+        if (Disaster) Disaster->SetPaused(Menu || Fighting);
+        if (Machinery) Machinery->SetPaused(Menu || !Fighting);
         if (Test && Menu && TrialTime>.9 && PumpShot<0 && !Film)
         {
             FScreenshotRequest::RequestScreenshot(TEXT("PumpMenu"),false,true);
@@ -99,10 +118,14 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         return true;
     }
 
+#else
+    if (!OnFloor) return false;
+#endif
     PumpRoom::Input Input{Keys.X,Keys.Y,
         Keys.Alt || PC.IsInputKeyDown(EKeys::F) || PC.IsInputKeyDown(EKeys::Gamepad_FaceButton_Left),
         Press(EKeys::SpaceBar)||Press(EKeys::Gamepad_FaceButton_Right),Keys.Use,
         Press(EKeys::Q)||Press(EKeys::Gamepad_LeftShoulder),Keys.Retry};
+#if !UE_BUILD_SHIPPING
     if (Test && (Input.X!=Expected.X || Input.Y!=Expected.Y || Input.Attack!=Expected.Attack ||
         Input.Dodge!=Expected.Dodge || Input.Use!=Expected.Use || Input.Heal!=Expected.Heal ||
         Input.Retry!=Expected.Retry))
@@ -113,6 +136,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         FPlatformMisc::RequestExitWithStatus(false,1);
         return true;
     }
+#endif
     const auto Was=Room;
     Room.Advance(Dt,Input);
 
@@ -132,7 +156,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
     if (Room.Pickup>Was.Pickup) Sound(Effects[QuietNight::High],.52f,1.4f);
     if (Room.Lure>Was.Lure) Sound(Effects[QuietNight::Cry],.83f);
     if (Room.Wave>Was.Wave) Sound(PumpEffects[2],.88f,.57f);
-    if (Room.State!=Was.State && Room.State!=PumpRoom::Playing)
+    if (Room.State!=Was.State && (Room.State==PumpRoom::Won || Room.State==PumpRoom::Lost))
         Sound(Effects[Room.State==PumpRoom::Won ? QuietNight::Chord : QuietNight::Wrong],1);
     for (int J=0; J<int(Room.Enemies.size()); ++J)
     {
@@ -143,6 +167,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             Sound(PumpEffects[E.Type==PumpRoom::Cindermaw ? 4 : 5],.56f);
     }
 
+#if !UE_BUILD_SHIPPING
     if (Test)
     {
         // Queue real controller events for the next tick. Alternate devices
@@ -151,13 +176,13 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
         auto Axis=[](double V){ return V>.38268 ? 1. : V<-.38268 ? -1. : 0.; };
         Expected.X=Axis(Expected.X);
         Expected.Y=Axis(Expected.Y);
-        bool Stick=Room.Wave%2==0;
+        bool Stick=NightTest ? FParse::Param(FCommandLine::Get(),TEXT("NightPad")) : Room.Wave%2==0;
         auto Hold=[&](FKey K,bool Down){
             if (PC.IsInputKeyDown(K)!=Down)
                 PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,K,
                     Down ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
         };
-        Hold(EKeys::R,Expected.Retry);
+
         Hold(EKeys::W,!Stick && Expected.Y<0);
         Hold(EKeys::S,!Stick && Expected.Y>0);
         Hold(EKeys::A,!Stick && Expected.X<0);
@@ -172,6 +197,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             Hold(Keyboard,!Stick && Active);
             Hold(Button,Stick && Active);
         };
+        Action(EKeys::R,EKeys::Gamepad_FaceButton_Top,Expected.Retry);
         Action(EKeys::F,EKeys::Gamepad_FaceButton_Left,Expected.Attack);
         Action(EKeys::SpaceBar,EKeys::Gamepad_FaceButton_Right,Expected.Dodge);
         Action(EKeys::Q,EKeys::Gamepad_LeftShoulder,Expected.Heal);
@@ -182,6 +208,29 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
             PumpShot=FMath::Max(PumpShot,0)|(1<<Id);
             FScreenshotRequest::RequestScreenshot(Name,false,true);
         };
+        if (NightTest)
+        {
+            if (Room.State==PumpRoom::Arrival) Shot(1,TEXT("NightUnderworks"));
+            if (Room.State==PumpRoom::Lost) Shot(2,TEXT("NightDefeat"));
+            if (Room.Lure>0) Shot(3,TEXT("NightAssist"));
+            for (const auto& E:Room.Enemies)
+                if (E.Action==PumpRoom::Warn) Shot(4,TEXT("NightWarning"));
+            if (Room.State==PumpRoom::Won)
+            {
+                Shot(5,TEXT("NightClear"));
+                WinTime+=Dt;
+                if (WinTime>1 && Done>1 && Painted && PumpRoute.Retried && Night.Registered &&
+                    Night.Companion==QuietNight::Contestant && Night.Choice==QuietNight::Together &&
+                    Night.Gear.Equipped() && Room.IsStory() && !Room.Scrap && !Room.Alive() &&
+                    (Film || PumpShot==62))
+                {
+                    UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, two contestants, jacket equipped/removed/re-equipped, paused and resumed, Underworks defeat, retry and clear)"),
+                        Pad ? TEXT("gamepad") : TEXT("keyboard"));
+                    FPlatformMisc::RequestExit(false);
+                }
+            }
+            return true;
+        }
         if (Room.State!=Was.State || Input.Retry || Was.Wave!=Room.Wave)
             UE_LOG(LogTemp,Display,TEXT("Sump t=%.1f wave=%d hp=%d scrap=%d retry=%d state=%d"),
                 Room.Time,Room.Wave,Room.Health,Room.Scrap,int(Input.Retry),int(Room.State));
@@ -201,9 +250,9 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
                 Shot(11,TEXT("PumpWindup"));
         }
     }
+#endif
     return true;
 }
-#endif
 
 void ASnowHUD::DrawPump(const ASnowWalker& Walker)
 {
@@ -218,8 +267,10 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         LoadIllustration(TEXT("Works"),520);
         LoadIllustration(TEXT("Duchess"),824);
         LoadIllustration(TEXT("Voice"),144);
+        LoadIllustration(TEXT("ThermalFight"));
     }
-    const auto& G=Walker.Room;
+    const auto& G=Walker.InRoom ? Walker.Practice : Walker.Night.Encounter;
+    const bool Story=G.IsStory() && !Walker.Menu;
     const bool Menu=Walker.Menu, Pad=Walker.Pad, InRoom=Walker.InRoom;
     const double T=G.Time;
     const FLinearColor White=FLinearColor::White, Ink(.006,.005,.018,.96), Gold(1,.48,.11), Ice(.25,.94,1);
@@ -273,7 +324,7 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         bool Hidden=Behind(G.Jack) || Behind(G.Cat);
         for (const auto& E:G.Enemies) Hidden|=E.HP && Behind(E.Pos);
         Piece(2,X,Y+83,271,261,false,{1,1,1,!Menu && Hidden ? .45f : 1.f});
-        if (Clear && !Last && !Menu)
+        if (Clear && !Last && !Menu && !Story)
         {
             Soft(X,Y-121,228,159,{1,.45,.015,float(.58+.18*sin(5*T))});
             Soft(X,Y-121,35,25,White);
@@ -328,7 +379,7 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         struct Item { double Feet; Layer Kind; int Id; };
         TArray<Item,TInlineAllocator<16>> Order;
         for (int J=0;J<3;++J) Order.Add(Item{G.Pumps[J].Y,Pump,J});
-        Order.Add(Item{G.Chest.Y,Cache,0});
+        if (!Story) Order.Add(Item{G.Chest.Y,Cache,0});
         Order.Add(Item{G.Cat.Y,Duchess,0});
         Order.Add(Item{G.Jack.Y,Player,0});
         for (int J=0;J<int(G.Enemies.size());++J)

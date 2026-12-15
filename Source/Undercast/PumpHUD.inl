@@ -4,6 +4,31 @@
     const TCHAR* UseKey=Pad ? TEXT("A") : TEXT("E");
     const TCHAR* MenuKey=Pad ? TEXT("Menu") : TEXT("Tab");
     const TCHAR* RetryKey=Pad ? TEXT("Y") : TEXT("R");
+    if (Story && G.State!=PumpRoom::Playing)
+    {
+        const bool Enter=G.State==PumpRoom::Arrival, Won=G.State==PumpRoom::Won;
+        const auto& Gear=Walker.Night.Gear;
+        const FLinearColor Accent=Enter ? Gold : Won ? Ice : Coral;
+        Veil(.18f);
+        Box(0,660,1672,281,Ink);
+        Box(0,660,1672,3,Accent);
+        Tile(22,30,590,350,350,White,0,0,.5,.5);
+        Label(TEXT("FLOOR 01    /    THE UNDERWORKS"),396,686,27,604,Accent);
+        Label(FString::Printf(TEXT("Jack    /    %s    /    Constitution %d"),
+            Gear.Equipped() ? TEXT("Winter jacket") : TEXT("Thermal shirt"),Gear.Constitution()),
+            1060,686,26,558,White);
+        Label(Enter ? TEXT("Clear the pump floor") : Won ? TEXT("Passage cleared") : TEXT("Knocked out"),
+            392,722,54,1130,White);
+        Label(Enter ? TEXT("Duchess    /    I'll draw one away. Watch for my blue mark.") :
+            Won ? TEXT("Duchess    /    Both down. You can stop swinging now, Jack.") :
+            TEXT("Duchess    /    Step across the arrows. Get out of the violet ring."),
+            396,791,32,1200,Ice);
+        Label(Enter ? FString::Printf(TEXT("%s   Begin       /       %s   Move       /       Hold %s   Strike       /       %s   Dodge"),
+            UseKey,Pad ? TEXT("Left stick") : TEXT("WASD"),Pad ? TEXT("X") : TEXT("F"),Pad ? TEXT("B") : TEXT("Space")) :
+            FString::Printf(TEXT("%s   %s"),RetryKey,Won ? TEXT("Replay encounter") : TEXT("Retry encounter")),
+            396,870,28,1200,Accent);
+        return;
+    }
     if (Menu || G.State!=PumpRoom::Playing)
     {
         const bool Won=G.State==PumpRoom::Won;
@@ -73,9 +98,11 @@
     const int Remaining=G.Alive();
     Box(1315,34,319,90,Ink);
     Box(1631,34,3,90,Gold);
-    Label(FString::Printf(TEXT("THE SUMP    /    WAVE %d OF %d"),G.Wave,G.Waves),1334,44,25,280,Gold);
+    Label(Story ? FString(TEXT("UNDERWORKS    /    FLOOR 01")) :
+        FString::Printf(TEXT("THE SUMP    /    WAVE %d OF %d"),G.Wave,G.Waves),1334,44,25,280,Gold);
     Label(Remaining ? FString::Printf(TEXT("%d remaining"),Remaining) : FString(TEXT("Clear")),1334,80,28,145,White);
-    Label(FString::Printf(TEXT("%d scrap"),G.Scrap),1500,80,28,113,G.Pickup>0 && !G.GotTonic ? Gold : White);
+    if (Story) Label(FString::Printf(TEXT("CON  %d"),Walker.Night.Gear.Constitution()),1500,80,28,113,Ice);
+    else Label(FString::Printf(TEXT("%d scrap"),G.Scrap),1500,80,28,113,G.Pickup>0 && !G.GotTonic ? Gold : White);
 
     if (Remaining && G.Bonus>=0)
     {
@@ -86,6 +113,7 @@
 
     // Keep the button order fixed across input devices and during cooldowns.
     auto Action=[&](float Left,float Width,const TCHAR* Key,FString Name,FLinearColor Tint,float Fill=1.f){
+        if (Story) Left+=95;
         Box(Left,856,Width,56,Ink);
         Label(Key,Left+13,869,26,71,Tint);
         Label(Name,Left+Width-67,869,26,118,Fill>=1 ? White : FLinearColor(.59,.63,.69),true);
@@ -96,7 +124,7 @@
     Action(664,197,Pad ? TEXT("B") : TEXT("Space"),TEXT("Dodge"),Ice,1-G.DodgeWait/G.DodgeDelay);
     Action(864,188,Pad ? TEXT("LB") : TEXT("Q"),FString::Printf(TEXT("Heal x%d"),G.Tonics),Mint,G.Tonics>0 ? 1 : 0);
     Action(1055,176,RetryKey,TEXT("Retry"),Gold);
-    Action(1234,187,MenuKey,Pad ? TEXT("Pause") : TEXT("Menu"),Gold);
+    if (!Story) Action(1234,187,MenuKey,Pad ? TEXT("Pause") : TEXT("Menu"),Gold);
 
     FString Prompt;
     if (!Remaining)
@@ -129,6 +157,22 @@
     }
     else if (G.Healing>0) Prompt=TEXT("Tonic used");
     else if (G.Pickup>0) Prompt=G.GotTonic ? TEXT("Tonic collected") : TEXT("Scrap collected");
+    else if (Story)
+    {
+        bool Lane=false, Ring=false;
+        for (const auto& E:G.Enemies)
+            if (E.HP && E.Action==PumpRoom::Warn)
+            {
+                Lane |= E.Type==PumpRoom::Cindermaw;
+                Ring |= E.Type==PumpRoom::Bellcap;
+            }
+        if (Lane && Ring) Prompt=TEXT("Dodge clear of the arrows and the violet ring!");
+        else if (Lane) Prompt=TEXT("Sidestep the orange arrows or take cover behind a pump.");
+        else if (Ring) Prompt=TEXT("Leave the violet ring before the spores burst!");
+        else if (Drawing) Prompt=TEXT("Duchess drew the marked creature away. Move in and strike.");
+        else if (G.Health<=G.MaxHealth/3 && G.Tonics>0) Prompt=TEXT("Low health. Drink a tonic.");
+        else Prompt=TEXT("Move close to strike. Clear both creatures.");
+    }
     else if (T<6) Prompt=TEXT("Stay close to strike. Dodge out of marked areas.");
     else if (G.Health<=G.MaxHealth/3 && G.Tonics>0)
         Prompt=Pad ? TEXT("LB    Drink a tonic") : TEXT("Q    Drink a tonic");

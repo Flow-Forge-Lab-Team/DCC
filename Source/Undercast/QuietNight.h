@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Equipment.h"
+#include "PumpRoom.h"
 #include "SnowRescue.h"
 #include <array>
 #include <vector>
@@ -8,7 +9,7 @@
 // Portable chapter rules. Positions use the same painted floor as SnowRescue.
 struct QuietNight
 {
-    enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End, Reception };
+    enum Place { Prologue, Escape, Home, Stairs, Tree, Collapse, Ash, Crossing, Station, End, Reception, Underworks };
     enum Action { None, Forecast, Clock, Tools, Window, Clothes, Door, Lamp, Scarf, Bench,
                   Fence, Return, Neighbor, Driver, Shelter, Bus, Tunnel, Pipe, Back, Motor, Panel, Lift,
                   Desk, Kiosk };
@@ -37,6 +38,7 @@ struct QuietNight
     bool Met = false, Diagram = false, Powered = false;
     bool Scanning = false, Registered = false;
     Equipment Gear;
+    PumpRoom Encounter=PumpRoom::FirstFloor();
     CompanionStatus Companion = Unregistered;
     int EchoIndex = 0, Dial = 0, Misses = 0;
     std::array<int,3> Wheels{0,0,0};
@@ -91,6 +93,7 @@ struct QuietNight
         case Ash: Go(R,Ash,800,650,7); break;
         case Crossing: Go(R,Crossing,145,665); break;
         case Station: Go(R,Station,164,649); break;
+        case Underworks: Encounter=PumpRoom::FirstFloor(); break;
         case Reception:
             if (Halted()) { *this = {}; R = {}; break; }
             // Once she has a record, retry lands at the completed desk.
@@ -381,6 +384,15 @@ struct QuietNight
         }
         if (I.Retry) { Retry(R); return; }
         if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+        // Leave the desk on a fresh Continue, never on a dialogue skip or
+        // an inventory action. Combat has its own input stream and clock.
+        if (Halted() && I.Use && !I.Alt)
+        {
+            Scene=Underworks;
+            Sound=Latch;
+            return;
+        }
+        if (Scene==Underworks) return;
         if (!std::isfinite(I.X)) I.X = 0.0;
         if (!std::isfinite(I.Y)) I.Y = 0.0;
         // Substep large frames so movement cannot tunnel through obstacles and Echo notes cannot be skipped.

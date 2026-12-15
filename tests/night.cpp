@@ -285,8 +285,38 @@ static void equipmentRoute(bool help)
     assert(n.Screen==Q::Walk && n.Halted() && n.Time>route.PausedAt && n.Gear.Equipped());
 }
 
+static void underworks(bool help)
+{
+    Q n;
+    SnowRescue r;
+    NightExercise route{help,!help};
+    for (int i=0;i<6000 && n.Scene!=Q::Underworks;++i)
+    {
+        // The maintenance route leaves the jacket stowed at the desk.
+        if (!help && n.Halted()) n.Advance(r,.08,{0,0,true});
+        else n.Advance(r,.08,route.Next(n,r,.08));
+    }
+    auto entry=[&] {
+        assert(n.Scene==Q::Underworks && n.Registered && n.Companion==Q::Contestant && !n.Talking());
+        assert(n.Choice==(help ? Q::Together : Q::Alone) && n.Powered!=help && n.Tester==help);
+        assert(n.Gear.Equipped()==help && n.Gear.Constitution()==(help ? 14 : 12));
+        assert(n.Encounter.IsStory() && n.Encounter.State==PumpRoom::Arrival);
+        assert(!n.Encounter.Time && n.Encounter.Health==PumpRoom::MaxHealth && n.Encounter.Alive()==2);
+    };
+    entry();
+    n.Encounter.Advance(.08,{0,0,false,false,true});
+    n.Encounter.Advance(90,{});
+    assert(n.Encounter.State==PumpRoom::Lost);
+    n.Advance(r,.08,{0,0,false,false,true});
+    entry();
+    printf("Underworks %s lift: two contestants, Constitution %d after retry\n",
+        help ? "public" : "maintenance",n.Gear.Constitution());
+}
+
 int main()
 {
+    underworks(true);
+    underworks(false);
     jacketOwnership();
     inventory();
     equipmentRoute(true);

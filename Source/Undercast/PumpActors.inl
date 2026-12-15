@@ -97,8 +97,12 @@ auto DrawJack = [&]() {
     // A confirmed hit shoves the sprite away from its source for a moment.
     const float Shove=Fallen ? 0 : 20*FMath::Max(0.f,float(G.Hurt-(G.HurtDuration-.3))/.3f);
     const float BodyX=JX+Shove*float(G.Knock.X), BodyY=JY+Shove*Foreshorten*float(G.Knock.Y);
-    Tile(ActivePose ? 19 : 17,BodyX-128*PlayerScale,BodyY-259*PlayerScale-Bob,
-         256*PlayerScale,320*PlayerScale,Dye,Frame/16.f,G.Facing/8.f,1/16.f,1/8.f);
+    const bool Thermal=Story && !Walker.Night.Gear.Equipped();
+    const float Rows=Thermal ? 9.f : 8.f;
+    const int Col=Thermal && !ActivePose ? G.Facing+(Fallen ? 8 : 0) : Frame;
+    const int Row=Thermal && !ActivePose ? 8 : G.Facing;
+    Tile(Thermal ? 24 : ActivePose ? 19 : 17,BodyX-128*PlayerScale,BodyY-259*PlayerScale-Bob,
+         256*PlayerScale,320*PlayerScale,Dye,Col/16.f,Row/Rows,1/16.f,1/Rows);
     const auto Swing=Fallen ? PumpRoom::Idle : G.StrikeBeat();
     if (Swing==PumpRoom::Windup)
     {

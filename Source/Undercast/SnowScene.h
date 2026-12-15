@@ -22,7 +22,7 @@ public:
     double Clock = 0;
     bool Pad = false;
     bool Painted = false;
-    PumpRoom Room;
+    PumpRoom Practice;
     bool InRoom = false, Menu = false;
     double FocusX = 1200, FocusY = 680, Zoom = 1;
 private:
@@ -33,8 +33,9 @@ private:
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> Effects;
     UPROPERTY() TObjectPtr<class USoundWave> StepSound;
     UPROPERTY() TObjectPtr<class USoundWave> LandSound;
-#if !UE_BUILD_SHIPPING
+    void StartMachinery();
     bool PumpTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
+#if !UE_BUILD_SHIPPING
     PumpExercise PumpRoute;
     PumpRoom::Input Expected;
     double TrialTime = 0, ChapterTime = 0, WinTime = 0;

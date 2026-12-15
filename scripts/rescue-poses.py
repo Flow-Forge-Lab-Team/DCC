@@ -308,9 +308,9 @@ def draw(frame, d, entry=None, fight=False):
                 (lift + 9, 7.1, 13),
                 (lift + 11, 6.1, 9),
             ],
-            (sock if sign == 1 else skin) if indoor else [ink, "605269", navy, "44374b"],
+            (sock if sign == 1 else skin) if barefoot else [ink, "605269", navy, "44374b"],
         )
-        for u in ([] if indoor else [-2, 2]):
+        for u in ([] if barefoot else [-2, 2]):
             blob((x + u, dy + 13, lift + 9.75), (0.85, 1.4, 0.5), ink, 6)
         bottom = knee.lerp(hip, 0.37)
         tube(
@@ -457,6 +457,7 @@ def draw(frame, d, entry=None, fight=False):
     att.data.foreach_set("color", values)
 
 
+barefoot = False
 for row in range(N):
     for colno in range(cols):
         if row < 8:
@@ -472,10 +473,13 @@ bpy.ops.render.render(write_still=True)
 # The entry descent and the standalone courtyard keep the original lens.
 # Reproject each walking pose from its geometry for the higher chapter view.
 high = True
-N = 8
-scene.render.resolution_y = N * 320
-for sheet in ("Overhead", "Thermal", "Fight"):
-    indoor = sheet == "Thermal"
+for sheet in ("Overhead", "Thermal", "Fight", "ThermalFight"):
+    indoor = sheet.startswith("Thermal")
+    barefoot = sheet == "Thermal"
+    # Add idle and fallen poses with clogs in the last row. All contacts
+    # match the jacketed versions in Shadows.bin and Fight.bin.
+    N = 9 if sheet == "ThermalFight" else 8
+    scene.render.resolution_y = N * 320
     shadows.clear()
     for obj in list(scene.objects):
         if obj.type == "MESH":
@@ -485,7 +489,10 @@ for sheet in ("Overhead", "Thermal", "Fight"):
         dark, rust, coat, seam, warm = "88664f", "b78e68", "dbbd97", "9d7754", "ffdeb5"
     for row in range(N):
         for colno in range(cols):
-            draw(colno, row, fight=sheet == "Fight")
+            if row == 8:
+                draw(0 if colno < 8 else 15, colno % 8)
+            else:
+                draw(colno, row, fight=sheet.endswith("Fight"))
     scene.render.filepath = str(root / (sheet + ".png"))
     bpy.ops.render.render(write_still=True)
     if indoor:
