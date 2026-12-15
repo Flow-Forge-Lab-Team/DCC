@@ -232,8 +232,8 @@ AWalker::AWalker()
 void AWalker::BeginPlay()
 {
     Super::BeginPlay();
-    auto Piece = [&](const TCHAR* Mesh,FVector P,FVector Size,uint32 Color) {
-        return Shape(*this, Mesh, P, Size, Color);
+    auto Piece = [&](const TCHAR* MeshPath,FVector P,FVector Size,uint32 Color) {
+        return Shape(*this, MeshPath, P, Size, Color);
     };
     Piece(Ball,{0,0,19},{50,61,78},0xc55126);
     Piece(Ball,{0,0,69},{34,34,40},0xc89475);
@@ -248,8 +248,8 @@ void AWalker::BeginPlay()
         auto* Boot = Piece(Ball,FVector(4, Side*13,-84),{36,22,15},0xe3af32);
         (Side == 1 ? RightBoot : LeftBoot) = Boot;
     }
-    auto Fur = [&](const TCHAR* Mesh,FVector P,FVector Size,uint32 Color) {
-        Shape(*this, Mesh, P, Size, Color,false,Cat);
+    auto Fur = [&](const TCHAR* MeshPath,FVector P,FVector Size,uint32 Color) {
+        Shape(*this, MeshPath, P, Size, Color,false,Cat);
     };
     Fur(Ball,{3,0,16},{34,33,40},0xa0acb9);
     Fur(Ball,{-6,0,36},{28,33,27},0xd8e2e4);
