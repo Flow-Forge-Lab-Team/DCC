@@ -83,6 +83,7 @@ For Codex and Claude when reviewing pull requests:
 
 - Live checkout: none
 - Tracker: Linear team FLO, project "DCC"
+- Visual work: Use the [illustrated opening](docs/art-direction.md#opening-visual-benchmark) as the quality benchmark. Compare new art side by side at gameplay scale before recommending integration.
 - Fast check: `scripts/check` with a C++20 compiler. Run `scripts/mac --test` for the packaged Mac smoke test when gameplay changes.
 - Risky paths: `.github/`
 - PC: none. Issues say `Needs PC: no`.

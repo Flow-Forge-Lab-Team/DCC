@@ -1,6 +1,20 @@
 # Art, performance and sound
 
-## Reference scene
+## Opening visual benchmark
+
+Use the packaged, illustrated opening of [The Last Quiet Night](night.md#packaged-mac-captures) to judge new game art. Choose the frame closest to the work under review.
+
+| Packaged frame | What to look for |
+| --- | --- |
+| [Apartment](night/Home.png) | Lamplight and cool window light shape the room. The rug, wood and fabric have distinct painted textures. Small signs of use draw the eye without hiding the route. |
+| [Snowy courtyard](night/Tree.png) | Warm light falls across blue shadows. The figure and branches read clearly at a distance. Shadows anchor feet and objects to the snow. |
+| [Freight lift](night/Lift.png) | Worn metal catches small highlights. The lit gate stands out against cool masonry, and machinery frames a clear path. |
+
+Carry that level of finish into each location using its own palette. In the Underworks, keep amber light on bronze, deep green growth and cool shadows. Check that surface detail leaves room to read silhouettes, paths and attack warnings.
+
+Before recommending an asset for integration, show the closest opening frame beside the candidate in its intended setting at gameplay scale. Label each view as packaged gameplay, an offline study or an editor capture. Keep the comparison local when using Colab. Record the reference, evidence location, verdict and any visible gaps. If the finish falls short, keep the asset as a study and say what needs to change. A successful mesh or texture test alone does not establish visual fit.
+
+## Apartment staging
 
 At 2:17 a.m. a weather report flickers across an old living room. Snow gathers outside the glass. Warm kitchen light reaches worn floorboards. The light shifts across the sleeping man and the cat's fur. When an engine passes outside, her ear follows it. The room should hold the player's interest even when no one moves the camera.
 
