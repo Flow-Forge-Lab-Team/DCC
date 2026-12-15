@@ -12,7 +12,7 @@ key=$({ printf '%s\n' "$(command -v "$cxx")" "${flags[@]}"; \
              Source/Undercast/SnowRescue.h Source/Undercast/Equipment.h Source/Undercast/Progression.h Source/Undercast/QuietNight.h \
              Source/Undercast/NightExercise.h Source/Undercast/PumpRoom.h \
              Source/Undercast/PumpExercise.h Source/Undercast/ChapterCheckpoint.h Source/Undercast/ChapterSlot.h \
-             Source/Undercast/Spillway.h Source/Undercast/PumpGallery.h Source/Undercast/Drainage.h Source/Undercast/SpillwayPads.h tests/spillway.cpp tests/all.cpp tests/rescue.cpp tests/listening.cpp tests/snow.cpp \
+             Source/Undercast/Spillway.h Source/Undercast/UnderworksDriver.h Source/Undercast/PumpGallery.h Source/Undercast/Drainage.h Source/Undercast/SpillwayPads.h tests/spillway.cpp tests/all.cpp tests/rescue.cpp tests/listening.cpp tests/snow.cpp \
              tests/night.cpp tests/pump.cpp tests/checkpoint.cpp tests/properties.cpp tests/invariants.cpp; } | hash_files | awk '{print $1}')
 cache="${TMPDIR:-/tmp}/undercast-check-cache-$(id -u)"
 bin="$cache/$key"

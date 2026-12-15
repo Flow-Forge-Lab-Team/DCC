@@ -1,4 +1,103 @@
-#include "PumpGallery.h"
+#include "UnderworksDriver.h"
+
+static void TestUnderworksRun()
+{
+    using G=PumpGallery;
+    using D=Drainage;
+    for (bool Combat:{false,true})
+    {
+        Equipment Bag;
+        G R;
+        R.Enter(false,{});
+        int Passed=0;
+        for (int Frame=0; Frame<60*240 && R.Zone!=G::Gallery; ++Frame)
+        {
+            bool Use=false;
+            auto I=DriveUnderworks(R,Use,Combat);
+            R.Play(1./60,I,{},false,Use,false,Bag);
+            assert(!R.Defeated && R.Floor(R.Jack.At) && R.Floor(R.Cat.At));
+            for (auto& E:R.Mobs) assert(!E.Life || R.Floor(E.At));
+            if (R.Progress.Rooms==Passed) continue;
+            assert(R.Cleared && R.Seal==2 && R.Progress.Rooms==Passed+1);
+            ++Passed;
+            G Resume;
+            Resume.Enter(false,R.Progress);
+            assert(int(Resume.Zone)==Passed && Resume.Guard()==6+R.Progress.Shards());
+            assert(Resume.Progress==R.Progress);
+        }
+        assert(Passed==4 && R.Zone==G::Gallery && !R.Live && !R.Scout);
+        assert(R.Progress.Shards()==(Combat ? 0 : 4));
+        // No gem, no lure. Prime from the wheel and physically fight to
+        // the plate using just the starter gear and ordinary controls.
+        if (Combat)
+        {
+            for (int Frame=0; Frame<60*90 && R.Progress.Stage!=D::Running; ++Frame)
+            {
+                bool Use=false;
+                G::Input I;
+                if (!R.Live)
+                {
+                    I.Stick=PumpRoom::Unit(R.To(R.Jack.At,R.Wheel));
+                    Use=R.Available(R.Jack.At,false)==G::Wind;
+                }
+                else if (R.Mobs[5].Life || R.Mobs[6].Life) I=DriveUnderworks(R,Use,true);
+                else if (R.Gap(R.Jack.At,R.Plate)>25) I.Stick=PumpRoom::Unit(R.To(R.Jack.At,R.Plate));
+                R.Play(1./60,I,{},false,Use,false,Bag);
+                assert(!R.Defeated);
+            }
+            assert(R.Progress.Stage==D::Running && R.Progress.Badges==0);
+        }
+    }
+    G R;
+    Equipment Bag;
+    R.Enter(true,{});
+    R.Play(.05,{{-1,0}},{{1,0}},true,false,false,Bag);
+    auto Jack=R.Gap(R.Jack.At,R.Mobs[1].At), Cat=R.Gap(R.Cat.At,R.Mobs[2].At);
+    for (int I=0; I<18; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    assert(R.Gap(R.Jack.At,R.Mobs[1].At)<Jack && R.Gap(R.Cat.At,R.Mobs[2].At)<Cat);
+    auto& Pursuer=R.Mobs[1];
+    Pursuer.Pulse=.8;
+    auto At=Pursuer.At;
+    R.Play(.05,{{1,0}},{},true,false,false,Bag);
+    assert(!R.Gap(Pursuer.At,At));
+    R.Jack.At=At;
+    Pursuer.Pulse=.01;
+    R.Play(.05,{{1,0},false,true},{},true,false,false,Bag);
+    assert(!R.Damage);
+    // A hit on the companion cannot spend the player's guard. With a
+    // human in that same seat, a burst matters but stacked pulses count once.
+    for (bool Pair:{false,true})
+    {
+        R.Enter(true,{});
+        R.Cat.At={420,490};
+        R.Jack.Streak=2;
+        R.Mobs[2].At=R.Mobs[4].At=R.Cat.At;
+        R.Mobs[2].Pulse=R.Mobs[4].Pulse=.01;
+        R.Play(.02,{{1,0}},{},Pair,false,false,Bag);
+        assert(R.Cat.Hurt && R.Damage==int(Pair) && R.Jack.Streak==2);
+    }
+    // Interrupt a committed attack on hit three and drive the hunter
+    // back without moving it outside the playable floor.
+    R.Enter(true,{});
+    R.Jack.Streak=2;
+    R.Mobs[1].At={862,716};
+    R.Mobs[1].Pulse=.3;
+    for (int J=0; J<12; ++J) R.Play(1./60,{{1,0},true},{},true,false,false,Bag);
+    assert(R.Mobs[1].Life==4 && R.Mobs[1].Pulse>1 && R.Mobs[1].At.X>960 && R.Jack.Streak==3);
+    R.Enter(true,{D::Cold,D::Missing,false,3,5});
+    R.Play(.05,{{0,-1}}, {},true,false,false,Bag);
+    for (int I=0; I<1200 && !R.Defeated; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    assert(R.Defeated && R.Guard()==0);
+    R.Play(.05,{}, {},true,false,true,Bag);
+    assert(!R.Defeated && R.Zone==G::Confluence && R.Guard()==8 && R.Progress.Badges==5);
+    R.Jack.At=R.Mark();
+    R.Cat.At=R.Mark(1);
+    for (int I=0; I<24; ++I) R.Play(.05,{{},I==0},{},true,false,false,Bag);
+    assert(R.Clever==1 && R.Plates==3 && !R.Live);
+    R.Play(.05,{}, {},false,false,false,Bag);
+    assert(R.Clever==1 && R.Progress.Badges==5);
+    puts("Underworks passed (five rooms, pursuit, dodge, team plates, retry, both routes)");
+}
 
 static void TestGallery()
 {
@@ -13,8 +112,25 @@ static void TestGallery()
     N.PassageBy=QuietNight::Scouted;
     N.Gear.SetEquipped(Equipment::Owner,true);
     auto Original=CP::Snapshot(N).value();
+    auto Record=[&](std::string Facts) {return Original.substr(0,Original.size()-4)+Facts+"end\n";};
+    SnowRescue Rescue;
+    for (auto Facts:{"gallery.pump=running\n","gallery.pump=primed\n","gallery.echo=loose\n"})
+    {
+        assert(CP::Restore(Record(Facts),N,Rescue)==CheckpointError::None);
+        assert(N.Drain.Rooms==4 && N.Drain.Badges==0);
+    }
+    auto Partial=Record("gallery.rooms=3\ngallery.badges=5\n");
+    assert(CP::Restore(Partial,N,Rescue)==CheckpointError::None && CP::Snapshot(N).value()==Partial);
+    for (auto Facts:{"gallery.rooms=05\n","gallery.rooms=5\n","gallery.rooms=2\ngallery.pump=running\n",
+         "gallery.rooms=1\ngallery.badges=2\n","gallery.badges=1\n","gallery.rooms=4\ngallery.badges=16\n"})
+    {
+        assert(CP::Restore(Record(Facts),N,Rescue)!=CheckpointError::None);
+        assert(CP::Snapshot(N).value()==Partial);
+    }
+    assert(CP::Restore(Original,N,Rescue)==CheckpointError::None);
     G R;
-    R.Enter(true,N.Drain);
+    const D Finale{D::Cold,D::Missing,false,4};
+    R.Enter(true,Finale);
     auto Tick=[&](bool Use=false,G::Input Jack={},bool Pair=true,bool CatUse=false){
         R.Play(1./60,Jack,{},Pair,Use,CatUse,N.Gear);
     };
@@ -30,7 +146,7 @@ static void TestGallery()
     assert(R.Live && R.Pressure==0 && N.Progress().Jack.Pump==0);
     // From downstage, the charge crosses the plate as the Bellcap fires.
     R.Jack.At={866,542};
-    for (int I=0; I<240; ++I) Tick(false,{{},false,I==120},false);
+    for (int I=0; I<240; ++I) Tick(false,{{I==120 ? -1. : 0.,0},false,I==120},false);
     assert(R.Tricks==1 && R.Progress.Stage==D::Running);
     assert(R.Mobs[0].Life && R.Progress.Gem==D::Missing);
     N.Drain=R.Progress;
@@ -42,7 +158,7 @@ static void TestGallery()
     auto Invalid=Original.substr(0,Original.size()-4)+"gallery.echo=oilskin\nend\n";
     assert(CP::Restore(Invalid,N,S)==CheckpointError::Inconsistent && N.Drain==D{});
 
-    R.Enter(false,{});
+    R.Enter(false,Finale);
     R.Jack.At=G::Wheel;
     Tick(true);
     assert(R.Progress.Stage==D::Primed);
@@ -78,7 +194,8 @@ static void TestGallery()
 
     // Leave the plate to a human Duchess. Taking the pad away gives
     // control back to the companion and keeps the primed line latched.
-    R.Enter(true,{D::Primed});
+    R.Enter(true,{D::Primed,D::Missing,false,4});
+    R.Mobs[5].Life=R.Mobs[6].Life=0;
     R.Cat.At=G::Plate;
     for (int I=0; I<30; ++I) Tick();
     assert(R.Pressure>0);
@@ -87,14 +204,14 @@ static void TestGallery()
     R.Cat.At=G::Plate;
     for (int I=0; I<360; ++I) Tick();
     assert(R.Progress.Stage==D::Running);
-    R.Enter(false,{D::Primed,D::Oilskin});
+    R.Enter(false,{D::Primed,D::Oilskin,false,4});
     R.Jack.At=G::Plate;
     for (auto& M:R.Mobs) M.Life=0;
     Tick(false,{{-1,0},false,true});
     for (int I=0; I<100; ++I) Tick();
     assert(R.Progress.Learned && R.Progress.Stage==D::Running && !R.Tricks);
 
-    R.Enter(true,{});
+    R.Enter(true,Finale);
     auto Walk=[&](G::Point Goal) {
         for (int I=0; I<500 && G::Gap(R.Jack.At,Goal)>5; ++I)
         {
@@ -113,12 +230,16 @@ static void TestGallery()
     for (auto P:{G::Point{1450,228},G::Point{1357,439},G::Plate}) Walk(P);
     assert(G::Gap(R.Cat.At,G::Plate)<140);
 
-    R.Enter(true,{});
+    R.Enter(true,Finale);
     R.Jack.At=G::Chain;
     Tick(true,{},false);
     assert(R.Progress.Stage==D::Primed);
     R.Jack.At=G::Plate;
     for (int I=0; I<240; ++I) Tick();
+    assert(R.Progress.Stage==D::Primed);
+    for (auto& E:R.Mobs) E.Life=0;
+    R.Rush=G::Idle;
+    for (int I=0; I<124; ++I) Tick();
     assert(R.Progress.Stage==D::Running);
     R.Enter(false,R.Progress);
     assert(R.Progress.Stage==D::Running);
@@ -131,6 +252,21 @@ static void TestGallery()
 void TestSpillway()
 {
     TestGallery();
+    TestUnderworksRun();
+    // Replay the old four-second keyboard solution on a fresh visit and
+    // after a player has already reached the last room.
+    for (int Cleared:{0,4}) {
+        PumpGallery Run;
+        Equipment Bag;
+        Run.Enter(true,{Drainage::Cold,Drainage::Missing,false,Cleared});
+        for (int Frame=0; Frame<350; ++Frame) {
+            PumpGallery::Input Input;
+            if (Frame<142) Input.Stick={1,-1};
+            else if (Frame>142 && Frame<166) Input.Stick={-1,1};
+            Run.Play(1./60,Input,{},false,Frame==142,false,Bag);
+        }
+        assert(Run.Progress.Stage!=Drainage::Running && Run.Progress.Rooms==Cleared);
+    }
     // A single pad can change seats without losing its family or button
     // history. Connecting a second pad must not swap the two players.
     SpillwayPads Pads;

@@ -27,18 +27,24 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
     if (Quick && (Frame==24 || Frame==25)) Button(EKeys::G,Frame==24);
     if (!Quick && Frame==24) Keys.Use=true;
     if (Frame<32) return;
-    if (!InDrill || !Drill.StoryRoom || Drill.Preview!=Quick || Frame>1600 || (Frame==46 && !Second) ||
+    if (!InDrill || !Drill.StoryRoom || Drill.Preview!=Quick || Frame>10000 || (Frame==46 && !Second) ||
         (Frame==75 && Second) || Drill.Scout==FParse::Param(FCommandLine::Get(),TEXT("Mechanical"))) return Fail();
     auto Shot=[&](const TCHAR* Name){ FScreenshotRequest::RequestScreenshot(Name,false,true); };
-    if (Film) { if (Frame%2==0) Shot(TEXT("GalleryFilm")); }
+    if (Film)
+    {
+        // Capture the first seal of each room and the full gallery.
+        if (Frame%2==0 && (!Drill.Seal || Drill.Zone==G::Gallery)) Shot(TEXT("GalleryFilm"));
+    }
     else if (Frame==33) Shot(Reload ? TEXT("GalleryRestart") : TEXT("GalleryEntry"));
     else if (Frame==53) Shot(TEXT("GalleryPair"));
     if (Quick && (Frame==82 || Frame==83 || Frame==105 || Frame==106))
         Button(EKeys::Tab,Frame==82 || Frame==105);
     if (Quick && Frame==100 && (!Menu || Drill.Time>1.04)) return Fail();
     if (Frame<(Quick ? 109 : 76)) return;
+    if (Drill.Defeated) return Fail();
     if (Drill.Progress.Stage==Drainage::Running)
     {
+        if (Drill.Progress.Rooms!=4 || Drill.Progress.Badges!=31) return Fail();
         if (Drill.Scout ? (!Reload && !Drill.Tricks) :
             (!Drill.Progress.Learned || !Drill.Progress.Active(Night.Gear))) return Fail();
         if (Drill.RestoredFor<1.35) return;
@@ -47,6 +53,22 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
         return;
     }
     if (Reload) return Fail();
+    if (Drill.Zone!=G::Gallery)
+    {
+        auto Move=DriveUnderworks(Drill,Keys.Use);
+        Keys.X=Move.Stick.X;
+        Keys.Y=Move.Stick.Y;
+        if (Move.Dodge || PC.IsInputKeyDown(EKeys::SpaceBar)) Button(EKeys::SpaceBar,Move.Dodge);
+        double Sample=Drill.Zone==G::Scales ? 4.02 : 3.36;
+        if (!Film && Drill.Seal==0 && Drill.Time>=Sample && Drill.Time<Sample+.08)
+        {
+            const TCHAR* Names[]={TEXT("RunIntake"),TEXT("RunNursery"),TEXT("RunScales"),TEXT("RunConfluence")};
+            Shot(Names[Drill.Zone]);
+        }
+        if (!Film && Drill.Cleared && Drill.Zone==G::Nursery &&
+            G::Gap(Drill.Jack.At,G::Arch)>300 && G::Gap(Drill.Jack.At,G::Arch)<318) Shot(TEXT("RunCrossing"));
+        return;
+    }
     auto Go=[&](G::Point P) {
         if (G::Gap(Drill.Jack.At,P)<5) return true;
         auto V=PumpRoom::Unit(G::To(Drill.Jack.At,P));

@@ -41,11 +41,44 @@ The grate rises and the footbridge extends. The keeper calls out how you did it.
 
 ## Pump Gallery
 
-Dismiss the award, choose a coat in **I** and press **E** at the checkpoint. On a controller use **B** for equipment and **A** to enter. **R** or **Y** returns to the checkpoint. You keep the primed line, crystal, coat choice, discovery and completed repair. Each visit resets enemy positions and partial pressure.
+### Five rooms
+
+The keeper needs the lower houses drained. **Tab → G** at the title starts an isolated five-room preview. For the story, enter from the saved checkpoint after crossing the service passage. Each of the first four rooms has three seals. Move when ready. You can break each seal by defeating the pack or by using the room itself. The lit steps at the back open after the third seal. Either player can press **E** or **A** there to take both through.
+
+| Room | What to watch | A clever win |
+| --- | --- | --- |
+| Intake | The striped lane changes angle. Its lines turn blue when two hunters are in range. | Use a glowing valve while they’re still in the lane for **Undertow**. |
+| Bell Gardens | The violet ring shows how far spores travel. | Draw a hunter into the pulse and stay nearby as it bursts for **Spore Sport**. |
+| Counterweights | A large Cindermaw aims at the closer player and locks in the orange lane. | Line the charge up with the brass seal, then dodge aside for **Heavy Hitter**. |
+| Confluence | A full blue ring latches each plate. | Split up or hold the plates one after the other for **Perfect Balance**. |
+| Pump Gallery | The pumping line wakes ten creatures. | Give the plate a substitute for **Borrowed Weight**. |
+
+Use at least one room trick before finishing the third seal to earn that room’s achievement, an audience response and a Tideglass shard. Each shard adds one to the pair’s maximum guard. Damage to a human costs one point of guard. Computer-controlled Duchess cannot spend it or break Jack’s streak. Each seal restores up to two, and entering a room refills guard. At zero, **E** or **A** restarts only the current room.
+
+The smaller blue hunters close quickly while others cut across the pair’s path. Watch where the orange circles stop moving. Dodge out, interrupt the windup or have both players tag the same enemy for a team stun. Every third consecutive hit by either human does extra damage and pushes ordinary hunters further. Use that shove to put one in a jet.
+
+**First-visit playtest.** Time a mixed-skill pair from the Intake until water flows. The target is ten to fifteen minutes including exploration and retries. Record where each player discovers the trick, who calls the dodge, when someone loses sight of Duchess and any room that feels repetitive. At 60 Hz the scripted solo routes reach the fifth room in about 75 seconds using the tricks or 122 seconds using direct combat. Those runs know every solution and cannot validate the first-visit target.
+
+#### Gameplay-scale review
+
+The left column is the [illustrated opening benchmark](art-direction.md#opening-visual-benchmark). All views are full-frame Mac gameplay captured with scripted input. The Intake shows both seats. The following rooms show Jack with the computer companion.
+
+| Freight lift | Underworks |
+| --- | --- |
+| ![Opening gate and winch](night/Lift.png) | ![Intake with both players, valves and the first pack](underworks/RunIntake.jpg) |
+| ![Opening gate and winch](night/Lift.png) | ![Bell Gardens with a Bellcap warning](underworks/RunNursery.jpg) |
+| ![Opening gate and winch](night/Lift.png) | ![Counterweights with the Cindermaw lane locked](underworks/RunScales.jpg) |
+| ![Opening gate and winch](night/Lift.png) | ![Confluence with one plate latched](underworks/RunConfluence.jpg) |
+
+Keep the shared angle and the warmer doorway for the first playtest. The lit gate, machinery at the edges and cool floor carry over from the lift. There is more room for the pair to split here. The straight-on entrances and similarly shaped arenas make the rooms feel more alike than the original gallery. In a tight pack the teal chevron is easier to follow than Duchess herself. Check that a second player can still call their direction at couch distance. The [room-clear frame](underworks/RunCrossing.jpg) shows the audience response, achievement, guard increase and exit.
+
+### Final room
+
+At the checkpoint you can change coats with **I** or **B**. Press **E** or **A** to resume in the next room. **R** or **Y** returns to the checkpoint. You keep the primed line, crystal, coat choice, discovery and completed repair. Each visit resets enemy positions and partial pressure.
 
 * **Read the floor.** Look for the brass pipe between the stalled drive and the big plate. If Duchess scouted, pull the chain from the upper walkway or the marked catch below. If you used the winch, turn the red wheel on the left. The first mechanism latches and ten creatures wake up.
 * **Take a detour.** Climb the stairs on the right. Either player can collect one echo crystal at the workshop. With Jack, press **E** or **A** away from other controls to fit it to his current coat. He puts on the winter jacket if necessary. Dodge to leave a double. The crystal stays with that coat until Jack recovers it at the bench. The coat never wears out.
-* **Start the pumps.** Stand on the brass plate until the blue ring fills. Either player can supply the weight. A hit interrupts your footing. Try leading the orange charge across the plate just as the violet pulse lands, or dodge off the plate with the crystal fitted. A double can attract the charge and hold the plate. Restoring drainage pays 40 XP to each contestant once, even with creatures still standing.
+* **Start the pumps.** Defeat both Bellcaps and stand on the brass plate until the blue ring fills. Either human can supply the weight. A hit interrupts your footing. Alternatively, draw the orange charge across the plate as the violet pulse lands and stand clear, or dodge off the plate with the crystal fitted. A double can attract the charge and hold the plate. Restoring drainage pays 40 XP to each contestant once, even with creatures still standing.
 * **Share the room.** Press **J** to switch one connected controller between Jack and Duchess. Jack stays on the keyboard when player two takes over. With two pads, press **Menu** on the second to join or leave. Disconnecting it returns Duchess to the computer. Both players move, strike and dodge independently in the same 36° view. The [controls](../README.md#the-pump-gallery) follow the connected device.
 
 The [five original studies](pump-gallery/README.md) set the visual target. The playable room uses the same paintings, smaller Duchess, articulated pose sheets and a shared camera. A first visit with a mixed-skill pair is still needed to measure pace, recognition of the charge and legibility at couch distance.
@@ -72,7 +105,7 @@ Run `scripts/check` to drive both lifts through the desk, lose and retry with th
   Look in each run’s `Saved/Screenshots/Mac` for `NightBridge`, `NightRequest`, `NightQuestion` and `NightBuckets` at the bridge, and `NightInspect`, `NightStillWheel` and `NightBearing` at the machine. `NightClueResume` shows the remaining objective on restart. `NightGrate` shows where both leads converge.
 
   `NightChoose` shows the controls. Follow `NightScout`, `NightRing`, `NightReturn` and `NightChain` or `NightWinch`, `NightWind` and `NightBrake`. Compare `NightRising`, `NightOpen` and `NightCross` with `NightGallery` and the separate process’s `NightGalleryResume`.
-* `-GalleryTest` with `-SaveTest` drives both saved approaches in isolated slots. Check `GalleryEntry`, `GalleryPair`, `GalleryLane`, `GalleryEcho` (wheel route) and `GalleryRestart` in the run’s screenshots. The Mac tests use writable controller snapshots. They cannot establish Bluetooth reliability or input latency.
+* `-GalleryTest` with `-SaveTest` drives both saved approaches in isolated slots. Check `GalleryEntry`, `GalleryPair`, `RunIntake`, `RunNursery`, `RunScales`, `RunConfluence`, `GalleryLane`, `GalleryEcho` (wheel route) and `GalleryRestart` in the run’s screenshots. The Mac tests use writable controller snapshots. They cannot establish Bluetooth reliability or input latency.
 * `-PumpTest` starts while Jack is asleep, enters practice through the menu, loses, retries, clears all six waves, opens the chest and wakes Jack on return. It checks the final 35 scrap, the paused chapter clock and the untouched registration and story encounter.
 
 These frames show packaged Mac gameplay. The first fight ended with zero scrap. The independent run finished with 35 scrap at 2:26. The tests use scripted input and do not check a physical controller.

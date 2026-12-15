@@ -1166,6 +1166,21 @@ void ASnowHUD::DrawHUD()
             Row(270,true,XP.Jack);
             Row(465,false,XP.Duchess);
             Box(296,660,1080,1,{.14,.22,.28});
+            if (N.Drain.Rooms)
+                Label(FString::Printf(TEXT("Underworks    %d / 5        Tideglass    %d        Guard bonus    +%d"),
+                    N.Drain.Rooms+int(N.Drain.Stage==Drainage::Running),N.Drain.Shards(),N.Drain.Shards()),
+                    298,665,23,794,Ice);
+            if (N.Drain.Badges)
+            {
+                FString Honors;
+                for (int J=0; J<5; ++J)
+                    if (N.Drain.Badges&(1<<J))
+                    {
+                        if (!Honors.IsEmpty()) Honors+=TEXT("    /    ");
+                        Honors+=UTF8_TO_TCHAR(Drainage::Honors[J]);
+                    }
+                Label(Honors,298,738,22,1070,Gold);
+            }
             if (XP.Jack.Pump)
                 Label(TEXT("Lower houses drained    +40 XP each"),298,698,29,665,Gold);
             else if (XP.Jack.GainedLevel() || XP.Duchess.GainedLevel())
@@ -1305,7 +1320,8 @@ void ASnowHUD::DrawHUD()
             Hint(UTF8_TO_TCHAR(N.Objective()),350,67);
             if (Inside && !N.ShowGain)
                 Hint(FString::Printf(TEXT("%s    %s"),Use,N.Drain.Stage==Drainage::Running ?
-                    TEXT("Revisit pump gallery") : TEXT("Enter pump gallery")),836,868);
+                    TEXT("Revisit pump gallery") : N.Drain.Rooms==4 ? TEXT("Enter pump gallery") :
+                    N.Drain.Rooms ? TEXT("Continue the Underworks") : TEXT("Enter the Intake")),836,868);
             if (N.Time<5) Hint(FString::Printf(TEXT("%s   Walk      %s   Retry"),P->Pad ? TEXT("Stick") : TEXT("WASD"),RetryKey),1445,67);
             auto Here=N.Nearby(R);
             for (auto Spot:N.Spots())

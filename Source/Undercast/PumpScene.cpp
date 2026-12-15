@@ -41,7 +41,12 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input Key
     const bool Rehearse=FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SaveTest"))
         && FParse::Param(FCommandLine::Get(),TEXT("GalleryTest"));
     if (Exercising) ++DrillStep;
-    if (Rehearse) { ++GalleryStep; Dt=1./60; }
+    if (Rehearse)
+    {
+        ++GalleryStep;
+        Dt=GalleryStep>110 && Drill.Zone!=Spillway::Gallery &&
+            !FParse::Param(FCommandLine::Get(),TEXT("GalleryFilm")) ? .08 : 1./60;
+    }
 #else
     bool Toggle=false;
     constexpr bool Exercising=false, Rehearse=false;

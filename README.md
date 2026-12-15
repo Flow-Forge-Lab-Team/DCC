@@ -29,9 +29,9 @@ Press **Tab** then **E** during the chapter to try [The Sump](docs/sump.md), a s
 
 ### The Pump Gallery
 
-**Try the encounter now.** In a Mac development build press **Tab → G** at the title (controller **Menu → RB**). This preview starts with the scout route and its own equipment. **R** or **Y** returns without changing the chapter.
+**Try the five-room run.** In a Mac development build press **Tab → G** at the title (controller **Menu → RB**). This preview starts in the Intake with the scout route and its own equipment. Move to wake the pack. Use a lit valve with at least two hunters inside the dotted lane or defeat the whole pack. Break three seals and interact at the lit arch. **R** or **Y** returns without changing the chapter.
 
-**Continue the story.** After crossing the service passage, dismiss the award and press **E** or **A** at the gallery checkpoint. Your route determines how to prime the pump. Use **Q** or a shoulder button for gear, **E** or **A** to interact, **F** or **X** to strike and **Space** or **B** to dodge. Press **J** with one controller connected to hand Duchess to player two, or **Menu** on a second controller. The [gallery guide](docs/underworks.md#pump-gallery) covers the detour and pressure plate.
+**Continue the story.** After crossing the service passage, dismiss the award and press **E** or **A** at the gallery checkpoint. You resume at the next uncleared room. Your route determines how to prime the final pump. After losing all guard, use **E** or **A** to retry this room. Use **Q** or a shoulder button for gear, **E** or **A** to interact, **F** or **X** to strike and **Space** or **B** to dodge. Press **J** with one controller connected to hand Duchess to player two, or **Menu** on a second controller. The [gallery guide](docs/underworks.md#pump-gallery) covers the detour and pressure plate.
 
 ### The Spillway
 

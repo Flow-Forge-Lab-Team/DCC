@@ -47,7 +47,7 @@
         if (Menu)
         {
             Title=TEXT("Underworks");
-            Detail=FString::Printf(TEXT("%s    Pump Gallery preview    /    Separate from your story save"),
+            Detail=FString::Printf(TEXT("%s    Five-room preview    /    Separate from your story save"),
                 Pad ? Buttons.RB : TEXT("G"));
 #if PLATFORM_MAC && !UE_BUILD_SHIPPING
             const auto& Pads=Walker.Pads;
