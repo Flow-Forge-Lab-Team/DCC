@@ -39,6 +39,7 @@ struct NightExercise
         if (N.Scene==Q::End) return N.Time>1.8 ? Tap(false,5.5) : Q::Input{};
         if (N.Scene==Q::Reception && N.Scanning)
         {
+            Held=0; // Give the clerk's closing line a full read after the timed scan.
             auto Move=Walk(Q::RingX-R.X,Q::RingY-R.Y);
             return N.Scan==0 ? Move : Q::Input{};
         }

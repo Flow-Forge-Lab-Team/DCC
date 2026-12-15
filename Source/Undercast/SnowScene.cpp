@@ -76,7 +76,18 @@ void ASnowWalker::Tick(float Delta)
         {
             bool Film=FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
             if (!Film && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) StepTime=.08;
+            const bool TestPad=FParse::Param(FCommandLine::Get(),TEXT("NightPad"));
+            const bool Used=I.Use;
             I=Route.Next(Night,Story,StepTime);
+            if (Night.Scene==FNight::Reception)
+            {
+                // Queue the desk and dialogue presses through the real binding for the next tick.
+                const FKey Key=TestPad ? EKeys::Gamepad_FaceButton_Bottom : EKeys::E;
+                if (PC->IsInputKeyDown(Key)!=I.Use)
+                    PC->InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,Key,
+                        I.Use ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
+                I.Use=Used;
+            }
             if (Clock>300)
             {
                 UE_LOG(LogTemp,Error,TEXT("Night timeout in %d"),int(Night.Scene));
@@ -121,15 +132,24 @@ void ASnowWalker::Tick(float Delta)
                     if (!Night.Talking() && !Night.Scanning && Night.Nearby(Story)==FNight::Desk) Shot(18,TEXT("NightDesk"));
                     if (Night.Talking() && Night.Speech.size()==4 && Night.Scanning) Shot(19,TEXT("NightClerk"));
                     if (Night.Scanning && Night.Scan>1.6) Shot(20,TEXT("NightScan"));
-                    if (Night.Halted()) Shot(21,TEXT("NightRegistered"));
+                    if (Night.Companion==FNight::Property) Shot(21,TEXT("NightProperty"));
+                    if (Night.Companion==FNight::Contestant && Night.Talking())
+                    {
+                        auto Who=Night.Speech.front().Who;
+                        if (LastShot==21 && Who==FNight::Duchess) Shot(22,TEXT("NightDuchess"));
+                        if (LastShot==22 && Who==FNight::Jack) Shot(23,TEXT("NightReaction"));
+                        if (LastShot==23 && Who==FNight::Service) Shot(24,TEXT("NightIndependent"));
+                    }
+                    if (LastShot==24 && Night.Halted()) Shot(25,TEXT("NightRegistered"));
                     break;
                 default: break;
                 }
             }
-            if (Night.Halted() && LastShot==21) Done+=StepTime;
+            if (Night.Halted() && (Film || LastShot==25) && Pad==TestPad) Done+=StepTime;
             if (Done>1 && Painted && Night.Choice==FNight::Together)
             {
-                UE_LOG(LogTemp,Display,TEXT("Night test passed"));
+                UE_LOG(LogTemp,Display,TEXT("Night test passed (%s, two contestants)"),
+                    Pad ? TEXT("gamepad") : TEXT("keyboard"));
                 FPlatformMisc::RequestExit(false);
             }
         }
@@ -686,7 +706,7 @@ void ASnowHUD::DrawHUD()
         Box(0,694,1672,247,Ink);
         Box(0,694,1672,2,Ice);
         Label(TEXT("REGISTRATION"),836,723,34,1200,Ice,true);
-        Label(TEXT("Rule one: stay in the circle. The scanner turns toward Duchess."),836,772,43,1510,White,true);
+        Label(TEXT("Two contestants registered. Jack and Duchess."),836,772,43,1510,White,true);
         Label(P->Pad ? TEXT("To be continued     /     Y   Play again") :
             TEXT("To be continued     /     R   Play again"),836,860,27,1100,Gold,true);
         return;
@@ -697,15 +717,16 @@ void ASnowHUD::DrawHUD()
         const TCHAR* Alt=P->Pad ? TEXT("X") : TEXT("F");
         if (N.Talking())
         {
-            auto [Who,Words]=N.Speech.front();
-            bool Portrait=Who<=FNight::Operator || Who==FNight::Registrar;
+            auto [Who,Words,Hold]=N.Speech.front();
+            bool Portrait=Who<=FNight::Operator || Who==FNight::Registrar || Who==FNight::Duchess;
             float Left=Portrait ? 354 : 80;
             const TCHAR* Speakers[]={TEXT("JACK"),TEXT("WOMAN BY THE FIRE"),TEXT("DRIVER"),TEXT("PUBLIC SERVICE"),TEXT("BROADCAST"),
-                TEXT("REGISTRATION CLERK")};
+                TEXT("REGISTRATION CLERK"),TEXT("DUCHESS")};
             auto Color=Who==FNight::Service || Who==FNight::Registrar ? Ice : Gold;
             Box(0,733,1672,208,Ink);
             Box(0,733,1672,2,Color);
             if (Who==FNight::Jack) Tile(3,4,610,331,331,White);
+            if (Who==FNight::Duchess) Tile(2,10,646,331,331,White,.5,0,-.5,.5);
             if (Who==FNight::Woman || Who==FNight::Operator)
                 Tile(15,12,624,317,317,White,Who==FNight::Woman ? 0 : .5,.5,.5,.5);
             if (Who==FNight::Registrar) Paint(Clerk,12,624,317,317,White,0,.5,.5,.5);
@@ -719,7 +740,9 @@ void ASnowHUD::DrawHUD()
             }
             Label(Line.Left(Split),Left,804,36,1600-Left,White);
             if (Split<Line.Len()) Label(Line.Mid(Split+1),Left,852,36,1400-Left,White);
-            if (!N.Reunion) Label(FString(Use)+TEXT("   Next"),1470,887,25,160,Color);
+            if (Office && N.Companion!=FNight::Unregistered)
+                Label(FString(Alt)+TEXT("   Skip"),1470,845,25,160,Color);
+            if (!N.Reunion && !Hold) Label(FString(Use)+TEXT("   Next"),1470,887,25,160,Color);
         }
         else if (N.Screen==FNight::Decide)
         {

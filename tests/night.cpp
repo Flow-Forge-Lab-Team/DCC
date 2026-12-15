@@ -73,7 +73,7 @@ static bool starts(const char* text,const char* prefix)
     return true;
 }
 
-// Both lift routes reach one reception, keep the route and stop before the companion scan.
+// Both lift routes reach the same desk and keep the route through registration.
 static void reception(bool help,double dt)
 {
     Q n;
@@ -98,7 +98,7 @@ static void reception(bool help,double dt)
     }
     assert(entered && prompted && rule && n.Halted() && n.Misses==0);
     printf("Reception %s route at dt %.3f\n",help?"help":"solo",dt);
-    // Nothing moves on past the stop: no companion scan, no walking.
+    // Nothing moves on past the stop.
     SnowRescue before=r;
     for (int k=0;k<40;++k) n.Advance(r,.05,{1,1,true,true});
     assert(n.Halted() && n.Scene==Q::Reception && r.X==before.X && r.Y==before.Y && n.Spots().Count==2);
@@ -152,8 +152,72 @@ static void scanRule()
     assert(n.Talking() && n.Speech.front().Who==Q::Service && !n.Scanning);
 }
 
+static void companion()
+{
+    Q n;
+    SnowRescue r;
+    Q::Input use{0,0,true}, skip{0,0,false,true}, retry{0,0,false,false,true};
+    n.Choice=Q::Together;
+    n.Tester=n.Found=true;
+    n.Go(r,Q::Reception,Q::RingX,Q::RingY);
+    auto scan=[&] {
+        n.Advance(r,.05,use);
+        assert(n.Scanning);
+        for (int i=0;i<100 && n.Companion==Q::Unregistered;++i)
+            n.Advance(r,.05,n.Talking() ? use : Q::Input{});
+        assert(n.Registered && !n.Scanning && n.Companion==Q::Property);
+        assert(n.Talking() && n.Speech.front().Who==Q::Service);
+    };
+    scan();
+    n.Advance(r,.05,retry);
+    assert(!n.Registered && n.Companion==Q::Unregistered && !n.Talking());
+    assert(n.Choice==Q::Together && n.Tester && n.Found);
+    r.X=Q::RingX; r.Y=Q::RingY;
+    scan();
+    auto complete=[&](Q state) {
+        auto walker=r;
+        assert(state.Halted() && state.Registered && state.Companion==Q::Contestant);
+        assert(state.Choice==Q::Together && state.Tester && state.Found);
+        state.Advance(walker,2,{1,1,true,true});
+        assert(state.Halted() && state.Sound==Q::Silent);
+        state.Advance(walker,.05,retry);
+        assert(state.Scene==Q::Prologue && !state.Registered && state.Companion==Q::Unregistered);
+    };
+    Q fast=n;
+    fast.Advance(r,1,skip);
+    assert(fast.Sound==Q::Chord);
+    complete(fast);
+    n.Advance(r,.05,use);
+    assert(n.Companion==Q::Contestant && n.Sound==Q::Chord);
+    for (auto who : {Q::Duchess,Q::Jack})
+    {
+        assert(n.Talking() && n.Speech.front().Who==who);
+        for (auto action : {skip,retry})
+        {
+            Q interrupted=n;
+            interrupted.Advance(r,.05,action);
+            assert(interrupted.Sound==Q::Silent);
+            complete(interrupted);
+        }
+        // Rapid Next presses still leave time to see the speaker's reaction.
+        for (int i=0;i<10;++i)
+        {
+            n.Advance(r,.08,use);
+            assert(n.Talking() && n.Speech.front().Who==who && n.Sound==Q::Silent);
+        }
+        n.Advance(r,1,{});
+        n.Advance(r,.05,use);
+    }
+    assert(n.Talking() && n.Speech.front().Who==Q::Duchess);
+    n.Advance(r,.05,use);
+    assert(n.Talking() && n.Speech.front().Who==Q::Service);
+    n.Advance(r,.05,use);
+    complete(n);
+}
+
 int main()
 {
+    companion();
     aftermath();
     struct Case { double dt; int help, solo; };
     for (auto c : {Case{.08, 2232, 1522}, Case{1./24, 4235, 2877}, Case{1./60, 10505, 7146}})
