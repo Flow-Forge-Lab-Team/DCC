@@ -106,6 +106,8 @@ static void TestGallery()
     for (auto P:{G::Point{1357,439},G::Point{1450,228},G::Bench,G::Chain}) Walk(P);
     for (int I=0; I<60; ++I) Tick(false,{},false);
     assert(G::Gap(R.Cat.At,G::Chain)<105);
+    for (int I=0; I<90; ++I) Tick(false,{{-1,-1}},false);
+    assert(R.Jack.At.Y>=157 && G::Deck(R.Jack.At));
     for (int I=0; I<100; ++I) Tick(false,{{0,1},false,I==5},false);
     assert(R.Jack.At.Y<228);
     for (auto P:{G::Point{1450,228},G::Point{1357,439},G::Plate}) Walk(P);

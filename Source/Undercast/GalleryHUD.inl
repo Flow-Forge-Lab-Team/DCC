@@ -1,7 +1,8 @@
         using Room=PumpGallery;
         const bool Pad=W.Pad;
-        Text(Pad ? FString::Printf(TEXT("%s   Return"),JackPad.Y) : TEXT("R   Return    Tab   Menu"),1486,88,22,White);
-        Text(G.Preview ? TEXT("Preview   /   Unsaved") : Pad ? TEXT("Down   Hide HUD") : TEXT("H   Hide HUD"),173,94,22,White);
+        const FString Exit=Pad ? FString::Printf(TEXT("%s   Return"),JackPad.Y) : TEXT("R   Return    Tab   Menu");
+        if (Upper<.5f) Text(Exit,1486,88,22,White);
+        Text(Upper>=.5f ? Exit : G.Preview ? TEXT("Preview   /   Unsaved") : Pad ? TEXT("Down   Hide HUD") : TEXT("H   Hide HUD"),173,94,22,White);
         const auto Gem=G.Progress.Gem;
         FString Goal=Flow ? TEXT("The pumps are running") : G.Live ? TEXT("Hold the brass plate") :
             G.Scout ? TEXT("Follow Duchess’s lead   /   Pull the chain") : TEXT("Bypass the lock   /   Turn the red wheel");
@@ -27,5 +28,5 @@
                 Assist ? CatPad.A : Pad ? JackPad.A : TEXT("E"),Actions[Action]);
         }
         if (!G.Preview && W.Slot.Message==ChapterSlot::Notice::Failed) Hint=TEXT("Save failed   /   F5 to retry");
-        Text(Goal,836,49,29,White);
-        Text(Hint,836,86,24,Action!=Room::None ? Gold : Ice);
+        Text(Goal,836-216*Upper,49,29,White);
+        Text(Hint,836-216*Upper,86,24,Action!=Room::None ? Gold : Ice);

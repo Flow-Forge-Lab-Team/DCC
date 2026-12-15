@@ -64,6 +64,7 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
         G::Point Stops[]={{1357,439},{1450,228},G::Bench,{1450,228},{1357,439},{856,494},{560,472},G::Plate};
         if (Journey<8 && Go(Stops[Journey]))
         {
+            if (!Film && Journey==2) Shot(TEXT("GalleryWorkshop"));
             Keys.Use=Journey==2 || Journey==4 || Journey==6;
             if (Journey==7) { Keys.X=1; Keys.Y=.68; Button(EKeys::SpaceBar,true); }
             ++Journey;

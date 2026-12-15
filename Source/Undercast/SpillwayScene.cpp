@@ -67,7 +67,7 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     else Drill.Advance(Dt,One,Two,Second);
     double Close=std::clamp((655-Drill.Gap(Drill.Jack.At,Drill.Cat.At))/445,0.,1.);
     // Hold the full composition for steps, exits and warnings.
-    if (Drill.StoryRoom) Close=Drill.Live ? 0. : std::min(Close,.32);
+    if (Drill.StoryRoom) Close=Drill.Live || std::min(Drill.Jack.At.Y,Drill.Cat.At.Y)<310 ? 0. : std::min(Close,.32);
     Zoom+=(1+.14*Close-Zoom)*(1-exp(-3*Dt));
     auto Sound=[&](int Index,float Pitch) { UGameplayStatics::PlaySound2D(this,PumpEffects[Index],.54f,Pitch); };
     if (Drill.Notice>Was.Notice) Sound(Drill.Last==PumpGallery::Finish ? 5 : 2,1.1f);
@@ -249,6 +249,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     auto Marker=[&](const Spillway::Player& P,bool Cat,FLinearColor C) {
         float X=P.At.X,Y=P.At.Y;
         float H=Y-(Cat ? 66 : 139)-(P.Dodge ? 13 : 0);
+        if (G.StoryRoom) H=std::max(H,28.f);
         for (int Width : {7,3})
             for (int D : {-1,1})
                 for (int B : {-1,1})
@@ -480,7 +481,20 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     if (G.Hidden) return;
     Marker(G.Jack,false,Gold);
     Marker(G.Cat,true,Ice);
-    DrawTexture(DrillArt[8],L,Top,1672*S,941*S,0,0,1,1);
+    // The catwalk passes behind the upper-right vignette. Fade just that
+    // section of the HUD while either player climbs, including on a split.
+    const float Upper=G.StoryRoom ? std::clamp((321-std::min(G.Jack.At.Y,G.Cat.At.Y))/93,0.,1.) : 0;
+    if (!Upper) DrawTexture(DrillArt[8],L,Top,1672*S,941*S,0,0,1,1);
+    else
+    {
+        auto Banner=[&](float X,float Width,float Alpha) {
+            DrawTexture(DrillArt[8],L+X*S,Top,Width*S,160*S,X/1672,0,Width/1672,160.f/941,{1,1,1,Alpha});
+        };
+        Banner(0,814,1);
+        for (int J=0; J<16; ++J) Banner(814+10*J,10,1-Upper*(J+.5f)/16);
+        Banner(974,698,1-Upper);
+        DrawTexture(DrillArt[8],L,Top+160*S,1672*S,781*S,0,160.f/941,1,781.f/941);
+    }
     auto Text=[&](FString Str,float X,float Y,float Size,FLinearColor C) {
         auto* Font=GEngine->GetLargeFont();
         float Width,Height;

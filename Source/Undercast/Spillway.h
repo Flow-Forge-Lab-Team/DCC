@@ -83,7 +83,9 @@ struct Spillway
     static bool Deck(Point P)
     {
         auto [X,Y]=P;
-        if (X>=949 && X<=1525 && std::abs(Y-(.195*X-61))<=33) return true;
+        // The far end narrows under the arch. Keep feet inside the visible
+        // railing with enough headroom for Jack and his player marker.
+        if (X>=1000 && X<=1525 && Y>=157 && std::abs(Y-(.195*X-61))<=33) return true;
         if (Y>=216 && Y<=451 && std::abs(X-(1565-.48*Y))<=43) return true;
         double Back=std::max(287+.244*std::abs(X-841),
             X<510 ? 497.+(510-X)*.39 : X<608 ? 467. : X<706 ? 397. : 0.);
