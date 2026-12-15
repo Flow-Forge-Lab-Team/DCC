@@ -60,24 +60,28 @@ for (const auto& E : G.Enemies)
 constexpr float PlayerScale=.9f;
 const float JX=G.Jack.X, JY=G.Jack.Y;
 const bool Fallen=G.State==PumpRoom::Lost;
-const bool ActivePose=!Fallen && (G.Moving || G.Dodge>0 || G.Strike>0);
-// The sole advances 22cm per sample in the running pose bake.
+const int Stance=Fallen ? -1 : G.ActionFrame();
+const bool ActivePose=!Fallen && (G.Moving || Stance>=0);
+// The sole advances 22cm per sample in the running pose bake. Strike and
+// dodge columns follow the rule beats in PumpRoom, so the drawn wind-up,
+// contact and recovery match the frames where the simulation acts.
 int Frame=ActivePose ? int(G.Distance/(22*1.28*PlayerScale))%8 : Fallen ? 15 : 0;
-if (ActivePose && G.Dodge>0) Frame=G.Dodge>.20 ? 13 : G.Dodge>.07 ? 14 : 15;
-else if (ActivePose && G.Strike>0)
-    Frame=G.Strike>.29 ? 8 : G.Strike>.22 ? 9 : G.Strike>.15 ? 10 : G.Strike>.07 ? 11 : 12;
+if (Stance>=0) Frame=Stance;
 const int JackIndex=G.Facing*16+Frame;
 const uint8* Contacts=(ActivePose ? FightShadows : Shadows).GetData()+JackIndex*ShadowStride;
 Soft(JX,JY,134,60,Shade);
 if (G.Dodge>0)
 {
+    // Long bright streaks while the bound covers ground, short faint ones
+    // on landing. They stay at hip height, clear of the floor telegraphs.
+    const bool Leaping=G.DodgeBeat()==PumpRoom::Active;
     float A=G.Facing*PI/4, DX=cos(A), DY=sin(A);
     for (int J : {-1,0,1})
     {
         float X=JX-24*DY*J, Y=JY-28+24*DX*J*Foreshorten;
-        float Length=J ? 84 : 117;
+        float Length=(J ? 84 : 117)*(Leaping ? 1 : .6f);
         Line(X-33*DX,Y-33*DY*Foreshorten,X-Length*DX,Y-Length*DY*Foreshorten,
-            4,{.5,1,1,float(2*G.Dodge)});
+            Leaping ? 4 : 2,{.5,1,1,float(Leaping ? 2*G.Dodge : 4*G.Dodge)});
     }
 }
 for (int J=0; J<ShadowStride; J+=4)
@@ -90,16 +94,44 @@ for (int J=0; J<ShadowStride; J+=4)
 auto DrawJack = [&]() {
     const float Bob=ActivePose || Fallen ? 0 : 1.3*sin(2.7*T);
     const FLinearColor Dye=!Fallen && G.Hurt>.92 ? FLinearColor(1,.32,.24) : White;
-    Tile(ActivePose ? 19 : 17,JX-128*PlayerScale,JY-259*PlayerScale-Bob,
+    // A confirmed hit shoves the sprite away from its source for a moment.
+    const float Shove=Fallen ? 0 : 20*FMath::Max(0.f,float(G.Hurt-(G.HurtDuration-.3))/.3f);
+    const float BodyX=JX+Shove*float(G.Knock.X), BodyY=JY+Shove*Foreshorten*float(G.Knock.Y);
+    Tile(ActivePose ? 19 : 17,BodyX-128*PlayerScale,BodyY-259*PlayerScale-Bob,
          256*PlayerScale,320*PlayerScale,Dye,Frame/16.f,G.Facing/8.f,1/16.f,1/8.f);
-    if (G.Strike>.06 && G.Strike<.25 && !Fallen)
+    const auto Swing=Fallen ? PumpRoom::Idle : G.StrikeBeat();
+    if (Swing==PumpRoom::Windup)
     {
-        float Blend=(.25-G.Strike)/.19;
-        // The hit lands at .22 seconds remaining, level with the spark.
-        float A=G.Aim-.675f+(G.Strike-.22f)*6;
-        float R=PumpRoom::Reach*(.65f+.35f*Blend);
-        Arc(JX,JY-55,R,A,1.35,8,{1,.48,.09,1-Blend});
-        Arc(JX,JY-55,R-4,A+.25f,.85,4,{1,.92,.58,1-Blend});
+        // Wind-up: a gathering glint at the drawn-back hand, aimed at the target.
+        const float Draw=float((G.StrikeTime-G.Strike)/(G.StrikeTime-G.StrikeContact));
+        const float HX=JX-30*float(cos(G.Aim)), HY=JY-92-30*Foreshorten*float(sin(G.Aim));
+        Soft(HX,HY,18+34*Draw,18+34*Draw,{1,.6,.2,.35f+.5f*Draw});
+        Soft(HX,HY,8+10*Draw,8+10*Draw,White);
+    }
+    else if ((Swing==PumpRoom::Active || Swing==PumpRoom::Recovery) && G.Strike>.06)
+    {
+        // Contact then recovery. The full arc and spark appear only when the
+        // strike removed health; a swing at nothing leaves a thin grey trace.
+        const float Blend=float((G.StrikeContact-G.Strike)/(G.StrikeContact-.06));
+        const float A=G.Aim-.675f+float(G.Strike-G.StrikeContact)*6;
+        const float R=PumpRoom::Reach*(.65f+.35f*Blend);
+        if (G.Impact>0 || G.Miss<=0)
+        {
+            Arc(JX,JY-55,R,A,1.35,Swing==PumpRoom::Active ? 10 : 6,{1,.48,.09,1-Blend});
+            Arc(JX,JY-55,R-4,A+.25f,.85,4,{1,.92,.58,1-Blend});
+        }
+        else Arc(JX,JY-55,R,A,1.35,3,{.62,.66,.74,.55f*(1-Blend)});
+    }
+    if (G.Evade>0 && !Fallen)
+    {
+        // A dodge turned a threat away: a cool ring opens around the torso.
+        const float U=1-float(G.Evade/G.EvadeTime);
+        Arc(BodyX,BodyY-62,48+44*U,0,2*PI,3+3*(1-U),{.5,1,1,.9f*(1-U)});
+        for (int J=0; J<6; ++J)
+        {
+            const float Spin=J*PI/3+U*1.8f, Out=56+56*U;
+            Soft(BodyX+Out*cos(Spin),BodyY-62+Out*Foreshorten*sin(Spin),14,14,{.7,1,1,1-U});
+        }
     }
     if (G.Healing>0 && !Fallen)
         for (int J=0; J<9; ++J)
@@ -138,7 +170,12 @@ auto DrawEnemy = [&](const PumpRoom::Enemy& E) {
         FLinearColor Coat=E.Flash>.06 ? FLinearColor(1,.35,.29) : White;
         if (Cross) Coat.A=.57f;
         if (Warn && !Fallen && !Cross) Soft(X,Y-55,236,186,Tint);
-        Piece(Maw ? 0 : 1,X,Y+14-Bob,Maw ? 130 : 108,H,Right,Coat,Tilt);
+        // Hit reaction: knocked back along the blow, squashed and tipped away.
+        // Only the sprite moves; the gauge and distraction mark stay put.
+        const float Jolt=float(E.Recoil/PumpRoom::RecoilTime);
+        const float KX=X+18*Jolt*float(E.Knock.X), KY=Y+18*Jolt*Foreshorten*float(E.Knock.Y);
+        Tilt+=10*Jolt*(E.Knock.X<0 ? -1 : 1);
+        Piece(Maw ? 0 : 1,KX,KY+14-Bob,(Maw ? 130 : 108)*(1+.08f*Jolt),H*(1-.1f*Jolt),Right,Coat,Tilt);
         if (Fallen) return;
         // Lift the gauge out of Jack's silhouette as a maw rushes through.
         float Bar=Y-H-25;

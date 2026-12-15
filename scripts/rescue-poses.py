@@ -192,19 +192,28 @@ def fight_pose(frame, sign):
         return ((86, 82, 83, 87)[i % 4], 12, (sign*10, y, lift),
                 (sign*6, 17*swing-8, -22), (sign*2, 25*swing+14, -20+17*swing))
     if frame < 13:
-        # Brace, draw back, extend, follow through and gather.
+        # Guard, wind-up, contact, follow-through and recovery, matching the
+        # strike beats in PumpRoom.h. The fist cocks back by the head while
+        # the torso leans away, then the whole body drops into a long lunge
+        # with the arm level at shoulder height on the contact frame.
         i = frame - 8
-        drive = (0, -.25, 1, .72, .18)[i]
-        y = (14, 16, 33, 33, 20)[i]
+        drive = (-.2, -.6, 1.1, .8, .25)[i]
+        y = (16, 18, 35, 34, 22)[i]
         if sign > 0:
-            elbow, hand = (9, 40*drive-14, -17), (-6, 44*drive+11, -2-19*drive)
+            elbow, hand = (((8, 6, -28), (-4, 26, -8)), ((12, -26, -14), (4, -12, 8)),
+                           ((6, 30, -6), (-4, 62, -10)), ((4, 26, -14), (-8, 52, -22)),
+                           ((10, 6, -27), (0, 24, -14)))[i]
         else:
             elbow, hand = (-7, 14-25*drive, -20), (3, 34-24*drive, -4-18*drive)
-        return ((86, 81, 79, 78, 84)[i], 5+14*drive, (sign*16, -sign*y, 0), elbow, hand)
-    # A low lateral bound. Both shoes clear the floor through the middle.
+        return ((84, 80, 77, 78, 84)[i], (2, -3, 22, 17, 8)[i], (sign*16, -sign*y, 0), elbow, hand)
+    # Launch, airborne bound and a wide braced landing. Both shoes clear the
+    # floor in the middle; the landing spreads the stance and arms for balance
+    # so recovery reads differently from the protected bound.
     i = frame - 13
-    fore = sign * (18, 38, 32)[i]
-    return ((72, 82, 68)[i], (16, 28, 19)[i], (sign*13, fore, (0, 17, 0)[i]),
+    if i == 2:
+        return (66, 10, (sign*21, sign*14, 0), (sign*20, 6, -14), (sign*30, 22, -18))
+    fore = sign * (22, 40)[i]
+    return ((72, 86)[i], (22, 32)[i], (sign*14, fore, (0, 20)[i]),
             (sign*13, -fore*.55, -18), (sign*16, 12-fore, -28))
 
 

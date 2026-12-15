@@ -26,6 +26,16 @@ Duchess picks a nearby pursuer and draws it away. The blue marks show which crea
 
 After the sixth wave, open the north chest for ten more scrap. A clean sweep is 35. Try another starting formation with R. The room resets every run.
 
+## Reading a fight
+
+Each strike has three beats. In the **wind-up** Jack draws his fist back by his head and a gold glint gathers at the hand. On **contact** he lunges with the arm level. A full orange arc and a spark appear only when the blow removes health. The creature then flashes, is shoved back along the blow and squashes briefly. Its health bar and Duchess's blue mark stay in place. A swing that reaches nobody leaves a thin grey trace and no reaction. In **recovery** Jack gathers back to guard while the arc fades.
+
+A dodge is protected for its whole length. Long cyan streaks show the bound and short faint ones show the wide, braced landing. If the dodge carries Jack through a charge or a spore burst that would have hurt him, a cyan ring opens around his body. A hit pushes Jack away from its source and leaves the health just lost as a pale segment on his gauge. Another threat cannot hurt him again until the red wash fades. These effects are drawn at body height, so charge lanes and spore rings on the floor stay visible. Sprites with the same footing always draw in the same order: machinery, chest, Jack, Duchess, then creatures.
+
+### Motion review
+
+Packaged Mac captures for this section are pending. They will come from `scripts/mac --test` and a `-DumpMovie` run of the same route. The `-PumpTest` route now also saves `PumpWindup`, a strike before contact, and `PumpEvade`, the first dodge that turns away a threat. `PumpAttack` now waits for a strike that lands.
+
 ## Packaged Mac playtest
 
 [Watch a fight in the packaged game](sump/Sump.mp4). The silent 22-second clip uses 528 consecutive 1280 × 720 frames at 24 fps. Watch the end of wave two, the south pump choice and the start of wave three. The recording predates a controller-only label change from Menu to Pause. It shows keyboard prompts throughout. These are separate, unedited 1920 × 1080 game captures.

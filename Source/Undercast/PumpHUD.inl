@@ -57,6 +57,9 @@
     const float Life=237.f*G.Health/G.MaxHealth;
     Box(144,69,Life,15,G.Healing>0 ? Mint : Coral);
     Box(144,69,Life,3,{1,.91,.68,.56});
+    // The health a confirmed hit just removed lingers as a pale segment.
+    if (G.Hurt>0 && G.Healing<=0 && G.Wound>0)
+        Box(144+Life,69,237.f*G.Wound/G.MaxHealth,15,{1,.91,.68,.85f*float(G.Hurt/G.HurtDuration)});
     for (int J=1; J<4; ++J) Box(143+237*J/4,69,2,15,Ink);
 
     const bool Drawing=G.Lure>0;
