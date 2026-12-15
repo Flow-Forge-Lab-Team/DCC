@@ -29,4 +29,30 @@ Both routes send inventory and equipment presses through Unreal’s player contr
 
 ## Tuning
 
-[Equipment.h](../Source/Undercast/Equipment.h) defines the one jacket (`opening.jacket`), its fixed owner, `BaseConstitution` and `JacketBonus`. The game derives Constitution from the equipped flag. Changing the flag never creates another item. The choice lasts for this chapter run only.
+[Equipment.h](../Source/Undercast/Equipment.h) defines Jack’s outerwear slot, `BaseConstitution`, `JacketBonus` and `OilskinBonus`. The game derives Constitution from the coat in that slot.
+
+## Earned equipment in the pump gallery
+
+Open the [service passage](underworks.md#service-passage) with Duchess or the handwheel. In the gallery, press **I** or **B** for progress, then **F** or **X** to see the pump keeper’s offer. Jack can take an **Uncommon** oilskin with a green rain cape and brass trim.
+
+| While viewing the offer | Keyboard | Gamepad |
+| --- | --- | --- |
+| Accept and store the oilskin | E | A |
+| Decline for this playthrough | F | X |
+| Decide later | I | B |
+
+Accepting leaves Jack in his current outfit. Press **E** or **A** again to equip the coat shown, or remove it if already worn. **F** or **X** switches the comparison between the two coats. Close with **I** or **B** to see Jack in the gallery. If you decline, only the jacket remains available.
+
+| Jack’s outfit | Constitution |
+| --- | --- |
+| Thermal shirt | 12 |
+| Winter jacket | 14 |
+| Keeper’s oilskin | 16 |
+
+One coat replaces the other. [Levels](progression.md) and practice scrap have no effect on this slot. The [checkpoint](saves.md) records a decision in `landing.oilskin` as `declined`, `stored` or `worn`. Earlier gallery saves and postponed offers omit the field. Resume to find the same offer under progress.
+
+### Packaged evidence
+
+Run `scripts/mac --test` to compare the simulated gamepad scout route (accept and equip) with the keyboard winch route (decline). Both use isolated save slots. Look for `NightOffer` on both routes, then `NightStored` and `NightEquippedOilskin` or `NightDeclined`. Compare `NightOutfit` with `NightGalleryResume` after restarting. The test checks the selected coat, Constitution and both XP records across processes.
+
+The local `DCC/equipment/FLO-5272/comparison.html` pairs the [opening freight lift](art-direction.md#opening-visual-benchmark) with the gallery at 1920 × 1080 per frame. The teal cape and gold hem stay distinct against the wet stone, with Duchess visible on Jack’s shoulder. The silhouette and foot shadows match the opening well enough for this interaction. The cape has flatter shading than the painted surroundings, and the trim looks softer in the enlarged inventory view.

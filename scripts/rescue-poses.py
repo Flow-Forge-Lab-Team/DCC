@@ -17,7 +17,7 @@ from mathutils import Vector as V
 root = Path(sys.argv[-1])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-high = indoor = False
+high = indoor = oilskin = False
 N = 11
 cols = 16
 scene.render.engine = "CYCLES"
@@ -360,6 +360,10 @@ def draw(frame, d, entry=None, fight=False):
             ],
             [coat, coat, coat, rust, coat, seam, rust],
         )
+        if oilskin:
+            # Brass binding on both sleeves follows the forearm through each stride.
+            tube([(hand - arm * t, r, r) for t, r in [(16, 9.7), (13, 9.4), (11, 9), (10, 9)]],
+                 [warm, dark, warm])
         blob(hand + arm * 6, (4.8, 4, 6) if arm.z < 0 else (4.5, 5.1, 5), skin)
         blob(hand + arm * 4 + V((-sign * 3, 3, 0)), (2, 2.6, 3), skin)
         if reach and sign == 1:
@@ -412,6 +416,12 @@ def draw(frame, d, entry=None, fight=False):
             line((0, lean * .8 - 18, h + 35), (sign * 21, lean * .85 - 11, h + 38), 1.2, seam)
             line((0, lean * .8 - 18, h + 36), (sign * 21, lean * .85 - 11, h + 39), 0.6, warm)
         band(0, lean, [(h + 48, 12, 10), (h + 53, 16, 12), (h + 56, 17, 12)], [dark, rust])
+    if oilskin:
+        # Flared storm skirt and a rain cape over the shoulder seams.
+        band(0, 0, [(h-16, 28, 21), (h-14, 28, 21), (h-11, 27, 20), (h+10, 24, 19)],
+             [dark, warm, coat], 16)
+        band(0, lean, [(h+36, 34, 20), (h+37, 34, 20), (h+40, 33, 20),
+                       (h+48, 31, 19), (h+54, 16, 14)], [dark, warm, coat, coat], 16)
     z = h + 72
     y = lean + 3 + 4 * crouch
     for j in range(7):
@@ -473,7 +483,8 @@ bpy.ops.render.render(write_still=True)
 # The entry descent and the standalone courtyard keep the original lens.
 # Reproject each walking pose from its geometry for the higher chapter view.
 high = True
-for sheet in ("Overhead", "Thermal", "ThermalWalk", "Fight", "ThermalFight"):
+for sheet in ("Overhead", "Thermal", "ThermalWalk", "Fight", "ThermalFight", "Oilskin"):
+    oilskin = sheet == "Oilskin"
     indoor = sheet.startswith("Thermal")
     barefoot = sheet == "Thermal"
     # Add idle and fallen poses with clogs in the last row. All contacts
@@ -487,6 +498,8 @@ for sheet in ("Overhead", "Thermal", "ThermalWalk", "Fight", "ThermalFight"):
     if indoor:
         jacket = dark, rust, coat, seam, warm
         dark, rust, coat, seam, warm = "88664f", "b78e68", "dbbd97", "9d7754", "ffdeb5"
+    if oilskin:
+        dark, rust, coat, seam, warm = "0d2431", "126365", "24a597", "105057", "ffcc61"
     for row in range(N):
         for colno in range(cols):
             if row == 8:

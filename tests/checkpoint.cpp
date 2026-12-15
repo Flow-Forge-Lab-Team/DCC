@@ -539,8 +539,60 @@ static void progressRestore()
     printf("Legacy progress passed (isolated slot, repeated restores, both gallery routes, desk reset)\n");
 }
 
+static void oilskinRestore()
+{
+    using Offer=Equipment::Offer;
+    constexpr auto oil=Equipment::Coat::Oilskin;
+    const Q::Input use{0,0,true}, alt{0,0,false,true}, bag{0,0,false,false,false,true};
+    const std::string old="undercast-checkpoint=2\nchapter=opening\nplace=landing\nrescue=caught\n"
+        "route=alone\nseen=yes\ndressed=yes\ntester=no\nprint=no\nfound=yes\nmet=yes\ndiagram=yes\n"
+        "powered=yes\nregistered=yes\nopening.jacket=yes\nlanding.clues=both\n";
+    CP parsed;
+    assert(CP::Read(old+"landing.oilskin=stored\nend\n",parsed)==E::Inconsistent);
+    const auto through=old+"landing.passage=bypassed\n";
+    assert(CP::Read(through+"landing.oilskin=worn\nend\n",parsed)==E::Inconsistent);
+    assert(CP::Read(through+"landing.oilskin=lost\nend\n",parsed)==E::OutOfRange);
+    assert(CP::Read(through+"landing.oilskin=declined\nlanding.oilskin=stored\nend\n",parsed)==E::Malformed);
+    const auto dir=std::filesystem::temp_directory_path()/("undercast-oilskin-"+
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    assert(std::filesystem::create_directory(dir));
+    for (bool take:{true,false})
+    {
+        const std::string text=through+"end\n";
+        std::ofstream(dir/"opening.sav",std::ios::binary)<<text;
+        Q n; SnowRescue r;
+        ChapterSlot slot;
+        auto press=[&](Q::Input i){ slot.Advance(n,r,Dt,i); slot.Save(n,false); };
+        auto restart=[&](Offer choice,int con){
+            n={}; slot={};
+            slot.Open(dir,"oilskin");
+            press(use);
+            assert(n.Scene==Q::Landing && n.Screen==Q::Walk && n.Gear.Decision()==choice);
+            assert(n.Gear.Constitution()==con && n.Gear.Equipped(oil)==(con==16) && n.Gear.Equipped()==(con==14));
+            assert(n.Progress()==Progression::AfterFight(Progression::BrakeBypass));
+            press(bag); press(alt);
+            assert(n.Viewing==(choice==Offer::Declined ? Q::Page::Jacket : Q::Page::Oilskin));
+        };
+        restart(Offer::Pending,14);
+        assert(CP::Snapshot(n)==text);
+        restart(Offer::Pending,14);
+        press(take ? use : alt);
+        if (!take) { restart(Offer::Declined,14); continue; }
+        restart(Offer::Accepted,14);
+        press(use);
+        restart(Offer::Accepted,16);
+        press(use);
+        restart(Offer::Accepted,12);
+        press(alt); press(use);
+        restart(Offer::Accepted,14);
+    }
+    std::filesystem::remove_all(dir);
+    printf("Gallery save passed (earlier save, unresolved, declined, stored, worn and removed)\n");
+}
+
 int main()
 {
+    oilskinRestore();
     progressRestore();
     localSaves();
     routes();
