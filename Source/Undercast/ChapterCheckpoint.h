@@ -30,6 +30,7 @@ struct ChapterCheckpoint
     bool Rescued = false, Seen = false, Dressed = false, Tester = false, Print = false;
     bool Found = false, Met = false, Diagram = false, Powered = false;
     bool Registered = false, Jacket = false;
+    bool HeardRequest = false, InspectedWheel = false;
     bool operator==(const ChapterCheckpoint&) const = default;
 
     static constexpr int Version = 2;
@@ -78,6 +79,7 @@ struct ChapterCheckpoint
         const bool PastLift = Place == Q::Reception || Place == Q::Landing;
         if ((Registered && !PastLift) || ((Jacket || Place == Q::Landing) && !Registered)) return false;
         if (PastLift && !(Met && Decided && (Powered || Route == Q::Together))) return false;
+        if (Place != Q::Landing && (HeardRequest || InspectedWheel)) return false;
         if (AtHome) return Route == Q::Unknown && !Print && !Found && !Met && !Diagram && !Powered;
         if (!Seen || !Dressed) return false;
         if (!Found && (Place != Q::Ash || Route != Q::Unknown || Met)) return false;
@@ -103,6 +105,7 @@ struct ChapterCheckpoint
         C.Seen = N.Seen; C.Dressed = N.Dressed; C.Tester = N.Tester; C.Print = N.Print;
         C.Found = N.Found; C.Met = N.Met; C.Diagram = N.Diagram; C.Powered = N.Powered;
         C.Registered = N.Registered; C.Jacket = N.Gear.Equipped();
+        C.HeardRequest = N.HeardRequest; C.InspectedWheel = N.InspectedWheel;
         if (!C.Consistent()) return std::nullopt;
         return C;
     }
@@ -118,6 +121,12 @@ struct ChapterCheckpoint
         for (const auto& F : Flags)
         {
             Out += '\n'; Out += F.Key; Out += '='; Out += this->*F.Field ? "yes" : "no";
+        }
+        // Absence means no investigation yet, including earlier version 2 saves.
+        if (HeardRequest || InspectedWheel)
+        {
+            Out += "\nlanding.clues=";
+            Out += !HeardRequest ? "wheel" : !InspectedWheel ? "keeper" : "both";
         }
         Out += "\nend\n";
         return Out;
@@ -145,7 +154,7 @@ struct ChapterCheckpoint
 
         ChapterCheckpoint C;
         enum : unsigned { KChapter = 1u << std::size(Flags), KPlace = KChapter << 1,
-                          KRescue = KPlace << 1, KRoute = KRescue << 1 };
+                          KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1 };
         constexpr unsigned All = KChapter | KPlace | KRescue | KRoute | ((1u << std::size(Flags)) - 1);
         unsigned Keys = 0;
         std::string_view Body = Text.substr(HeadEnd + 1, Text.size() - HeadEnd - Trailer.size());
@@ -175,6 +184,13 @@ struct ChapterCheckpoint
                 Bit = KRescue; C.Rescued = Value == "caught";
                 if (!C.Rescued && Value != "pending") Bad = E::OutOfRange;
             }
+            else if (Key == "landing.clues")
+            {
+                Bit = KClues;
+                C.HeardRequest = Value == "keeper" || Value == "both";
+                C.InspectedWheel = Value == "wheel" || Value == "both";
+                if (!C.HeardRequest && !C.InspectedWheel) Bad = E::OutOfRange;
+            }
             else if (Key == "route")
             {
                 Bit = KRoute; Bad = E::OutOfRange;
@@ -195,7 +211,7 @@ struct ChapterCheckpoint
             if (Bad) return *Bad;
             Keys |= Bit;
         }
-        if (Keys != All) return E::Malformed;
+        if ((Keys & All) != All) return E::Malformed;
         if (!C.Consistent()) return E::Inconsistent;
         Out = C;
         return E::None;
@@ -213,6 +229,7 @@ struct ChapterCheckpoint
         N.Scene = C.Place; N.Choice = C.Route;
         N.Seen = C.Seen; N.Dressed = C.Dressed; N.Tester = C.Tester; N.Print = C.Print;
         N.Found = C.Found; N.Met = C.Met; N.Diagram = C.Diagram; N.Powered = C.Powered;
+        N.HeardRequest = C.HeardRequest; N.InspectedWheel = C.InspectedWheel;
         if (N.Powered) std::copy(std::begin(Q::Targets), std::end(Q::Targets), N.Wheels.begin());
         // Retry on a completed desk would replay the chapter. Spawn first,
         // then restore both contestants without triggering the clerk again.

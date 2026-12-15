@@ -376,6 +376,55 @@ static void landingSave(const std::filesystem::path& dir,bool help)
     assert(!CP::Snapshot(n));
 }
 
+static void investigationSave(const std::filesystem::path& dir,bool keeperFirst)
+{
+    CP c;
+    c.Place=Q::Landing;
+    c.Route=keeperFirst ? Q::Together : Q::Alone;
+    c.Rescued=c.Seen=c.Dressed=c.Found=c.Met=c.Registered=true;
+    c.Diagram=c.Powered=!keeperFirst;
+    const auto old=c.Write();
+    assert(old.find("landing.clues")==std::string::npos);
+    std::filesystem::create_directory(dir);
+    std::ofstream(dir/"opening.sav",std::ios::binary)<<old;
+    auto open=[&](Q& n,SnowRescue& r) {
+        ChapterSlot slot;
+        slot.Open(dir,"investigation");
+        assert(slot.Status==ChapterSlot::State::Ready);
+        slot.Advance(n,r,Dt,{0,0,true});
+        assert(n.Scene==Q::Landing && !n.Talking() && n.Choice==c.Route);
+        return slot;
+    };
+    Q n; SnowRescue r;
+    auto slot=open(n,r);
+    assert(!n.HeardRequest && !n.InspectedWheel);
+    NightExercise route;
+    for (int step=0;step<2;++step)
+    {
+        const auto target=n.Goal();
+        for (int i=0;i<500 && !n.Talking();++i) n.Advance(r,Dt,route.Next(n,r,Dt));
+        assert(n.Talking() && !CP::Capture(n));
+        slot.Save(n,true);
+        Q before; SnowRescue spawn;
+        open(before,spawn);
+        assert(before.Goal()==target);
+        n.Advance(r,Dt,{0,0,false,true});
+        slot.Save(n,false);
+        n={};
+        slot=open(n,r);
+        assert(n.HeardRequest==(keeperFirst || step) && n.InspectedWheel==(!keeperFirst || step));
+        assert(n.Goal()==(step ? Q::Passage : keeperFirst ? Q::Waterwheel : Q::Resident));
+        n.Interact(r,target);
+        assert(n.Speech.size()==1);
+        n.Advance(r,Dt,{0,0,true});
+    }
+    const auto complete=CP::Snapshot(n).value();
+    CP parsed;
+    assert(CP::Read(with(complete,"place","reception"),parsed)==E::Inconsistent);
+    assert(CP::Read(with(complete,"landing.clues","other"),parsed)==E::OutOfRange);
+    assert(CP::Read(complete.substr(0,complete.size()-4)+"landing.clues=wheel\nend\n",parsed)==E::Malformed);
+}
+
 static void localSaves()
 {
     namespace fs=std::filesystem;
@@ -387,6 +436,8 @@ static void localSaves()
     localFailures(dir/"failures");
     landingSave(dir/"landing-gate",true);
     landingSave(dir/"landing-lift",false);
+    investigationSave(dir/"keeper-first",true);
+    investigationSave(dir/"wheel-first",false);
     fs::remove_all(dir);
     printf("Local save tests passed (two routes, registration, gear, restart, failed and protected writes)\n");
 }
