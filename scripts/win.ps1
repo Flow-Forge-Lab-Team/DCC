@@ -82,8 +82,7 @@ function Invoke-SmokeTest {
         [string]$Executable,
         [string]$LogPath,
         [string[]]$Arguments,
-        [string]$ExpectedLine,
-        [switch]$CheckMaterialFallback
+        [string]$ExpectedLine
     )
     $allArgs = @($Arguments) + @("-abslog=$LogPath")
     $argLine = Join-WinArgs $allArgs
@@ -96,11 +95,9 @@ function Invoke-SmokeTest {
     if (-not (Test-Path -LiteralPath $LogPath)) {
         throw "Smoke test ($ExpectedLine) produced no log file at $LogPath."
     }
-    if ($CheckMaterialFallback) {
-        $fallback = Select-String -LiteralPath $LogPath -Pattern 'Failed to compile Material|Invalid shader map ID'
-        if ($null -ne $fallback) {
-            throw "Packaged material fell back to a default shader. Log: $LogPath"
-        }
+    $fallback = Select-String -LiteralPath $LogPath -Pattern 'Failed to compile Material|Invalid shader map ID'
+    if ($null -ne $fallback) {
+        throw "Packaged material fell back to a default shader. Log: $LogPath"
     }
     $matched = Select-String -LiteralPath $LogPath -SimpleMatch $ExpectedLine
     if ($null -eq $matched) {
@@ -261,7 +258,7 @@ if ($Test) {
         -ExpectedLine 'Apartment test passed'
     Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'portrait.log') `
         -Arguments @('-ApartmentTest', '-PortraitTest', '-unattended', '-windowed', '-ResX=1440', '-ResY=900', '-NoSplash', '-NoSound') `
-        -ExpectedLine 'Portrait test passed' -CheckMaterialFallback
+        -ExpectedLine 'Portrait test passed'
     Invoke-SmokeTest -Executable $TestExe -LogPath (Join-Path $Session 'night.log') `
         -Arguments @('-NightTest', '-unattended', '-windowed', '-ForceRes', '-ResX=1920', '-ResY=1080', '-NoSplash', '-NoSound') `
         -ExpectedLine 'Night test passed'
