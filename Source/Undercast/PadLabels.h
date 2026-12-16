@@ -6,12 +6,12 @@
 // Names follow the same physical positions as the extended gamepad inputs.
 struct PadLabels
 {
-    const TCHAR *A, *B, *X, *Y, *LB, *RB, *Menu;
+    const TCHAR *A, *B, *X, *Y, *LB, *RB, *Menu, *Power;
     static PadLabels For(bool PlayStation)
     {
         if (PlayStation)
-            return {TEXT("✕"),TEXT("○"),TEXT("□"),TEXT("△"),TEXT("L1"),TEXT("R1"),TEXT("Options")};
-        return {TEXT("A"),TEXT("B"),TEXT("X"),TEXT("Y"),TEXT("LB"),TEXT("RB"),TEXT("Menu")};
+            return {TEXT("✕"),TEXT("○"),TEXT("□"),TEXT("△"),TEXT("L1"),TEXT("R1"),TEXT("Options"),TEXT("R2")};
+        return {TEXT("A"),TEXT("B"),TEXT("X"),TEXT("Y"),TEXT("LB"),TEXT("RB"),TEXT("Menu"),TEXT("RT")};
     }
     static PadLabels Current() { return For(SpillwayPad::CurrentPlayStation()); }
 

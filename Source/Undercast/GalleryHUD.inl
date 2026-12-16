@@ -76,8 +76,8 @@
         auto Color=Hit || G.Guard()<=2 ? FLinearColor(1,.27,.11) : Ice;
         Text(FString::Printf(TEXT("Guard   %d / %d"),G.Guard(),G.Capacity()),543,850,24,Color);
         Text(FString::Printf(TEXT("Tideglass   %d"),G.Progress.Shards()),1135,850,24,Gold);
-        for (int J=0; J<G.Capacity(); ++J)
-            DrawRect(J<G.Guard() ? Color : FLinearColor(.19,.2,.3),L+S*(543+17*(J-.5*G.Capacity())),
-                Top+868*S,14*S,4*S);
+        DrawRect(Ink,L+410*S,Top+865*S,266*S,16*S);
+        DrawRect({.14,.03,.037},L+413*S,Top+868*S,260*S,10*S);
+        DrawRect({.96,.035,.06},L+413*S,Top+868*S,260*S*G.Guard()/G.Capacity(),10*S);
         Text(Goal,836-216*Upper,49,29,White);
         Text(Hint,836-216*Upper,86,24,Action!=Room::None ? Gold : Ice);

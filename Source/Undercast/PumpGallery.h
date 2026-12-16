@@ -174,7 +174,7 @@ struct PumpGallery : Spillway
             }
             else if (!Cleared && !Live)
             {
-                auto Moving=[](Input I){ return PumpRoom::Length(I.Stick)>.01 || I.Attack || I.Dodge; };
+                auto Moving=[](Input I){ return PumpRoom::Length(I.Stick)>.01 || I.Attack || I.Dodge || I.Power; };
                 Live=Moving(One) || (Pair && Moving(Two));
             }
             if (A==Flush) Spray=1.5;

@@ -50,12 +50,14 @@ void SpillwayPads::Read(int Frame)
             auto* P=First.extendedGamepad;
             auto* Q=Other.extendedGamepad;
             [P.buttonMenu setValue:(Frame>=6 && Frame<=9) || Frame==600 || (Frame>=671 && Frame<674)];
-            [P.buttonB setValue:Frame==14 || Frame==324 || Frame==466 || Frame==648];
+            [P.rightTrigger setValue:Frame>=708 && Frame<=733];
+            [P.leftThumbstickButton setValue:(Frame>=738 && Frame<742) || Frame==746];
+            [P.buttonB setValue:Frame==748 || Frame==14 || Frame==324 || Frame==466 || Frame==648];
             [P.dpad.yAxis setValue:(Frame>=55 && Frame<=57) || Frame==643 ? -1 : 0];
-            [P.leftThumbstick.xAxis setValue:(Frame>=34 && Frame<42) || (Frame>=362 && Frame<430) ||
+            [P.leftThumbstick.xAxis setValue:Frame>=738 && Frame<750 ? -1 : (Frame>=34 && Frame<42) || (Frame>=362 && Frame<430) ||
                 (Frame>=466 && Frame<500) ? 1 : Frame>=613 && Frame<624 ? -1 : 0];
-            [P.leftThumbstick.yAxis setValue:Frame>=34 && Frame<42 ? -.16 : Frame>=362 && Frame<430 ? -1 : 0];
-            [P.buttonX setValue:Frame==65 || Frame==136 || Frame==205 || Frame==284 || Frame==626 || Frame==719];
+            [P.leftThumbstick.yAxis setValue:Frame>=738 && Frame<750 ? -.34 : Frame>=34 && Frame<42 ? -.16 : Frame>=362 && Frame<430 ? -1 : 0];
+            [P.buttonX setValue:Frame==65 || Frame==136 || Frame==205 || Frame==284 || Frame==626 || Frame==789];
             [P.buttonY setValue:Frame==644];
             [P.rightShoulder setValue:Frame==117 || Frame==186 || Frame==265 || Frame==645];
             [Q.buttonMenu setValue:(Frame>=30 && Frame<=33) || Frame==351 || Frame==571];
@@ -103,7 +105,8 @@ void SpillwayPads::Read(int Frame)
             Next.FilterStick();
             Next.Held=Pad::Menu*P.buttonMenu.pressed | Pad::A*P.buttonA.pressed | Pad::B*P.buttonB.pressed |
                 Pad::X*P.buttonX.pressed | Pad::Y*P.buttonY.pressed | Pad::Left*P.leftShoulder.pressed |
-                Pad::Right*P.rightShoulder.pressed | Pad::ToggleHUD*P.dpad.down.pressed;
+                Pad::Right*P.rightShoulder.pressed | Pad::ToggleHUD*P.dpad.down.pressed |
+                Pad::Sprint*P.leftThumbstickButton.pressed | Pad::Power*P.rightTrigger.pressed;
             Next.Pressed=Next.Held & ~Prev.Held;
         }
         One=A;

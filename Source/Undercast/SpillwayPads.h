@@ -6,7 +6,7 @@
 // Keep the owners stable if macOS changes enumeration order on reconnect.
 struct SpillwayPad
 {
-    enum Button { Menu=1, A=2, B=4, X=8, Y=16, Left=32, Right=64, ToggleHUD=128 };
+    enum Button { Menu=1, A=2, B=4, X=8, Y=16, Left=32, Right=64, ToggleHUD=128, Power=256, Sprint=512 };
     uintptr_t Device=0;
     double Horizontal=0, Vertical=0;
     // Remove drift by radius, keeping the bearing intact close to an axis.

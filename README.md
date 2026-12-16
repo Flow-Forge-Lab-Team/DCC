@@ -21,9 +21,11 @@ These documents describe the approved design. The [DCC project](https://linear.a
 
 ## Current build
 
-Run `scripts/try main` after merge. [The Last Quiet Night](docs/night.md) opens at 2:17 a.m. Press E to [resume](docs/saves.md) or wake Jack on the first run. Investigate the open window, collect his jacket and clogs and follow Duchess. Hold S to come down the stairs. Explore with WASD, interact with E, use F for the alternate action and R to retry the current area. Escape quits. On a controller use the left stick and the bottom, left and top face buttons respectively.
+On Mac, run `scripts/try main` after merge. On Windows, open PowerShell at the root of an up-to-date clone and run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\try.ps1 main`. The Windows build uses Git, Unreal Engine 5.8, Blender 5.2 LTS and Visual Studio with Game development with C++ and the Windows SDK. If the default scratch path contains spaces, set `$env:DCC_SCRATCH` to a writable path without spaces. The script prints the path to `Undercast.exe`. Keep the staged Windows folder together to replay that build.
 
-After registering both contestants, use **I** to choose Jack’s outfit and **E** to enter [the first Underworks encounter](docs/underworks.md). Press E again when ready. Hold F to strike, press Space to dodge and Q to heal.
+[The Last Quiet Night](docs/night.md) opens at 2:17 a.m. Press E to [resume](docs/saves.md) or wake Jack on the first run. Investigate the open window, collect his jacket and clogs and follow Duchess. Hold S to come down the stairs. Explore with WASD, interact with E, use F for the alternate action and R to retry the current area. Escape quits. On a controller use the left stick and the bottom, left and top face buttons respectively.
+
+After registering both contestants, use **I** to choose Jack’s outfit and **E** to enter [the first Underworks encounter](docs/underworks.md). Press E again when ready. Tap F to strike, press G for power, Space to roll and Q to heal. Hold Shift to sprint or click the left stick to toggle sprint.
 
 **Which mode am I in?** Open the playtest menu with Tab, Menu or Options. Press the same button again to resume the current room. The three extras start fresh when selected. Their gear and rewards stay in that mode.
 
@@ -36,7 +38,7 @@ After registering both contestants, use **I** to choose Jack’s outfit and **E*
 
 **After the lift puzzle**, walk up and left from the control box to the marked doors. Press E, A or ✕ there. The staff pass also works at the doors. **At the waterwheel landing**, hear the keeper’s request and inspect the wheel, then follow the gold trail to the grate. [Both ways through](docs/underworks.md#service-passage) are available.
 
-Jack, Duchess and the announcers speak at selected moments. The other conversations are text only. All clips play locally. Press the interact button for the next line.
+Story conversations and room introductions play locally with captions. Press interact to advance a conversation, even if the recording is still playing. Menus and control hints are text only.
 
 ### The Pump Gallery
 
@@ -46,7 +48,7 @@ Jack, Duchess and the announcers speak at selected moments. The other conversati
 
 ### The Spillway
 
-Open the practice menu from the title or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. Each hit removes gold health segments. Every third consecutive hit does extra damage. At zero the target disappears and returns after 2.8 seconds. A miss or getting caught breaks your own streak.
+Open the practice menu from the title or during the chapter in the Mac development build. The chapter pauses. One Cindermaw charges down the orange arrows. Six other creatures pulse when their inner rings reach the rim. A hit shortens the red bar above the creature. Every third consecutive hit does extra damage. At zero the target disappears and returns after 2.8 seconds. A miss or getting caught breaks your own streak.
 
 **Pair controllers on the Mac.** Put each supported gamepad in pairing mode and open [System Settings → Bluetooth](https://support.apple.com/en-us/111099). Connect each pad and return to the game. Press Tab, Menu or Options. The cyan line shows how many extended gamepads the game sees.
 
@@ -61,8 +63,10 @@ The game shows each player's own button symbols. DualShock 4 and DualSense use P
 | Action | Jack on keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |
 | Move and face | WASD | Left stick | Left stick |
-| Strike or pounce | F | X | □ |
-| Dodge | Space | B | ○ |
+| Sprint | Hold Shift | Click LS to toggle | Click L3 to toggle |
+| Quick strike or pounce | Tap or hold F | X | □ |
+| Power strike (Jack) | G | RT | R2 |
+| Forward roll or cat dodge | Space | B | ○ |
 | Jack changes gear | Q or E | LB or RB | L1 or R1 |
 | Jack hides or restores the HUD | H | D-pad down | D-pad down |
 | Jack resets with current gear | R | Y | △ |
@@ -70,6 +74,8 @@ The game shows each player's own button symbols. DualShock 4 and DualSense use P
 | Hand Duchess back to the AI | J with one pad | Menu on Duchess’s pad | Options on Duchess’s pad |
 
 **Try the trick.** From reset, move Jack down-right toward the lower Bellcap. When the arrows appear, dodge right and keep moving clear of the purple ring. The charge follows the locked path. If the pulse catches the moving Cindermaw, stars appear over it until it gets back up. This earns a separate crossfire count. Neither companion actions nor the trick itself spend Jack’s streak.
+
+**Try both strikes.** Tap for one quick hit or hold for repeat attacks. Press the trigger once for a slower strike with a gold wind-up and two points of base damage. Roll after contact to cut the recovery short. Aim with the stick before you roll. Shared guard and enemy health use continuous red bars.
 
 **Compare the four loadouts.** Try the sword, mace, greatsword and warhammer against the same target, then hide the HUD and compare the motion, trail and sound. The room keeps running. Gear changes wait until the current action ends.
 

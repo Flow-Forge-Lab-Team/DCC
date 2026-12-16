@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 tests/voices.py
 cxx=${CXX:-c++}
 flags=(-std=c++20 -O2 -Wall -Wextra -Werror -ISource/Undercast -Itests)
 hash_files() {

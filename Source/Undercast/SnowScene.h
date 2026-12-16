@@ -33,6 +33,7 @@ public:
     Equipment PreviewGear;
     SpillwayPads Pads;
     bool InDrill=false, Second=false;
+    bool Sprint=false, CatSprint=false;
     const CastLine* RoomLine=nullptr;
     double FocusX = 1200, FocusY = 680, Zoom = 1;
 private:

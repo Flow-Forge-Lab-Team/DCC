@@ -61,12 +61,14 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
     constexpr int DrillStep=0;
 #endif
 #if PLATFORM_MAC
-    const bool HadPrimary=Pads.One.Device!=0;
+    const auto Primary=Pads.One.Device;
+    const bool HadPrimary=Primary!=0;
     if (Exercising || !FApp::IsUnattended()) Pads.Read(DrillStep);
 #if !UE_BUILD_SHIPPING
     if (Rehearse && GalleryStep>=34 && GalleryStep<=71)
         Pads.Read(GalleryStep==71 ? 9 : GalleryStep==39 ? 30 : 20);
 #endif
+    if (Primary!=Pads.One.Device) Sprint=CatSprint=false;
     if (HadPrimary!=bool(Pads.One.Device) && (Menu || InDrill)) Pad=Pads.One.Device!=0;
 #endif
 #if !UE_BUILD_SHIPPING
@@ -165,6 +167,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
         bool(Pads.One.Pressed&SpillwayPad::Right) : Press(EKeys::Gamepad_RightShoulder)));
     if (Toggle || Menu)
     {
+        Sprint=CatSprint=false;
         if (Toggle) Menu=!Menu;
         else if (Preview || KeyboardPair || Keys.Alt || Keys.Use || Keys.Bag)
         {
@@ -209,6 +212,17 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
 #else
     if (Toggle && InDrill) Keys.Retry=true;
 #endif
+    const bool Native=Pads.One.Device || Pads.Two.Device;
+    const bool Click=Native ? bool(Pads.One.Pressed&SpillwayPad::Sprint) : Press(EKeys::Gamepad_LeftThumbstick);
+    const bool Trigger=Native ? bool(Pads.One.Pressed&SpillwayPad::Power) : Press(EKeys::Gamepad_RightTrigger);
+    if (Keys.Retry || (!InDrill && !InRoom && !OnFloor && (Night.Talking() || Night.Screen!=QuietNight::Walk)))
+        Sprint=CatSprint=false;
+    else if (Click) Sprint=!Sprint;
+    if (InDrill && Second && (Pads.Two.Pressed&SpillwayPad::Sprint)) CatSprint=!CatSprint;
+    Keys.Sprint=Sprint || PC.IsInputKeyDown(EKeys::LeftShift) || PC.IsInputKeyDown(EKeys::RightShift);
+    Keys.Power=Trigger || Press(EKeys::G);
+    if (Click || Trigger) Pad=true;
+    if (Press(EKeys::G) || Press(EKeys::LeftShift) || Press(EKeys::RightShift)) Pad=false;
     if (!InDrill && !InRoom && Night.Scene==QuietNight::Landing && Night.PassageBy!=QuietNight::Blocked
         && Night.Screen==QuietNight::Walk && !Night.ShowGain && !Night.Talking() && Keys.Use && !Keys.Retry)
     {
@@ -236,7 +250,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
     PumpRoom::Input Input{Keys.X,Keys.Y,
         Keys.Alt || PC.IsInputKeyDown(EKeys::F) || PC.IsInputKeyDown(EKeys::Gamepad_FaceButton_Left),
         Press(EKeys::SpaceBar)||Press(EKeys::Gamepad_FaceButton_Right),Keys.Use,
-        Press(EKeys::Q)||Press(EKeys::Gamepad_LeftShoulder),Keys.Retry};
+        Press(EKeys::Q)||Press(EKeys::Gamepad_LeftShoulder),Keys.Retry,Keys.Power,Keys.Sprint};
 #if !UE_BUILD_SHIPPING
     if (Test && (Input.X!=Expected.X || Input.Y!=Expected.Y || Input.Attack!=Expected.Attack ||
         Input.Dodge!=Expected.Dodge || Input.Use!=Expected.Use || Input.Heal!=Expected.Heal ||
@@ -264,7 +278,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
     auto Sound=[&](USoundWave* Clip,float Volume,float Pitch=1){
         UGameplayStatics::PlaySound2D(this,Clip,Volume,Pitch);
     };
-    if (Room.Dodge>Was.Dodge || Room.Strike>Was.Strike) Sound(PumpEffects[1],.48f,Room.Dodge>0 ? .76f : 1.18f);
+    if (Room.Dodge>Was.Dodge || Room.Strike>Was.Strike) Sound(PumpEffects[1],.48f,Room.Dodge>0 ? .76f : Room.Power ? .85f : 1.18f);
     if (Room.Hurt>Was.Hurt) Sound(PumpEffects[3],.95f);
     if (Room.Evade>0 && Was.Evade<=0) Sound(PumpEffects[1],.36f,1.6f);
     if (Room.Healing>Was.Healing) Sound(Effects[QuietNight::High],.6f);
@@ -350,7 +364,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
         if (Room.State==PumpRoom::Lost) Shot(2,TEXT("PumpLoss"));
         if (PumpRoute.Retried && Room.Run>0)
         {
-            if (Room.Dodge>0) Shot(3,TEXT("PumpDodge"));
+            if (Room.Dodge>.10 && Room.Dodge<=.21) Shot(3,TEXT("PumpDodge"));
             if (!Room.Alive() && Room.Wave==1) Shot(4,TEXT("PumpChoice"));
             if (Room.Wave>=2 && Room.Lure>0) Shot(5,TEXT("PumpCat"));
             if (Room.Wave>=3 && Room.Impact>0 && Was.Impact<=0 && Room.Strike>0) Shot(6,TEXT("PumpAttack"));
@@ -372,7 +386,7 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
     if (Art.Num()==19)
     {
         const FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Fight.bin");
-        if (!FFileHelper::LoadFileToArray(FightShadows,*File) || FightShadows.Num()!=128*ShadowStride)
+        if (!FFileHelper::LoadFileToArray(FightShadows,*File) || FightShadows.Num()!=384*ShadowStride)
             UE_LOG(LogTemp,Fatal,TEXT("Missing or invalid run poses"));
         LoadIllustration(TEXT("Fight"));
         LoadIllustration(TEXT("Sump"));
@@ -380,6 +394,8 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         LoadIllustration(TEXT("Duchess"),824);
         LoadIllustration(TEXT("Voice"),144);
         LoadIllustration(TEXT("ThermalFight"));
+        LoadIllustration(TEXT("Tumble"));
+        LoadIllustration(TEXT("ThermalTumble"));
     }
     const auto& G=Walker.InRoom ? Walker.Practice : Walker.Night.Encounter;
     const bool Story=G.IsStory() && !Walker.Menu;

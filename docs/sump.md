@@ -7,8 +7,10 @@ Choose **Sump survival** with **Tab → E** or **Menu → A**. Survive six waves
 | Open or dismiss the development menu | Tab | Menu |
 | Enter or restart from the menu, operate pump, open chest | E | Bottom face (A) |
 | Return to story from the menu | F | Left face (X) |
-| Run | WASD | Left stick |
-| Strike the nearest creature in reach | Hold F | Hold X |
+| Move | WASD | Left stick |
+| Sprint | Hold Shift | Click left stick to toggle |
+| Quick strike | Tap or hold F | X / □ |
+| Power strike | G | RT / R2 |
 | Dodge in the direction of travel or facing | Space | Right face (B) |
 | Drink a tonic | Q | Left shoulder (LB) |
 | Retry immediately, including after victory or defeat | R | Top face (Y) |
@@ -30,9 +32,9 @@ After the sixth wave, open the north chest for ten more scrap. A clean sweep is 
 
 ## Reading a fight
 
-Each strike has three beats. In the **wind-up** Jack draws his fist back by his head and a gold glint gathers at the hand. On **contact** he lunges with the arm level. A full orange arc and a spark appear only when the blow removes health. The creature then flashes, is shoved back along the blow and squashes briefly. Its health bar and Duchess's blue mark stay in place. A swing that reaches nobody leaves a thin grey trace and no reaction. In **recovery** Jack gathers back to guard while the arc fades.
+Quick strikes land after 0.10 seconds. A power strike takes 0.25 seconds to connect, deals two damage and releases a gold ring on a hit. A held trigger fires once. In the **wind-up** Jack draws his fist back by his head and a gold glint gathers at the hand. On **contact** he lunges with the arm level. A full orange arc and a spark appear only when the blow removes health. The creature then flashes, is shoved back along the blow and squashes briefly. Its health bar and Duchess's blue mark stay in place. A swing that reaches nobody leaves a thin grey trace and no reaction. In **recovery** Jack gathers back to guard while the arc fades.
 
-A dodge is protected for its whole length. Long cyan streaks show the bound and short faint ones show the wide, braced landing. If the dodge carries Jack through a charge or a spore burst that would have hurt him, a cyan ring opens around his body. A hit pushes Jack away from its source and leaves the health just lost as a pale segment on his gauge. Another threat cannot hurt him again until the red wash fades. These effects are drawn at body height, so charge lanes and spore rings on the floor stay visible. Sprites with the same footing always draw in the same order: machinery, chest, Jack, Duchess, then creatures.
+A dodge is protected for its whole length. Jack springs into a forward roll and plants his feet over 0.44 seconds. The cyan streaks shorten as he lands. If the dodge carries Jack through a charge or a spore burst that would have hurt him, a cyan ring opens around his body. A hit pushes Jack away from its source and leaves the health just lost as a pale segment on his gauge. Another threat cannot hurt him again until the red wash fades. These effects are drawn at body height, so charge lanes and spore rings on the floor stay visible. Sprites with the same footing always draw in the same order: machinery, chest, Jack, Duchess, then creatures.
 
 ### Motion review
 
@@ -70,6 +72,6 @@ The smoke test took 133 seconds of simulated play to win with analog movement an
 
 The two new original ImageGen studies are [Sump.png](../Art/Rescue/Sump.png) and [Works.png](../Art/Rescue/Works.png). The first is a steep downward view of a flooded brass pump station with an open slate floor, center drain, fan gate, culverts, lanterns, copper pipes and luminous fungi. The transparent sheet puts the orange armored scavenger and violet rooted mushroom above the red valve and locked chest. Restore the Git originals to preserve the cutout boundaries. The painting maps to 2400 × 1500 floor coordinates. Pump collision radii, attack ranges and strides use the same 0.766 depth factor as the 50-degree Blender view.
 
-The [existing cast](rescue.md#sources-and-recovery) supplies the portraits, head views and cat poses. The [Blender script](../scripts/rescue-poses.py) generates Fight.png with eight directions, eight run frames, five strike frames and three dodge frames per direction. Each cell has 51 ground samples in Fight.bin. Rebuild them together. The [audio recipe](../scripts/apartment-materials.py) adds a piston loop, rush, clank, impact and two attack cues from original tones and noise. The game runs offline without Blender or the editor.
+The [existing cast](rescue.md#sources-and-recovery) supplies the portraits, head views and cat poses. The [Blender script](../scripts/rescue-poses.py) generates Fight.png with 24 directions, eight run poses and eight strike poses per direction. The two Tumble sheets store 20 roll poses per direction for the jacket and thermal shirt. Each cell has 51 ground samples in Fight.bin. Rebuild them together. The [audio recipe](../scripts/apartment-materials.py) adds a piston loop, rush, clank, impact and two attack cues from original tones and noise. The game runs offline without Blender or the editor.
 
 From a clean checkout, verify `shasum -a 256 -c docs/sump/sources.sha256`, then follow the [Mac prerequisites](../M0.md#run-locally) and run the checks above. A fresh export on 2026-12-13 matched all nine sources.

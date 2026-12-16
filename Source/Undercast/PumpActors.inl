@@ -63,11 +63,12 @@ const bool Fallen=G.State==PumpRoom::Lost;
 const int Stance=Fallen ? -1 : G.ActionFrame();
 const bool ActivePose=!Fallen && (G.Moving || Stance>=0);
 // The sole advances 22cm per sample in the running pose bake. Strike and
-// dodge columns follow the rule beats in PumpRoom, so the drawn wind-up,
+// roll poses follow the rule beats in PumpRoom, so the drawn wind-up,
 // contact and recovery match the frames where the simulation acts.
 int Frame=ActivePose ? int(G.Distance/(22*1.28*PlayerScale))%8 : Fallen ? 15 : 0;
 if (Stance>=0) Frame=Stance;
-const int JackIndex=G.Facing*16+Frame;
+const int HeadingRow=SnowRescue::PoseRow(G.Heading.X,G.Heading.Y);
+const int JackIndex=(ActivePose ? HeadingRow : G.Facing)*16+Frame;
 const uint8* Contacts=(ActivePose ? FightShadows : Shadows).GetData()+JackIndex*ShadowStride;
 Soft(JX,JY,134,60,Shade);
 if (G.Dodge>0)
@@ -75,7 +76,7 @@ if (G.Dodge>0)
     // Long bright streaks while the bound covers ground, short faint ones
     // on landing. They stay at hip height, clear of the floor telegraphs.
     const bool Leaping=G.DodgeBeat()==PumpRoom::Active;
-    float A=G.Facing*PI/4, DX=cos(A), DY=sin(A);
+    float DX=G.Heading.X, DY=G.Heading.Y;
     for (int J : {-1,0,1})
     {
         float X=JX-24*DY*J, Y=JY-28+24*DX*J*Foreshorten;
@@ -84,7 +85,7 @@ if (G.Dodge>0)
             Leaping ? 4 : 2,{.5,1,1,float(Leaping ? 2*G.Dodge : 4*G.Dodge)});
     }
 }
-for (int J=0; J<ShadowStride; J+=4)
+for (int J=0; !G.Dodge && J<ShadowStride; J+=4)
 {
     const float Z=Contacts[J+2], D=3*Contacts[J+3]+.17f*Z;
     const float X=JX+1.28f*PlayerScale*(Contacts[J]-128)+Z*.32f;
@@ -98,9 +99,19 @@ auto DrawJack = [&]() {
     const float Shove=Fallen ? 0 : 20*FMath::Max(0.f,float(G.Hurt-(G.HurtDuration-.3))/.3f);
     const float BodyX=JX+Shove*float(G.Knock.X), BodyY=JY+Shove*Foreshorten*float(G.Knock.Y);
     const bool Thermal=Story && !Walker.Night.Gear.Equipped();
-    const float Rows=Thermal ? 9.f : 8.f;
-    const int Col=Thermal && !ActivePose ? G.Facing+(Fallen ? 8 : 0) : Frame;
-    const int Row=Thermal && !ActivePose ? 8 : G.Facing;
+    if (G.Dodge && !Fallen)
+    {
+        // The tuck is a separate unarmed bake from the high camera.
+        constexpr float Scale=2*PlayerScale;
+        Tile(Thermal ? 26 : 25,BodyX-96*Scale,BodyY-122.5f*Scale,
+             192*Scale,192*Scale,Dye,PumpRoom::RollFrame(G.Dodge)/20.f,
+             Spillway::Bearing(G.Heading)/24.f,1/20.f,1/24.f);
+        return;
+    }
+    const float Rows=Thermal ? 26.f : 24.f;
+    const int Extra=Fallen ? 24+G.Facing : HeadingRow;
+    const int Col=Thermal && !ActivePose ? Extra%16 : Frame;
+    const int Row=Thermal && !ActivePose ? 24+Extra/16 : HeadingRow;
     Tile(Thermal ? 24 : ActivePose ? 19 : 17,BodyX-128*PlayerScale,BodyY-259*PlayerScale-Bob,
          256*PlayerScale,320*PlayerScale,Dye,Col/16.f,Row/Rows,1/16.f,1/Rows);
     const auto Swing=Fallen ? PumpRoom::Idle : G.StrikeBeat();
@@ -109,6 +120,7 @@ auto DrawJack = [&]() {
         // Wind-up: a gathering glint at the drawn-back hand, aimed at the target.
         const float Draw=float((G.StrikeTime-G.Strike)/(G.StrikeTime-G.StrikeContact));
         const float HX=JX-30*float(cos(G.Aim)), HY=JY-92-30*Foreshorten*float(sin(G.Aim));
+        if (G.Power) Soft(JX,JY-83,175,190,{1,.34,.04,.6f*Draw});
         Soft(HX,HY,18+34*Draw,18+34*Draw,{1,.6,.2,.35f+.5f*Draw});
         Soft(HX,HY,8+10*Draw,8+10*Draw,White);
     }
@@ -121,6 +133,7 @@ auto DrawJack = [&]() {
         const float R=PumpRoom::Reach*(.65f+.35f*Blend);
         if (G.Impact>0 || G.Miss<=0)
         {
+            if (G.Power) Arc(JX,JY,76+125*Blend,0,2*PI,9,{1,.63,.15,1-Blend});
             Arc(JX,JY-55,R,A,1.35,Swing==PumpRoom::Active ? 10 : 6,{1,.48,.09,1-Blend});
             Arc(JX,JY-55,R-4,A+.25f,.85,4,{1,.92,.58,1-Blend});
         }
@@ -184,8 +197,9 @@ auto DrawEnemy = [&](const PumpRoom::Enemy& E) {
         // Lift the gauge out of Jack's silhouette as a maw rushes through.
         float Bar=Y-H-25;
         if (FMath::Abs(X-JX)<84 && Bar>JY-198 && Bar<JY+14) Bar=JY-198;
-        Box(X-38,Bar,76,11,Ink);
-        Box(X-35,Bar+3,70.f*E.HP/E.MaxHP,5,Tint);
+        Box(X-39,Bar,78,13,Ink);
+        Box(X-36,Bar+3,72,7,{.14,.03,.037});
+        Box(X-36,Bar+3,72.f*E.HP/E.MaxHP,7,{.96,.035,.06});
         if (E.Distracted) Arc(X,Bar-13,6,0,2*PI,3,Ice);
     }
     if (E.Flash>0)

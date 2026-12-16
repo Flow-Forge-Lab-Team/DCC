@@ -4,6 +4,37 @@
 #include <cstdio>
 using Q=QuietNight;
 
+static void dialogue()
+{
+    Q n;
+    SnowRescue r;
+    n.Go(r,Q::Tree,284,708);
+    assert(!n.Dialogue(r));
+    r.X=920; r.Y=550;
+    assert(n.Dialogue(r)==&NightCast::Tree0);
+    n.Advance(r,.04,{0,0,true});
+    assert(n.Dialogue(r)==&NightCast::Tree1);
+    n.Advance(r,1.8,{});
+    assert(n.Dialogue(r)==&NightCast::Tree2);
+    n.Say(Q::Jack,NightCast::Wake);
+    n.Say(Q::Duchess,NightCast::Grate);
+    assert(n.Dialogue(r)==&NightCast::Wake);
+    n.Advance(r,.05,{0,0,true});
+    assert(n.Dialogue(r)==&NightCast::Grate);
+    n.Companion=Q::Contestant;
+    n.Advance(r,.05,{0,0,false,true});
+    assert(!n.Talking() && n.Dialogue(r)==&NightCast::Tree2);
+    n.Go(r,Q::Underworks,0,0);
+    n.Encounter=PumpRoom::FirstFloor();
+    assert(n.Dialogue(r)==&NightCast::Mark);
+    n.Encounter.State=PumpRoom::Playing;
+    assert(!n.Dialogue(r));
+    n.Encounter.State=PumpRoom::Lost;
+    assert(n.Dialogue(r)==&NightCast::Retry);
+    n.Encounter.State=PumpRoom::Won;
+    assert(n.Dialogue(r)==&NightCast::Clear);
+}
+
 static void play(bool help,double dt,int expectedSteps)
 {
     Q n;
@@ -292,6 +323,8 @@ static void inventory()
     assert(n.Screen==Q::Walk && n.Talking());
     n.Advance(r,.05,{0,0,false,true}); // Skip straight to the clerk's card.
     assert(n.Halted());
+    const auto* Clerk=n.Dialogue(r);
+    assert(Clerk && Clerk->Words && !n.Gear.Equipped());
     const double time=n.Time;
     auto before=r;
     n.Advance(r,.5,bag);
@@ -302,6 +335,7 @@ static void inventory()
     assert(n.Gear.Equipped());
     n.Advance(r,.5,bag);
     assert(n.Halted() && n.Screen==Q::Walk && n.Time==time && n.Choice==Q::Alone);
+    assert(n.Dialogue(r) && n.Dialogue(r)!=Clerk);
     assert(r.X==before.X && r.Y==before.Y && r.Time==before.Time && r.Facing==before.Facing);
     n.Advance(r,.05,{});
     assert(n.Time>time);
@@ -413,8 +447,8 @@ static void investigation()
         auto approach=[&](Q::Action target) {
             for (auto spot:n.Spots()) if (spot.Id==target)
             {
-                n.Advance(r,std::abs(spot.X-r.X)/185.,{spot.X>r.X?1.:-1.,0});
-                n.Advance(r,std::abs(spot.Y-r.Y)/(185.*.766),{0,spot.Y>r.Y?1.:-1.});
+                n.Advance(r,std::abs(spot.X-r.X)/Q::WalkSpeed,{spot.X>r.X?1.:-1.,0});
+                n.Advance(r,std::abs(spot.Y-r.Y)/(Q::WalkSpeed*.766),{0,spot.Y>r.Y?1.:-1.});
             }
             assert(n.Nearby(r)==target && n.Clear(r.X,r.Y));
             n.Advance(r,.08,use);
@@ -708,6 +742,7 @@ static void privateReactions()
             earned.Jack.Passage=mechanical ? Reaction::Admiration : Reaction::Amusement;
             if (!mechanical) earned.Duchess.Passage=Reaction::Delight;
             assert(n.Audiences()==earned && n.Achievement() && n.Announcement());
+            assert(n.Dialogue(r)==(mechanical ? &NightCast::BrakeAward : &NightCast::ScoutAward));
             for (auto dismiss:{use,skip,retry,Q::Input{}})
             {
                 auto again=n;
@@ -737,6 +772,7 @@ int main()
     landing(false);
     underworks(true);
     underworks(false);
+    dialogue();
     jacketOwnership();
     inventory();
     equipmentRoute(true);
@@ -745,7 +781,7 @@ int main()
     courtyardWalk();
     aftermath();
     struct Case { double dt; int help, solo; };
-    for (auto c : {Case{.08, 2041, 1494}, Case{1./24, 3871, 2829}, Case{1./60, 9606, 7025}})
+    for (auto c : {Case{.08, 1928, 1426}, Case{1./24, 3653, 2694}, Case{1./60, 9070, 6689}})
     {
         play(true,c.dt,c.help);
         play(false,c.dt,c.solo);
@@ -808,7 +844,7 @@ int main()
             }
             assert(station.Powered && station.Speech.front().Voice==&NightCast::Lift);
             station.Advance(r,.05,use);
-            assert(station.Talking() && !station.Speech.front().Voice);
+            assert(station.Talking() && station.Speech.front().Voice && station.Speech.front().Who==Q::Service);
             station.Advance(r,.05,use);
         }
         assert(station.Goal()==Q::Lift && station.Nearby(r)==Q::Panel);

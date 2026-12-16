@@ -1,4 +1,4 @@
-"""Render a 16 x 11 orthographic pose atlas for SnowScene.cpp, in centimetres.
+"""Render orthographic pose atlases for SnowScene.cpp, in centimetres.
 
 Each of the first eight rows turns 45 degrees clockwise from screen right. Columns are rest,
 ten stride phases, three reach poses and two crouches. The contact point
@@ -206,15 +206,13 @@ def fight_pose(frame, sign):
         else:
             elbow, hand = (-7, 14-25*drive, -20), (3, 34-24*drive, -4-18*drive)
         return ((84, 80, 77, 78, 84)[i], (2, -3, 22, 17, 8)[i], (sign*16, -sign*y, 0), elbow, hand)
-    # Launch, airborne bound and a wide braced landing. Both shoes clear the
-    # floor in the middle; the landing spreads the stance and arms for balance
-    # so recovery reads differently from the protected bound.
-    i = frame - 13
-    if i == 2:
-        return (66, 10, (sign*21, sign*14, 0), (sign*20, 6, -14), (sign*30, 22, -18))
-    fore = sign * (22, 40)[i]
-    return ((72, 86)[i], (22, 32)[i], (sign*14, fore, (0, 20)[i]),
-            (sign*13, -fore*.55, -18), (sign*16, 12-fore, -28))
+    # In-betweens during the drive out of guard, and the return from extension.
+    start, weight = ((9, .32), (9, .68), (11, .5))[frame-13]
+    def blend(a, b):
+        if isinstance(a, tuple):
+            return tuple(map(blend, a, b))
+        return a + (b-a)*weight
+    return blend(fight_pose(start, sign), fight_pose(start+1, sign))
 
 
 def draw(frame, d, entry=None, fight=False):
@@ -441,7 +439,7 @@ def draw(frame, d, entry=None, fight=False):
         )
 
     nx, _, nz = tr(V((0, lean + 1, h + 47)))
-    portrait(nx, nz, d, reach)
+    portrait(nx, nz, round(d) % 8, reach)
     mesh = bpy.data.meshes.new("cell")
     mesh.from_pydata([tr(p) for p in v], [], faces)
     mesh.update()
@@ -487,9 +485,11 @@ for sheet in ("Overhead", "Thermal", "ThermalWalk", "Fight", "ThermalFight", "Oi
     oilskin = sheet == "Oilskin"
     indoor = sheet.startswith("Thermal")
     barefoot = sheet == "Thermal"
-    # Add idle and fallen poses with clogs in the last row. All contacts
-    # match the jacketed versions in Shadows.bin and Fight.bin.
-    N = 9 if sheet == "ThermalFight" else 8
+    # First keep the eight compass views used by fixed blocking and the
+    # portrait sheet. Fill the gaps at 15 and 30 degrees from the 3D poses.
+    N = 26 if sheet == "ThermalFight" else 24
+    cam.data.ortho_scale = 250 * N
+    scene.render.resolution_percentage = 75
     scene.render.resolution_y = N * 320
     shadows.clear()
     for obj in list(scene.objects):
@@ -502,10 +502,15 @@ for sheet in ("Overhead", "Thermal", "ThermalWalk", "Fight", "ThermalFight", "Oi
         dark, rust, coat, seam, warm = "0d2431", "126365", "24a597", "105057", "ffcc61"
     for row in range(N):
         for colno in range(cols):
-            if row == 8:
-                draw(0 if colno < 8 else 15, colno % 8)
+            # The final two thermal rows hold all 24 idle bearings with
+            # clogs and the eight fallen poses. Stopping preserves the turn.
+            extra = (row-24)*cols + colno
+            view = row if row < 24 else extra % 24
+            turn = view if view < 8 else (view-8)//2 + (1+view%2)/3
+            if row >= 24:
+                draw(15 if extra >= 24 else 0, turn)
             else:
-                draw(colno, row, fight=sheet.endswith("Fight"))
+                draw(colno, turn, fight=sheet.endswith("Fight"))
     scene.render.filepath = str(root / (sheet + ".png"))
     bpy.ops.render.render(write_still=True)
     if indoor:

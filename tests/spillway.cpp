@@ -249,8 +249,78 @@ static void TestGallery()
 #include "Spillway.h"
 #include "SpillwayPads.h"
 
+static void JackResponses()
+{
+    using S=Spillway;
+    for (int Gear=0; Gear<4; ++Gear)
+    {
+        S Room;
+        Room.Gear=Gear;
+        const auto Quick=S::Swing(Gear,false), Heavy=S::Swing(Gear,true);
+        assert(Quick.Contact<Heavy.Contact && Quick.End<Heavy.End);
+        auto& Target=Room.Mobs[0];
+        Room.Advance(.04,{{1,0},true,false,true},{},true);
+        assert(Room.Jack.Power && Room.Jack.Strike && Target.MaxLife==S::PracticeLife);
+        Room.Pending=1;
+        Room.Advance(Heavy.Contact-.05,{{0,1},false,true},{},true);
+        assert(Room.Gear==Gear && !Room.Jack.Dodge && Target.Life==Target.MaxLife);
+        Room.Advance(.02,{},{},true);
+        assert(Room.Contact && Room.Jack.Streak==1 && Target.Life==Target.MaxLife-2);
+        Room.Advance(.04,{{.8,.3},false,true},{},true);
+        assert(Room.Jack.Dodge && !Room.Jack.Strike && !Room.Jack.Power);
+        auto Start=Room.Jack.At;
+        for (int I=0; I<12; ++I) Room.Advance(.04,{},{},true);
+        auto Travel=Room.To(Start,Room.Jack.At);
+        assert(std::abs(Travel.Y/Travel.X-.375)<1.e-6 && Travel.X>150);
+        assert(Room.Gear==(Gear+1)%4 && !Room.Jack.Dodge && !Room.Jack.Strike);
+    }
+
+    S Pair;
+    Pair.Advance(.05,{{1,0},false,false,false,true},{{-1,0}},true);
+    assert(std::abs(Pair.Jack.Distance-S::WalkSpeed*.075)<1.e-6);
+    assert(std::abs(Pair.Cat.Distance-276*.05)<1.e-6);
+    auto Other=Pair.Cat.Distance;
+    Pair.Advance(.05,{},{{-1,0},false,false,true,true},true);
+    assert(std::abs(Pair.Cat.Distance-Other-276*.075)<1.e-6 && !Pair.Cat.Power);
+    // A tap early in a quick swing also survives holding the quick button.
+    S Early;
+    Early.Gear=3;
+    Early.Advance(.04,{{1,0},true},{},true);
+    Early.Advance(.02,{{1,0},true,false,true},{},true);
+    S Cancel=Early;
+    for (int I=0; I<22; ++I)
+    {
+        Early.Advance(.02,{{1,0},true},{},true);
+        Cancel.Advance(.02,{{1,0},false,I==9},{},true);
+    }
+    assert(Early.Jack.Strike && Early.Jack.Power);
+    for (int I=0; I<14; ++I) Cancel.Advance(.02,{},{},true);
+    assert(!Cancel.Jack.Strike && !Cancel.Jack.QueuedPower && !Cancel.Jack.Dodge);
+    // Held quick repeat cannot replace a deliberate power tap during recovery.
+    Pair.Advance(.21,{{1,0},true},{},true);
+    Pair.Advance(.06,{{1,0},true,false,true},{},true);
+    for (int I=0; I<6; ++I) Pair.Advance(.02,{{1,0},true},{},true);
+    assert(Pair.Jack.Strike && Pair.Jack.Power && !Pair.Jack.QueuedPower);
+    Pair.Advance(.21,{},{},true);
+    assert(Pair.Jack.Streak==1);
+    Pair.Advance(.06,{},{},true);
+    assert(Pair.Jack.Streak==2 && Pair.Mobs[0].Life==3);
+    Pair.Advance(.35,{},{},true);
+    assert(!Pair.Jack.Strike && !Pair.Jack.Buffer);
+
+    S Wall;
+    Wall.Jack.At={330,432};
+    for (int I=0; I<30; ++I)
+    {
+        Wall.Advance(1./60,{{-1,0},false,I==0},{},true);
+        assert(Wall.Jack.At.X>=328);
+    }
+    assert(Wall.Jack.At.X==328 && !Wall.Jack.Dodge);
+}
+
 void TestSpillway()
 {
+    JackResponses();
     TestGallery();
     TestUnderworksRun();
     // Practice damage persists across a miss. The last hit clears the
@@ -312,10 +382,17 @@ void TestSpillway()
     {
         double A=I*3.141592653589793/12;
         assert(Spillway::Bearing({std::sin(A),std::cos(A)})==I);
+        int Row=SnowRescue::PoseRow(std::cos(A),std::sin(A));
+        assert(Row>=0 && Row<24 && (I%3 ? Row>=8 : Row==I/3));
+        for (int J=0; J<I; ++J)
+        {
+            double B=J*3.141592653589793/12;
+            assert(Row!=SnowRescue::PoseRow(std::cos(B),std::sin(B)));
+        }
     }
     Spillway Fast;
     Fast.Advance(.05,{{1,1}},{},true);
-    assert(std::abs(Fast.Jack.Distance-231*.05)<1.e-6);
+    assert(std::abs(Fast.Jack.Distance-Spillway::WalkSpeed*.05)<1.e-6);
     PumpRoom Sump;
     auto Old=Sump.Jack;
     Sump.Advance(.05,{X,Y});
@@ -326,6 +403,13 @@ void TestSpillway()
     Story.Go(OnFoot,QuietNight::Station,803,618);
     Story.Advance(OnFoot,.05,{X,Y});
     assert(std::abs((OnFoot.Y-618)/.766/(OnFoot.X-803)-Y/X)<1.e-8);
+    const int Row=OnFoot.Row();
+    Story.Advance(OnFoot,.05,{});
+    assert(!OnFoot.Moving && Row>=8 && Row==OnFoot.Row());
+    auto Walk=OnFoot, Sprint=OnFoot;
+    Story.Advance(Walk,.04,{X,Y});
+    Story.Advance(Sprint,.04,{X,Y,false,false,false,false,true});
+    assert(std::abs((Sprint.X-OnFoot.X)/(Walk.X-OnFoot.X)-1.5)<1.e-7);
     // Replay the old four-second keyboard solution on a fresh visit and
     // after a player has already reached the last room.
     for (int Cleared:{0,4}) {

@@ -8,8 +8,10 @@ The arrival card waits for a second **E**. Check Jack’s outfit and read Duches
 | --- | --- | --- |
 | Enter the floor, then begin | E | A |
 | Move | WASD | Left stick |
-| Strike nearby creatures | Hold F | Hold X |
-| Dodge | Space | B |
+| Sprint | Hold Shift | Click left stick to toggle |
+| Quick strike | Tap or hold F | Tap or hold X / □ |
+| Power strike | G | RT / R2 |
+| Forward roll | Space | B / ○ |
 | Drink a tonic | Q | LB |
 | Retry the encounter | R | Y |
 | Continue from victory | E | A |

@@ -170,7 +170,7 @@ void PropQuietNight()
         n.Seen = rng.Coin(); n.Dressed = rng.Coin(); n.Tester = rng.Coin(); n.Found = rng.Coin();
         n.Met = rng.Coin(); n.Diagram = rng.Coin(); n.Powered = rng.Coin();
         n.Choice = Q::Route(rng.Int(0, 4)); n.Scene = Q::Place(rng.Int(int(Q::Home), int(Q::Station)));
-        n.Screen = Q::Mode(rng.Int(0, 3)); n.Say(Q::Jack, "temp"); Q snap = n;
+        n.Screen = Q::Mode(rng.Int(0, 3)); n.Say(Q::Jack,NightCast::Wake); Q snap = n;
         n.Advance(r, 0.05, {0, 0, false, false, true});
         assert(n.Screen == Q::Walk && n.Seen == snap.Seen && n.Dressed == snap.Dressed && n.Tester == snap.Tester);
         assert(n.Found == snap.Found && n.Met == snap.Met && n.Diagram == snap.Diagram && n.Powered == snap.Powered && n.Choice == snap.Choice);

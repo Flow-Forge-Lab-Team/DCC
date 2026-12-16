@@ -11,6 +11,7 @@
 void ASnowWalker::SetSecond(bool Enabled)
 {
     Second=Enabled;
+    Sprint=CatSprint=false;
     if (!Second && Pads.Two.Device && !Pads.One.Device)
     {
         Pads.AssignSingle(false);
@@ -53,9 +54,9 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     Spillway::Input One{{Keys.X,Keys.Y},Keys.Alt || PC.IsInputKeyDown(EKeys::F) ||
         (Native ? P.Held&Button::X : PC.IsInputKeyDown(EKeys::Gamepad_FaceButton_Left)),
         (Native ? bool(P.Pressed&Button::B) : Press(EKeys::Gamepad_FaceButton_Right)) ||
-        Press(EKeys::SpaceBar) || (!Drill.StoryRoom && Keys.Bag)};
+        Press(EKeys::SpaceBar) || (!Drill.StoryRoom && Keys.Bag),Keys.Power,Keys.Sprint};
     Spillway::Input Two{{Q.Horizontal,Q.Vertical},
-        bool(Q.Held&Button::X),bool(Q.Pressed&Button::B)};
+        bool(Q.Held&Button::X),bool(Q.Pressed&Button::B),false,CatSprint};
     const auto Was=Drill;
     if (Drill.StoryRoom)
     {
@@ -83,8 +84,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.Pressure && !Was.Pressure) Sound(2,.72f);
     if (Drill.Decoy>Was.Decoy) Sound(5,1.47f);
     if (Drill.Jack.Dodge>Was.Jack.Dodge || Drill.Cat.Dodge>Was.Cat.Dodge) Sound(1,.84f);
-    if (Drill.Jack.Strike && !Was.Jack.Strike) Sound(1,1.38f-.17f*Drill.Gear);
-    if (Drill.Contact && Drill.Connected) UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear],.8f);
+    if (Drill.Jack.Strike && !Was.Jack.Strike) Sound(1,(Drill.Jack.Power ? 1.1f : 1.38f)-.17f*Drill.Gear);
+    if (Drill.Contact && Drill.Connected) UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear],.8f,Drill.Jack.Power ? .76f : 1.f);
     if (Drill.Rush==Spillway::Charging && Was.Rush!=Drill.Rush) Sound(1,.71f);
     if (Drill.Tricks>Was.Tricks) UGameplayStatics::PlaySound2D(this,DrillEffects[4],.86f);
     if (Drill.Cat.Streak>Was.Cat.Streak) Sound(4,1.46f);
@@ -162,15 +163,22 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     if (Frame==690) Require(Second && !Pads.One.Device && Drill.Jack.Streak==1);
     if (Frame==695) Require(!Second && !Pads.One.Device && !Pads.Two.Device && Drill.Time>1.3);
     if (Frame==706) Require(!Second && Pads.One.PlayStation && Pad && Drill.Time>1.5);
-    Key(712,EKeys::Tab);
-    if (Frame==719 && !GIsDumpingMovie)
+    // The trigger fires once. Holding L3 across polls must not chatter.
+    if (Frame==715) Require(Drill.Jack.Power && Drill.Jack.Strike && !Drill.Jack.QueuedPower);
+    if (Frame==738) Require(!Drill.Jack.QueuedPower && !Drill.Jack.Buffer);
+    if (Frame==744) Require(Sprint && Drill.Jack.Look.X<-.9 && Drill.Jack.Look.Y>.27 && Drill.Jack.Look.Y<.38);
+    if (Frame==760) Require(!Sprint && Drill.Jack.Dodge && Drill.Jack.Look.Y>.27);
+    if (!GIsDumpingMovie && (Frame==722 || Frame==727 || Frame==753 || Frame==760 || Frame==770))
+        FScreenshotRequest::RequestScreenshot(TEXT("PowerRoll"),false,true);
+    Key(782,EKeys::Tab);
+    if (Frame==789 && !GIsDumpingMovie)
         FScreenshotRequest::RequestScreenshot(TEXT("ChapterPad"),false,true);
-    if (Frame==720)
+    if (Frame==790)
     {
         if (InDrill || Menu || InRoom || Slot.ConfirmNew || Night.Time!=PausedAt || Night.Scene!=QuietNight::Prologue ||
             !Pad || !SpillwayPad::CurrentPlayStation())
             return Require(false);
-        UE_LOG(LogTemp,Display,TEXT("Spillway test passed (mixed pads, keyboard pair, reconnect, four takes, HUD toggle, AI handoff, crossfire, chapter untouched)"));
+        UE_LOG(LogTemp,Display,TEXT("Spillway test passed (mixed pads, keyboard pair, reconnect, four takes, power, sprint, roll, HUD toggle, AI handoff, crossfire, chapter untouched)"));
         FPlatformMisc::RequestExit(false);
     }
 }
@@ -185,7 +193,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     const auto& Bag=G.Preview ? W.PreviewGear : W.Night.Gear;
     const bool Coat=G.StoryRoom && Bag.Equipped(Equipment::Coat::Oilskin);
     const bool Flow=G.StoryRoom && G.Progress.Stage==Drainage::Running;
-    constexpr int Poses=24*48;
+    constexpr int Poses=24*64;
     if (!TurnFrames.Num())
     {
         FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Turns.bin");
@@ -249,27 +257,33 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (!F[4] || !F[5]) return;
         UTexture2D* Atlas=DrillArt[Sheet];
         float DX=1.f/Atlas->GetSizeX(), DY=1.f/Atlas->GetSizeY(), Scale=K*Size;
-        DrawTexture(Atlas,X0+X*K-(96-48*int(Echo)-F[6])*Scale,Y0+Y*K-(137-48*int(Echo)-F[7])*Scale,
+        DrawTexture(Atlas,X0+X*K-(96-16*int(Echo)-F[6])*Scale,Y0+Y*K-(137-16*int(Echo)-F[7])*Scale,
             F[4]*Scale,F[5]*Scale,(F[0]+256*F[1])*DX,(F[2]+256*F[3])*DY,F[4]*DX,F[5]*DY,Tint);
     };
     auto Hero=[&](const Spillway::Player& P,int Kind) {
         bool Cat=Kind==4;
         float X=P.At.X,Y=P.At.Y;
-        const auto& T=Spillway::Takes[Kind];
+        const auto T=Spillway::Swing(Kind,P.Power);
         int Frame=5-std::abs(int(G.Time*7)%10-5);
-        if (P.Dodge) Frame=36+std::min(11,int(12*(1-P.Dodge/Spillway::DodgeTime)));
+        if (P.Dodge) Frame=Cat ? 36+std::min(11,int(12*(1-P.Dodge/Spillway::DodgeTime))) :
+            44+PumpRoom::RollFrame(P.Dodge);
         else if (P.Strike)
         {
             bool Windup=P.Strike<T.Contact;
             double Beat=Windup ? P.Strike/T.Contact : (P.Strike-T.Contact)/(T.End-T.Contact);
-            // Hold the hammer high, let its weight settle, snap the mace back.
-            if (Kind==3) Beat=Windup ? 1-(1-Beat)*(1-Beat) : Beat*Beat;
-            if (Kind==1 && !Windup) Beat*=1.55-.55*Beat;
-            Frame=Windup ? 20+std::min(5,int(6*Beat)) : 26+std::min(9,int(10*Beat));
+            // Jack's frames are spaced by tip travel. A power attack gathers
+            // at the top of the arc and accelerates into the same contact pose.
+            if (P.Power && Windup)
+            {
+                Soft(X,Y-57,110+60*Beat,121+52*Beat,{1,.37,.045,float(.16+.48*Beat)});
+                Beat+=.09*sin(2*PI*Beat);
+            }
+            if (Cat) Frame=Windup ? 20+std::min(5,int(6*Beat)) : 26+std::min(9,int(10*Beat));
+            else Frame=(Windup ? 20 : 32)+std::min(11,int(12*Beat));
         }
         else if (P.Running) Frame=6+int(P.Distance*14/(Cat ? 59 : 118))%14;
         if (P.Hurt) Soft(X,Y-38,165,154,{1,.06,.03,float(P.Hurt*1.9)});
-        int Pose=48*G.Bearing(P.Look)+Frame;
+        int Pose=64*G.Bearing(P.Look)+Frame;
         PoseSprite(Kind,Pose,X,Y,Cat ? .632f : 1.54f);
         if (G.StoryRoom && !Cat && G.Progress.Active(Bag))
             PoseSprite(10,Kind*Poses+Pose,X,Y,1.54f);
@@ -353,7 +367,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             float Fade=std::min(1.,G.Decoy*3);
             Soft(G.EchoAt.X,G.EchoAt.Y-50,134,168,{.02,.72,1,.5f*Fade});
             Ring(G.EchoAt.X,G.EchoAt.Y,37,3,{.24,1,1,.84f*Fade});
-            PoseSprite(G.EchoGear,48*G.Bearing(G.EchoLook),G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
+            PoseSprite(G.EchoGear,64*G.Bearing(G.EchoLook),G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
         }
     }
     struct Actor { Spillway::Point At; int Index; };
@@ -453,16 +467,19 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             Fast ? FLinearColor(.57,.84,1,Alpha) : FLinearColor(1,1,1,Alpha);
         Sprite(Cap ? 6 : 5,Cap ? Frame : 16*Facing(G.To(A.At,Target))+Frame,Cap ? 1 : 8,
             A.At.X,A.At.Y-Lift,Scale,Tint);
-        if (G.Live && !G.Hidden && (!G.StoryRoom || E.Flash))
+        if (G.Live && !G.Hidden && E.MaxLife>0)
         {
-            float Y=A.At.Y-70*Scale;
-            int Slots=G.StoryRoom ? E.Life : G.PracticeLife;
-            for (int J=0; J<Slots; ++J)
-            {
-                float X=A.At.X+9*(J-(Slots-1)*.5);
-                Line(X-4,Y,X+4,Y,9,Ink);
-                if (J<E.Life) Line(X-3,Y,X+3,Y,5,E.Flash ? White : Gold);
-            }
+            float Bar=A.At.Y-70*Scale-Lift;
+            auto ClearPlayer=[&](Spillway::Point At,float Height){
+                if (std::abs(A.At.X-At.X)<65 && Bar>At.Y-Height && Bar<At.Y+8)
+                    Bar=At.Y-Height;
+            };
+            ClearPlayer(G.Jack.At,124);
+            ClearPlayer(G.Cat.At,62);
+            const float X=X0+(A.At.X-31)*K, Y=Y0+Bar*K;
+            DrawRect(Ink,X-2*K,Y-2*K,66*K,11*K);
+            DrawRect({.14,.03,.037},X,Y,62*K,7*K);
+            DrawRect({.96,.035,.06},X,Y,62*K*E.Life/E.MaxLife,7*K);
         }
         if (E.Flash>0)
             Soft(A.At.X,A.At.Y-25,88,53,{1,.52,.13,float(E.Flash*.68)});
@@ -484,7 +501,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
     }
     // Anchor the trail to Jack's pose, even on a miss or a shared hit.
-    const double Age=G.Jack.Strike-G.Takes[G.Gear].Contact;
+    const double Age=G.Jack.Strike-G.Swing(G.Gear,G.Jack.Power).Contact;
     constexpr double Hold[]={.115,.15,.19,.23};
     if (Age>=0 && Age<Hold[G.Gear])
     {
@@ -497,6 +514,15 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         auto Glint=[&](auto P,auto Q,float Width,FLinearColor C) {
             Line(P.X,P.Y,Q.X,Q.Y,Width*(1-.76*U*U),C);
         };
+        if (G.Jack.Power)
+        {
+            auto Center=Tip(115,0,12);
+            for (int J=0; J<24; ++J)
+            {
+                auto Spark=[&](double B){ return G.Along(Center,{cos(B),sin(B)},18+88*U); };
+                Glint(Spark(J*PI/12),Spark((J+1)*PI/12),7*(1-U),Gold);
+            }
+        }
         if (G.Gear==0)
         {
             auto P=Tip(81+U*44,0,61);
@@ -580,11 +606,11 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     if (G.StoryRoom)
         Text(W.Pad ? FString::Printf(TEXT("%s   Gear"),JackPad.LB) : TEXT("Q   Gear"),225,904,23,Gold);
     else Text(W.Pad ? FString::Printf(TEXT("%s / %s   Gear"),JackPad.LB,JackPad.RB) : TEXT("Q / E   Gear"),225,904,23,Gold);
-    Text(W.Pad ? FString::Printf(TEXT("Stick   Move     %s   Strike     %s   Dodge"),JackPad.X,JackPad.B) :
-        TEXT("WASD   Move     F   Strike     Space   Dodge"),535,904,23,White);
+    Text(W.Pad ? FString::Printf(TEXT("L3  Sprint    %s  Quick    %s  Power    %s  Roll"),JackPad.X,JackPad.Power,JackPad.B) :
+        TEXT("Shift  Sprint    F  Quick    G  Power    Space  Roll"),547,904,21,White);
     if (Pair || W.Pads.Two.Device)
     {
-        Text(Pair ? FString::Printf(TEXT("Stick   Move     %s   Pounce     %s   Dodge"),CatPad.X,CatPad.B) :
+        Text(Pair ? FString::Printf(TEXT("L3   Sprint     %s   Pounce     %s   Dodge"),CatPad.X,CatPad.B) :
             TEXT("Use controller 2 to play as Duchess"),1137,904,23,White);
         Text(FString::Printf(TEXT("%s   %s"),CatPad.Menu,Pair ? TEXT("Leave") : TEXT("Join")),1463,904,23,Ice);
     }
@@ -606,5 +632,5 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     Text(FString::Printf(TEXT("Borrowed gear    /    Knockouts    %d"),G.Knockouts),836,50,26,Gold);
     Text(G.Rush==G.Down ? TEXT("Crossfire!") : G.Rush==G.Aiming ? TEXT("Lead the charge into a purple pulse.") :
         Pair ? TEXT("Hit the same target together to stun the room.") :
-        TEXT("Empty the gold bars. Targets get back up."),836,86,24,White);
+        TEXT("Empty the red bars. Targets get back up."),836,86,24,White);
 }

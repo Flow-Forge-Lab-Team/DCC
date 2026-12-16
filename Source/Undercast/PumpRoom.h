@@ -11,17 +11,27 @@ struct PumpRoom
     struct Input
     {
         double X=0, Y=0;
-        bool Attack=false, Dodge=false, Use=false, Heal=false, Retry=false;
+        bool Attack=false, Dodge=false, Use=false, Heal=false, Retry=false, Power=false, Sprint=false;
     };
     static constexpr double Depth=.766, InvDepth=1.0/Depth, Radius=135, Reach=170, Width=77, Splash=195;
     static constexpr Point Pumps[3]={{770,730},{1630,730},{1200,998}}, Chest={1200,390};
     static constexpr int MaxHealth=100, Waves=6;
     static constexpr double HurtDuration=1.1, HealDuration=.65;
-    static constexpr double DodgeDelay=1.25, StrikeDelay=.52, LureDelay=9;
+    static constexpr double DodgeDelay=1.25, StrikeDelay=.36, LureDelay=9;
     // Strike and dodge beats, in seconds remaining. The strike lands as it
     // crosses StrikeContact; the dodge protects for its whole duration.
-    static constexpr double StrikeTime=.34, StrikeDraw=.29, StrikeContact=.22, StrikeFollow=.15, StrikeGather=.07;
-    static constexpr double DodgeTime=.26, DodgeLeap=.20, DodgeLand=.07;
+    static constexpr double StrikeTime=.28, StrikeDraw=.25, StrikeContact=.18, StrikeFollow=.13, StrikeGather=.055;
+    static constexpr double DodgeTime=.44, DodgeLand=.10;
+    // Ground travel follows the 20 poses. Push off, roll, then plant the
+    // feet for recovery. Integrate the difference to handle uneven frames.
+    static double RollTravel(double Left)
+    {
+        double U=std::clamp(1-Left/DodgeTime,0.,.95);
+        if (U<.15) return U*U/.225;
+        if (U<.70) return (U-.075)/.75;
+        return 1-(.95-U)*(.95-U)/.375;
+    }
+    static int RollFrame(double Left) { return std::clamp(int(20*(1-Left/DodgeTime)),0,19); }
     // Presentation only. Nothing in the rules reads these timers.
     static constexpr double RecoilTime=.24, ImpactTime=.2, EvadeTime=.45;
 
@@ -53,6 +63,7 @@ struct PumpRoom
     double Time=0, Distance=0, CatDistance=0, Aim=0;
     double Hurt=0, Healing=0, Strike=0, Dodge=0, Lure=0, Pickup=0;
     double DodgeWait=0, StrikeWait=0, LureWait=0;
+    bool Power=false, QueuedPower=false;
     // Combat feedback set by confirmed events: Impact when the last strike
     // removed health, Miss when it met nobody, Evade when a dodge turned
     // away a threat that would have hurt, Knock and Wound from the last hit.
@@ -73,7 +84,7 @@ struct PumpRoom
         return Floor;
     }
     bool IsStory() const { return Story; }
-    double StrikeCooldown() const { return Bonus==0 ? .39 : StrikeDelay; }
+    double StrikeCooldown() const { return Bonus==0 ? .29 : StrikeDelay; }
     double LureCooldown() const { return Bonus==2 ? 5 : LureDelay; }
     Beat StrikeBeat() const
     {
@@ -86,12 +97,16 @@ struct PumpRoom
         if (Dodge<=0) return Idle;
         return Dodge>DodgeLand ? Active : Recovery;
     }
-    // Column in the fight sheet for a strike or dodge, or -1 for running.
+    // Strike column in the fight sheet. Rolls use a separate atlas.
     int ActionFrame() const
     {
-        if (Dodge>0) return Dodge>DodgeLeap ? 13 : Dodge>DodgeLand ? 14 : 15;
+        if (Dodge>0) return -1;
         if (Strike<=0) return -1;
-        return Strike>StrikeDraw ? 8 : Strike>StrikeContact ? 9 : Strike>StrikeFollow ? 10 : Strike>StrikeGather ? 11 : 12;
+        if (Strike>StrikeDraw) return 8;
+        if (Strike>StrikeContact+.04) return 9;
+        if (Strike>StrikeContact) return Strike>StrikeContact+.02 ? 13 : 14;
+        if (Strike>StrikeFollow) return 10;
+        return Strike>.09 ? 11 : Strike>StrikeGather ? 15 : 12;
     }
     int Alive() const
     {
@@ -192,7 +207,7 @@ struct PumpRoom
             }
             DodgingInStep=false;
             Player(H,I);
-            I.Dodge=I.Heal=I.Use=false;
+            I.Dodge=I.Heal=I.Use=I.Power=false;
             if (State!=Playing) break;
             Companion(H);
             for (int J=0;J<ActiveCount;++J)
@@ -272,6 +287,7 @@ private:
         Point V{I.X,I.Y};
         const double VSq=LengthSq(V);
         if (VSq>1.0) { const double Inv=1.0/std::sqrt(VSq); V={V.X*Inv,V.Y*Inv}; }
+        if (I.Power && !Dodge) QueuedPower=true;
         if (I.Dodge && !DodgeWait)
         {
             if (VSq>1.e-12) Heading=Unit(V);
@@ -280,22 +296,25 @@ private:
             Dodge=DodgeTime;
             DodgeWait=DodgeDelay;
             Strike=0;
+            Power=QueuedPower=false;
         }
         if (Dodge>0.0)
         {
             DodgingInStep=true;
             Moving=false;
-            Move(Jack,Dash,1060*std::min(H,Dodge));
+            Move(Jack,Dash,276*(RollTravel(Dodge-H)-RollTravel(Dodge)));
             Dodge=std::max(0.,Dodge-H);
         }
         else
         {
-            double Step=VSq>0.0 ? Move(Jack,V,H*(Strike ? 230 : 365)) : 0.0;
+            double Step=VSq>0.0 ? Move(Jack,V,H*(Strike ? 230 : I.Sprint ? 625 : 420)) : 0.0;
             Moving=Step>.001;
             Distance+=Step;
             if (Moving && !Strike) { Heading=Unit(V); Facing=Face(V); }
-            if (I.Attack && !StrikeWait)
+            if ((QueuedPower || I.Attack) && !StrikeWait)
             {
+                Power=QueuedPower;
+                QueuedPower=false;
                 double BestSq=(Reach+35)*(Reach+35);
                 Aim=std::atan2(Heading.Y,Heading.X);
                 for (int J=0;J<ActiveCount;++J)
@@ -311,9 +330,14 @@ private:
                     Facing=Face(To);
                 }
                 Strike=StrikeTime;
-                StrikeWait=StrikeCooldown();
+                StrikeWait=StrikeCooldown()*(Power ? 2 : 1);
             }
-            if (Strike>StrikeContact && Strike-H<=StrikeContact)
+            // Slow the wind-up of the deliberate strike. Keep the same
+            // animation clock for the hit test, contact pose and recoil.
+            double StepTime=H;
+            if (Power && Strike>StrikeContact)
+                StepTime-=1.5*std::min(Strike-StrikeContact,H/2.5);
+            if (Strike>StrikeContact && Strike-StepTime<=StrikeContact)
             {
                 Point Forward{std::cos(Aim),std::sin(Aim)};
                 bool Landed=false;
@@ -331,7 +355,8 @@ private:
                     E.Knock=LengthSq(Away)>0 ? Away : Forward;
                     E.Recoil=RecoilTime;
                     Landed=true;
-                    if (!--E.HP)
+                    E.HP=std::max(0,E.HP-(Power ? 2 : 1));
+                    if (!E.HP)
                     {
                         E.Flash=.32;
                         if (Story) continue;
@@ -343,7 +368,7 @@ private:
                 Miss=Landed ? 0 : ImpactTime;
                 if (Story && Landed && !Alive()) State=Won;
             }
-            Strike=std::max(0.,Strike-H);
+            Strike=std::max(0.,Strike-StepTime);
         }
         constexpr double PickSq=105.0*105.0;
         for (int J=0;J<Drops;++J)
