@@ -1260,15 +1260,15 @@ void ASnowHUD::DrawHUD()
         Hint(FString::Printf(TEXT("%s   %s"),Bag,Options),878,67);
         if (N.ShowGain)
         {
-            const char* ReactionText=N.Announcement();
-            const float Top=ReactionText ? 707 : 762;
+            const auto* Reaction=N.Announcement();
+            const float Top=Reaction ? 707 : 762;
             Box(306,Top,1060,897-Top,Ink);
             Box(306,Top,1060,2,Ice);
-            if (ReactionText)
+            if (Reaction)
             {
                 Label(TEXT("PUBLIC SERVICE    /    ACHIEVEMENT"),350,728,26,432,Ice);
                 Label(UTF8_TO_TCHAR(N.Achievement()),804,724,33,320,Gold);
-                Label(UTF8_TO_TCHAR(ReactionText),350,774,31,972,White);
+                Label(UTF8_TO_TCHAR(Reaction->Words),350,774,31,972,White);
             }
             else Label(TEXT("PUMP FLOOR CLEARED"),350,783,26,665,Ice);
             auto Gain=[](const TCHAR* Name,const Progression::Record& Record,bool Passage){
@@ -1285,14 +1285,12 @@ void ASnowHUD::DrawHUD()
     }
     if (Office && N.Halted())
     {
-        const bool Worn=N.Gear.Equipped();
         const TCHAR* Bag=P->Pad ? Buttons.B : TEXT("I");
         Box(0,694,1672,247,Ink);
         Box(0,694,1672,2,Ice);
         Paint(Clerk,12,624,317,317,White,0,.5,.5,.5);
         Label(TEXT("REGISTRATION CLERK     /     JACK AND DUCHESS REGISTERED"),354,725,28,1200,Ice);
-        Label(Worn ? TEXT("Jacket equipped. Looking warmer already, Jack.") :
-            TEXT("Jack, your jacket is in inventory. Open it to pause and equip."),354,778,36,1240,White);
+        Label(UTF8_TO_TCHAR(N.Dialogue(R)->Words),354,778,36,1240,White);
         Label(FString::Printf(TEXT("%s   Underworks       /       %s   Inventory       /       %s   Play again"),
             ConfirmKey,Bag,RetryKey),
             354,862,28,780,Gold);

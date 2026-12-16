@@ -323,6 +323,8 @@ static void inventory()
     assert(n.Screen==Q::Walk && n.Talking());
     n.Advance(r,.05,{0,0,false,true}); // Skip straight to the clerk's card.
     assert(n.Halted());
+    const auto* Clerk=n.Dialogue(r);
+    assert(Clerk && Clerk->Words && !n.Gear.Equipped());
     const double time=n.Time;
     auto before=r;
     n.Advance(r,.5,bag);
@@ -333,6 +335,7 @@ static void inventory()
     assert(n.Gear.Equipped());
     n.Advance(r,.5,bag);
     assert(n.Halted() && n.Screen==Q::Walk && n.Time==time && n.Choice==Q::Alone);
+    assert(n.Dialogue(r) && n.Dialogue(r)!=Clerk);
     assert(r.X==before.X && r.Y==before.Y && r.Time==before.Time && r.Facing==before.Facing);
     n.Advance(r,.05,{});
     assert(n.Time>time);
@@ -739,6 +742,7 @@ static void privateReactions()
             earned.Jack.Passage=mechanical ? Reaction::Admiration : Reaction::Amusement;
             if (!mechanical) earned.Duchess.Passage=Reaction::Delight;
             assert(n.Audiences()==earned && n.Achievement() && n.Announcement());
+            assert(n.Dialogue(r)==(mechanical ? &NightCast::BrakeAward : &NightCast::ScoutAward));
             for (auto dismiss:{use,skip,retry,Q::Input{}})
             {
                 auto again=n;

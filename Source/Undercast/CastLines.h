@@ -142,4 +142,8 @@ namespace NightCast
     inline constexpr CastLine Mark{"VCMark","I'll draw one away. Watch for my blue mark.","Duchess"};
     inline constexpr CastLine Retry{"VCRetry","Step across the arrows. Get out of the violet ring.","Duchess"};
     inline constexpr CastLine Clear{"VCClear","Both down. You can stop swinging now, Jack.","Duchess"};
+    inline constexpr CastLine ScoutAward{"VCScoutAward","Duchess found the release. The grate is open. Your invoice has been deleted.","Service"};
+    inline constexpr CastLine BrakeAward{"VCBrakeAward","Jack freed the brake. The grate is open. Your invoice has been deleted.","Service"};
+    inline constexpr CastLine CoatOn{"VCCoatOn","Jacket equipped. Looking warmer already, Jack.","Registrar"};
+    inline constexpr CastLine CoatOff{"VCCoatOff","Jack, your jacket is in inventory. Open it to pause and equip.","Registrar"};
 }

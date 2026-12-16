@@ -88,13 +88,11 @@ struct QuietNight
         return History;
     }
     const char* Achievement() const { return PassageBy==Blocked ? nullptr : "Unpaid Overtime"; }
-    const char* Announcement() const
+    const CastLine* Announcement() const
     {
         // The crossing is saved immediately, even while the notice is visible.
         if (!ShowGain || !Achievement()) return nullptr;
-        return PassageBy==Scouted ?
-            "Duchess found the release. The grate is open. Your invoice has been deleted." :
-            "Jack freed the brake. The grate is open. Your invoice has been deleted.";
+        return PassageBy==Scouted ? &NightCast::ScoutAward : &NightCast::BrakeAward;
     }
     Progression Progress() const
     {
@@ -142,6 +140,8 @@ struct QuietNight
     const CastLine* Dialogue(const SnowRescue& R) const
     {
         if (Talking()) return Speech.front().Voice;
+        if (Halted()) return Gear.Equipped() ? &NightCast::CoatOn : &NightCast::CoatOff;
+        if (Scene==Landing) return Announcement();
         if (Scene==Tree && R.Caption()>=0)
         {
             constexpr const CastLine* TreeLines[]={&NightCast::Tree0,&NightCast::Tree1,
