@@ -282,6 +282,20 @@ static void JackResponses()
     auto Other=Pair.Cat.Distance;
     Pair.Advance(.05,{},{{-1,0},false,false,true,true},true);
     assert(std::abs(Pair.Cat.Distance-Other-276*.075)<1.e-6 && !Pair.Cat.Power);
+    // A tap early in a quick swing also survives holding the quick button.
+    S Early;
+    Early.Gear=3;
+    Early.Advance(.04,{{1,0},true},{},true);
+    Early.Advance(.02,{{1,0},true,false,true},{},true);
+    S Cancel=Early;
+    for (int I=0; I<22; ++I)
+    {
+        Early.Advance(.02,{{1,0},true},{},true);
+        Cancel.Advance(.02,{{1,0},false,I==9},{},true);
+    }
+    assert(Early.Jack.Strike && Early.Jack.Power);
+    for (int I=0; I<14; ++I) Cancel.Advance(.02,{},{},true);
+    assert(!Cancel.Jack.Strike && !Cancel.Jack.QueuedPower && !Cancel.Jack.Dodge);
     // Held quick repeat cannot replace a deliberate power tap during recovery.
     Pair.Advance(.21,{{1,0},true},{},true);
     Pair.Advance(.06,{{1,0},true,false,true},{},true);

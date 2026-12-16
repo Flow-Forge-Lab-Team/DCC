@@ -94,6 +94,16 @@ static R frozen()
 
 static void strikes()
 {
+    R combo=frozen();
+    combo.Advance(.04,{0,0,true});
+    combo.Advance(.02,{0,0,true,false,false,false,false,true});
+    R cancel=combo;
+    combo.Advance(.34,{0,0,true});
+    assert(combo.Strike && combo.Power);
+    cancel.Advance(.02,{0,1,false,true});
+    cancel.Advance(.55,{});
+    assert(!cancel.Dodge && !cancel.Strike);
+
     auto heavy=frozen();
     auto& target=heavy.Enemies[0];
     target.Pos=R::Offset(heavy.Jack,{1,0},115);

@@ -62,8 +62,8 @@ struct PumpRoom
     bool Moving=false, CatMoving=false, GotTonic=false;
     double Time=0, Distance=0, CatDistance=0, Aim=0;
     double Hurt=0, Healing=0, Strike=0, Dodge=0, Lure=0, Pickup=0;
-    double DodgeWait=0, StrikeWait=0, LureWait=0, PowerBuffer=0;
-    bool Power=false;
+    double DodgeWait=0, StrikeWait=0, LureWait=0;
+    bool Power=false, QueuedPower=false;
     // Combat feedback set by confirmed events: Impact when the last strike
     // removed health, Miss when it met nobody, Evade when a dodge turned
     // away a threat that would have hurt, Knock and Wound from the last hit.
@@ -287,7 +287,7 @@ private:
         Point V{I.X,I.Y};
         const double VSq=LengthSq(V);
         if (VSq>1.0) { const double Inv=1.0/std::sqrt(VSq); V={V.X*Inv,V.Y*Inv}; }
-        PowerBuffer=I.Power ? .14 : std::max(0.,PowerBuffer-H);
+        if (I.Power && !Dodge) QueuedPower=true;
         if (I.Dodge && !DodgeWait)
         {
             if (VSq>1.e-12) Heading=Unit(V);
@@ -295,7 +295,8 @@ private:
             Facing=Face(Dash);
             Dodge=DodgeTime;
             DodgeWait=DodgeDelay;
-            Strike=PowerBuffer=0;
+            Strike=0;
+            Power=QueuedPower=false;
         }
         if (Dodge>0.0)
         {
@@ -310,10 +311,10 @@ private:
             Moving=Step>.001;
             Distance+=Step;
             if (Moving && !Strike) { Heading=Unit(V); Facing=Face(V); }
-            if ((PowerBuffer || I.Attack) && !StrikeWait)
+            if ((QueuedPower || I.Attack) && !StrikeWait)
             {
-                Power=PowerBuffer>0;
-                PowerBuffer=0;
+                Power=QueuedPower;
+                QueuedPower=false;
                 double BestSq=(Reach+35)*(Reach+35);
                 Aim=std::atan2(Heading.Y,Heading.X);
                 for (int J=0;J<ActiveCount;++J)

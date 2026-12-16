@@ -244,15 +244,11 @@ struct Spillway
         P.Rest=std::max(0.,P.Rest-Dt);
         P.Grace=std::max(0.,P.Grace-Dt);
         P.Hurt=std::max(0.,P.Hurt-Dt);
-        // A single trigger press takes priority over held quick repeat.
-        // Leave it buffered through the last few frames of recovery only.
-        if (!Feline && I.Power) { P.QueuedPower=true; P.Buffer=.14; }
-        else if (P.Strike || P.Dodge)
-        {
-            P.Buffer=std::max(0.,P.Buffer-Dt);
-            if (!P.Buffer) P.QueuedPower=false;
-        }
-        if (I.Attack && !P.QueuedPower) P.Buffer=.12;
+        // Reserve one deliberate strike even early in a quick swing.
+        // A dodge cancels it. Held quick repeat has a shorter grace period.
+        if (!Feline && I.Power && !P.Dodge) P.QueuedPower=true;
+        if (I.Attack) P.Buffer=.12;
+        else if (P.Strike || P.Dodge) P.Buffer=std::max(0.,P.Buffer-Dt);
         P.Running=false;
         if (I.Dodge && !P.Rest && (!P.Strike || P.Strike>=Current.Contact))
         {
@@ -275,7 +271,7 @@ struct Spillway
             return;
         }
         if (!P.Strike && Speed>0) P.Look=Dir;
-        if (!P.Strike && !P.Buffer)
+        if (!P.Strike && !P.Buffer && !P.QueuedPower)
         {
             auto Next=Travel(P.At,Dir,Speed*Dt*(Feline ? 276 : WalkSpeed)*(I.Sprint ? 1.5 : 1.));
             double Step=Gap(P.At,Next);
