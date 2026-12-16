@@ -6,14 +6,14 @@
 struct Spillway
 {
     using Point=PumpRoom::Point;
-    struct Input { Point Stick{}; bool Attack=false, Dodge=false; };
+    struct Input { Point Stick{}; bool Attack=false, Dodge=false, Power=false, Sprint=false; };
     struct Player
     {
         Point At, Look;
         double Distance=0, Strike=0, Dodge=0, Rest=0, Hurt=0, Buffer=0;
         int Streak=0;
         double Grace=0;
-        bool Running=false;
+        bool Running=false, Power=false, QueuedPower=false;
     };
     static constexpr int PracticeLife=6;
     struct Mob
@@ -23,11 +23,19 @@ struct Spillway
         int Last=-1, Life=PracticeLife;
         Point Heading{};
         double Fading=0, Respawn=0;
+        int MaxLife=Life;
     };
     struct Take { double Contact, End, Reach, Cone, Stun; };
     // Atlas order is sword, mace, greatsword, warhammer, Duchess.
-    static constexpr Take Takes[]={{.14,.42,139,.39,1.5},{.21,.51,127,.64,2.6},
-        {.28,.67,177,.04,1.9},{.37,.79,158,-.18,3.3},{.19,.53,98,.28,2}};
+    static constexpr Take Takes[]={{.115,.30,139,.39,1.5},{.13,.34,127,.64,2.6},
+        {.155,.395,177,.04,1.9},{.18,.44,158,-.18,3.3},{.19,.53,98,.28,2}};
+    static Take Swing(int Kind,bool Power)
+    {
+        auto T=Takes[Kind];
+        if (!Power || Kind==4) return T;
+        return {T.Contact+.18,T.End+.26,T.Reach+14,T.Cone-.1,T.Stun+.65};
+    }
+    static constexpr double WalkSpeed=272.;
     static constexpr double Depth=.588, DodgeTime=.38, Warning=1, ChargeTime=.4, LaneRadius=48, Knockout=1.05;
     static constexpr Point Post{695,444};
     Player Jack{{578,444},{1,0}}, Cat{{955,374},{-1,0}};
@@ -229,21 +237,29 @@ struct Spillway
     }
     void Act(Player& P,Input I,int Kind,double Dt,bool Coop)
     {
-        const Take& T=Takes[Kind];
+        const auto Current=Swing(Kind,P.Power);
         const bool Feline=Kind==4;
         auto Dir=PumpRoom::Unit(I.Stick);
         double Speed=std::min(1.,PumpRoom::Length(I.Stick));
         P.Rest=std::max(0.,P.Rest-Dt);
         P.Grace=std::max(0.,P.Grace-Dt);
         P.Hurt=std::max(0.,P.Hurt-Dt);
-        if (I.Attack) P.Buffer=.12;
-        else if (P.Strike || P.Dodge) P.Buffer=std::max(0.,P.Buffer-Dt);
+        // A single trigger press takes priority over held quick repeat.
+        // Leave it buffered through the last few frames of recovery only.
+        if (!Feline && I.Power) { P.QueuedPower=true; P.Buffer=.14; }
+        else if (P.Strike || P.Dodge)
+        {
+            P.Buffer=std::max(0.,P.Buffer-Dt);
+            if (!P.Buffer) P.QueuedPower=false;
+        }
+        if (I.Attack && !P.QueuedPower) P.Buffer=.12;
         P.Running=false;
-        if (I.Dodge && !P.Rest && (!P.Strike || P.Strike>=T.Contact))
+        if (I.Dodge && !P.Rest && (!P.Strike || P.Strike>=Current.Contact))
         {
             P.Strike=P.Buffer=0;
             P.Rest=.85;
-            P.Dodge=DodgeTime;
+            P.Power=P.QueuedPower=false;
+            P.Dodge=Feline ? DodgeTime : PumpRoom::DodgeTime;
             if (Speed>0) P.Look=Dir;
         }
         if (P.Dodge)
@@ -252,14 +268,16 @@ struct Spillway
                 double U=std::clamp((1-Left/DodgeTime-.06)/.78,0.,1.);
                 return U*U*(3-2*U);
             };
-            P.At=this->Travel(P.At,P.Look,142*(Travel(P.Dodge-Dt)-Travel(P.Dodge)));
-            P.Dodge=std::max(0.,P.Dodge-Dt);
+            double D=Feline ? 142*(Travel(P.Dodge-Dt)-Travel(P.Dodge)) :
+                184*(PumpRoom::RollTravel(P.Dodge-Dt)-PumpRoom::RollTravel(P.Dodge));
+            P.At=this->Travel(P.At,P.Look,D);
+            P.Dodge=P.Dodge>Dt+1.e-9 ? P.Dodge-Dt : 0;
             return;
         }
         if (!P.Strike && Speed>0) P.Look=Dir;
         if (!P.Strike && !P.Buffer)
         {
-            auto Next=Travel(P.At,Dir,Speed*Dt*(Feline ? 276 : 231));
+            auto Next=Travel(P.At,Dir,Speed*Dt*(Feline ? 276 : WalkSpeed)*(I.Sprint ? 1.5 : 1.));
             double Step=Gap(P.At,Next);
             P.Distance+=Step;
             P.Running=Step>.001;
@@ -268,7 +286,13 @@ struct Spillway
         }
         double Was=P.Strike;
         P.Strike+=Dt;
-        if (!Was) P.Buffer=0;
+        if (!Was)
+        {
+            P.Power=P.QueuedPower;
+            P.QueuedPower=false;
+            P.Buffer=0;
+        }
+        const auto T=Swing(Kind,P.Power);
         if (Feline && Was<T.Contact)
         {
             double Travel=315*std::min(Dt,T.Contact-Was);
@@ -305,7 +329,7 @@ struct Spillway
                     if (Rush==Charging) Rush=Returning;
                 }
                 bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
-                E.Life=std::max(0,E.Life-1-int(Bonus));
+                E.Life=std::max(0,E.Life-(P.Power ? 2 : 1)-int(Bonus));
                 if (!E.Life)
                 {
                     E.Fading=.32;
@@ -316,7 +340,7 @@ struct Spillway
                 {
                     // A third hit pushes the pack out of its surround. The
                     // same shove can set up a jet or a Bellcap crossfire.
-                    double Shove=(!Feline || Coop) && (P.Streak+1)%3==0 ? 120 : 38;
+                    double Shove=Bonus ? 120 : P.Power ? 86 : 38;
                     E.At=Travel(E.At,PumpRoom::Unit(V),Shove);
                 }
                 E.Last=Feline;

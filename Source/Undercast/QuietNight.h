@@ -31,7 +31,8 @@ struct QuietNight
         const Spot* begin() const { return Items.data(); }
         const Spot* end() const { return Items.data() + Count; }
     };
-    struct Input { double X=0, Y=0; bool Use=false, Alt=false, Retry=false, Bag=false; };
+    static constexpr double WalkSpeed=222.;
+    struct Input { double X=0, Y=0; bool Use=false, Alt=false, Retry=false, Bag=false, Sprint=false, Power=false; };
 
     Place Scene = Prologue;
     Mode Screen = Walk;
@@ -138,9 +139,25 @@ struct QuietNight
         return Scene==Ash && FeetY>=BenchY && (!Found || Reunion>LeapSeconds/2);
     }
     bool Talking() const { return !Speech.empty(); }
+    const CastLine* Dialogue(const SnowRescue& R) const
+    {
+        if (Talking()) return Speech.front().Voice;
+        if (Scene==Tree && R.Caption()>=0)
+        {
+            constexpr const CastLine* TreeLines[]={&NightCast::Tree0,&NightCast::Tree1,
+                &NightCast::Tree2,&NightCast::Tree3,&NightCast::Tree4};
+            return TreeLines[R.Caption()];
+        }
+        if (Scene==Underworks)
+        {
+            if (Encounter.State==PumpRoom::Arrival) return &NightCast::Mark;
+            if (Encounter.State==PumpRoom::Won) return &NightCast::Clear;
+            if (Encounter.State==PumpRoom::Lost) return &NightCast::Retry;
+        }
+        return nullptr;
+    }
     bool Carry() const { return (Found && !Away()) || Scene==Collapse; }
     void Say(Speaker Who,const CastLine& Voice,double Hold=0) { Speech.push_back({Who,Voice.Words,Hold,&Voice}); }
-    void Say(Speaker Who, const char* Words, double Hold=0) { Speech.push_back({Who,Words,Hold}); }
     void Go(SnowRescue& R, Place To, double X, double Y, int Direction=1)
     {
         Scene = To;
@@ -274,42 +291,42 @@ struct QuietNight
         switch (Id)
         {
         case Forecast:
-            Say(Radio,"...final service on the river line is running twelve minutes late.");
-            Say(Radio,"If you're already home, stay there. Temperatures are still falling.");
-            Say(Jack,"Wish somebody would tell the cat."); break;
+            Say(Radio,NightCast::Radio01);
+            Say(Radio,NightCast::Radio02);
+            Say(Jack,NightCast::Jack01); break;
         case Clock:
-            Say(Jack,"Two seventeen. That's what it said when I put the kettle on.");
-            Say(Jack,"The second hand on my watch isn't moving either."); break;
+            Say(Jack,NightCast::Jack02);
+            Say(Jack,NightCast::Jack03); break;
         case Tools:
             if (!Tester)
             {
                 Tester=true; Sound=Latch;
-                Say(Jack,"Pocket tester. Only thing in this box I bought new.");
-                Say(Jack,"Hold it over a live panel and it'll show you what each contact feeds.");
+                Say(Jack,NightCast::Jack04);
+                Say(Jack,NightCast::Jack05);
             }
-            else Say(Jack,"There goes my plan to sleep in tomorrow.");
+            else Say(Jack,NightCast::Jack06);
             break;
         case Window:
             Seen=true; Sound=Cry;
-            Say(Jack,"Oh, perfect. You can make the jump out, but you can't make the jump back.");
-            Say(Jack,"Stay where you are. I'll come around."); break;
+            Say(Jack,NightCast::Jack07);
+            Say(Jack,NightCast::Jack08); break;
         case Clothes:
             if (!Dressed)
             {
                 Dressed=true; Sound=Latch;
-                Say(Jack,"My boots are downstairs. Of course they are.");
-                Say(Jack,"Two clogs. One sock. Good enough.");
+                Say(Jack,NightCast::Jack09);
+                Say(Jack,NightCast::Jack10);
             }
-            else Say(Jack,"Keys. Loose change. A receipt for a bag of cat food.");
+            else Say(Jack,NightCast::Jack11);
             break;
         case Door:
-            if (!Seen) Say(Jack,"That came from the window.");
-            else if (!Dressed) Say(Jack,"It's below zero. At least grab the jacket.");
+            if (!Seen) Say(Jack,NightCast::Jack12);
+            else if (!Dressed) Say(Jack,NightCast::Jack13);
             else { Sound=Latch; Go(R,Stairs,284,708); }
             break;
         case Lamp:
-            Say(Jack,"The bulb's still hot. The wire ends halfway through the brick.");
-            Say(Jack,"Looks like somebody sliced it with a razor."); break;
+            Say(Jack,NightCast::Jack14);
+            Say(Jack,NightCast::Jack15); break;
         case Pipe:
             if (Choice==Searching)
             {
@@ -317,91 +334,91 @@ struct QuietNight
             }
             else
             {
-                Say(Jack,"That corner was my living room. The neighbors downstairs had a piano.");
-                Say(Jack,"There should be something left. A key. A string. Anything.");
+                Say(Jack,NightCast::Jack16);
+                Say(Jack,NightCast::Jack17);
             }
             break;
         case Scarf:
             Print=true; Sound=Cry;
-            Say(Jack,"Little prints. One paw dragging a bit. They go around the planter."); break;
+            Say(Jack,NightCast::Jack18); break;
         case Bench:
-            if (Found) Say(Jack,"You found the only dry spot on the block.");
+            if (Found) Say(Jack,NightCast::Jack19);
             else if (Still < 1.25)
             {
                 Sound=Cry; Print=true;
-                Say(Jack,"She's shaking. I'll stay still and let her come to me.");
+                Say(Jack,NightCast::Jack20);
             }
             else
             {
                 Found=true; Still=0; Reunion=LeapSeconds; Sound=Chord;
-                Say(Jack,"Hey. You're all right. I've got you.");
-                Say(Jack,"Don't look behind us, okay?");
-                Say(Service,"Good morning. Your residential district has been retired.");
-                Say(Service,"Local temperature is unsuitable for your current clothing. Please proceed underground.");
-                Say(Service,"One unregistered companion detected.");
-                Say(Jack,"Who the hell said that?");
+                Say(Jack,NightCast::Jack21);
+                Say(Jack,NightCast::Jack22);
+                Say(Service,NightCast::Service01);
+                Say(Service,NightCast::Service02);
+                Say(Service,NightCast::Service03);
+                Say(Jack,NightCast::Jack23);
             }
             break;
         case Fence:
-            if (!Found) Say(Jack,"I'm not leaving without her.");
+            if (!Found) Say(Jack,NightCast::Jack24);
             else Go(R,Crossing,145,665);
             break;
         case Return: Go(R,Ash,GateX,GateY,3); break;
         case Shelter:
-            Say(Jack,"Somebody scraped the frost off the timetable. Every stop is crossed out.");
-            Say(Service,"Replacement transport has been arranged. Thank you for your patience."); break;
+            Say(Jack,NightCast::Jack25);
+            Say(Service,NightCast::Service04); break;
         case Bus:
-            Say(Jack,"A paper cup still rolling up and down the aisle.");
-            Say(Radio,"...any operator receiving this, leave your lights on. We're counting the lights.");
-            Say(Jack,"The whole radio's gone dark."); break;
+            Say(Jack,NightCast::Jack26);
+            Say(Radio,NightCast::Radio03);
+            Say(Jack,NightCast::Jack27); break;
         case Neighbor:
             if (Choice==Unknown)
             {
-                Say(Woman,"Did you hear the voice too? My brother was fixing a leak in the pump room.");
-                Say(Woman,"I heard him tapping through the pipes. Nobody believes me.");
-                Say(Jack,"The supply line comes up by my building. I can try there.");
-                Say(Woman,"Tap his rhythm back. That's how we used to talk through the wall.");
+                Say(Woman,NightCast::Woman01);
+                Say(Woman,NightCast::Woman02);
+                Say(Jack,NightCast::Jack28);
+                Say(Woman,NightCast::Woman03);
                 Screen=Decide;
             }
             else if (Choice==Searching)
             {
-                Say(Woman,"It's coming from that pipe by the old foundation. Please hurry.");
+                Say(Woman,NightCast::Woman04);
                 Screen=Decide;
             }
             else if (Choice==Replied)
             {
                 Choice=Together;
-                Say(Jack,"He's there. He answered me. I heard him moving toward the grate.");
-                Say(Woman,"I knew it. The driver has a bar in the luggage bay. We can get him out.");
-                Say(Woman,"Here, my staff pass. It'll get you through the public gate. Leave it open for us.");
+                Say(Jack,NightCast::Jack29);
+                Say(Woman,NightCast::Woman05);
+                Say(Woman,NightCast::Woman06);
             }
-            else if (Choice==Alone) Say(Woman,"I'm staying. He'd stay for me.");
-            else Say(Woman,"Go on. We'll follow the light.");
+            else if (Choice==Alone) Say(Woman,NightCast::Woman07);
+            else Say(Woman,NightCast::Woman08);
             break;
         case Driver:
             Met=true;
-            Say(Operator,"Train was right above us. One second I could see people in the windows.");
-            Say(Operator,"Then I could see the mountains through them.");
-            Say(Jack,"The blue light in the tunnel. Was that there before?");
-            Say(Operator,"No. But the rails used to run to a freight lift.");
-            if (Choice==Together) Say(Operator,"I'll help her with the grate. Get the lift running.");
-            else Say(Operator,"The woman by the fire won't go. I can't leave her alone here.");
+            Say(Operator,NightCast::Operator01);
+            Say(Operator,NightCast::Operator02);
+            Say(Jack,NightCast::Jack30);
+            Say(Operator,NightCast::Operator03);
+            if (Choice==Together) Say(Operator,NightCast::Operator04);
+            else Say(Operator,NightCast::Operator05);
             break;
         case Tunnel:
-            if (Choice==Unknown || Choice==Replied) Say(Jack,"I should speak to the woman by the fire first.");
-            else if (Choice==Searching) Say(Jack,"I promised I'd check the pipe. I can tell her if I've changed my mind.");
-            else if (!Met) Say(Jack,"Maybe the driver knows where those tracks lead.");
+            if (Choice==Unknown || Choice==Replied) Say(Jack,NightCast::Jack31);
+            else if (Choice==Searching) Say(Jack,NightCast::Jack32);
+            else if (!Met) Say(Jack,NightCast::Jack33);
             else Go(R,Station,164,649);
             break;
         case Back: Go(R,Crossing,1365,457,3); break;
         case Motor:
             Diagram=true;
-            Say(Jack,"I serviced this winch in October. It used to go up to the loading dock.");
-            Say(Jack,"That's my punch mark. Two on the left. One in the middle. Three on the right.");
-            Say(Jack,"Something's pulling the cables down. Way down."); break;
+            Say(Jack,NightCast::Jack34);
+            Say(Jack,NightCast::Jack35);
+            Say(Jack,NightCast::Jack36); break;
         case Panel:
             if (Powered) Say(Jack,NightCast::Pass);
-            else if (!Diagram) Say(Jack,"No wiring diagram. Check the punch marks on the winch.");
+            else if (!Diagram) Say(Jack,NightCast::Jack37);
             else { Screen=Balance; Sound=Latch; }
             break;
         case Lift:
@@ -409,29 +426,29 @@ struct QuietNight
             {
                 Sound=Chord; Go(R,End,1102,422,6);
             }
-            else Say(Jack,"Dead call button. I'll have to bring the car up myself.");
+            else Say(Jack,NightCast::Jack38);
             break;
         case Resident:
             if (HeardRequest)
-                Say(Keeper,"Please get the drain pump running. Our hands are raw from bailing.");
+                Say(Keeper,NightCast::Keeper01);
             else
             {
                 HeardRequest=true;
                 if (Choice==Together)
-                    Say(Keeper,"The woman at desk nine sent word. Said you heard her brother through a pipe.");
-                Say(Keeper,"Can you get our drain pump running? The lower houses are taking water.");
-                Say(Jack,"How are you keeping them dry?");
-                Say(Keeper,"Buckets. We pass them up the stairs all night. Look at my hands.");
+                    Say(Keeper,NightCast::Keeper02);
+                Say(Keeper,NightCast::Keeper03);
+                Say(Jack,NightCast::Jack39);
+                Say(Keeper,NightCast::Keeper04);
             }
             break;
         case Waterwheel:
             if (InspectedWheel)
-                Say(Jack,"Seized bearing. The pump drive is behind that service grate.");
+                Say(Jack,NightCast::Jack40);
             else
             {
                 InspectedWheel=true;
                 if (Choice==Alone)
-                    Say(Jack,"Same scorched brass as the lift winch. Something's dragging.");
+                    Say(Jack,NightCast::Jack41);
                 Say(Duchess,NightCast::Water);
                 Say(Jack,NightCast::Wheel);
             }
@@ -444,22 +461,22 @@ struct QuietNight
                 ArrivingAtGrate=true;
                 Say(Duchess,NightCast::Grate);
             }
-            else Say(Jack,"That grate's stuck. Water's still getting through.");
+            else Say(Jack,NightCast::Jack42);
             break;
         case Kiosk:
-            Say(Service,"Welcome, contestant. Merchandise unlocks after your first broadcast.");
-            Say(Jack,"Contestant. Sure."); break;
+            Say(Service,NightCast::Service05);
+            Say(Jack,NightCast::Jack43); break;
         case Desk:
-            if (Scanning) Say(Registrar,"Inside the circle until the light closes. Rule one.");
+            if (Scanning) Say(Registrar,NightCast::Registrar01);
             else
             {
                 Scanning=true; Sound=Latch;
-                Say(Registrar,Choice==Together ? "Public gate. Your two friends are queued at desk nine."
-                    : "Maintenance lift. Unusual. Your labor has been noted.");
-                Say(Registrar,"Registration rule one: stay inside the circle.");
-                Say(Registrar,"Step out before the light closes and we begin again.");
-                Say(Jack,"And if I step out twice?");
-                Say(Registrar,"Then you are processed differently. Please stand still.");
+                Say(Registrar,Choice==Together ? NightCast::Registrar02
+                    : NightCast::Registrar03);
+                Say(Registrar,NightCast::Registrar04);
+                Say(Registrar,NightCast::Registrar05);
+                Say(Jack,NightCast::Jack44);
+                Say(Registrar,NightCast::Registrar06);
             }
             break;
         default: break;
@@ -606,15 +623,15 @@ private:
             {
                 PuzzleTime=std::min(RaiseSeconds,PuzzleTime+Dt);
                 if (PuzzleTime==RaiseSeconds)
-                    Say(Keeper,Screen==RaisingByRing ? "She found the old release! Mind the wet boards."
-                        : "You took the weight off the brake! We thought that winch was dead.");
+                    Say(Keeper,Screen==RaisingByRing ? NightCast::Keeper05
+                        : NightCast::Keeper06);
                 return;
             }
             const double DX=std::clamp(881-R.X,-185*Dt,185*Dt);
             const double DY=DX ? 0 : -std::min(R.Y-280,185*.766*Dt);
             R.X+=DX; R.Y+=DY;
             R.Moving=true; R.Distance+=std::abs(DX)+std::abs(DY)/.766;
-            R.Facing=SnowRescue::Octant8(DX,DY);
+            R.Face(DX,DY);
             if (R.Y<=280)
             {
                 PassageBy=Screen==RaisingByRing ? Scouted : Bypassed;
@@ -671,7 +688,7 @@ private:
             {
                 Choice=I.Use ? Searching : Alone;
                 Screen=Walk;
-                Say(Jack,I.Use ? "Keep the fire going. I'll be back." : "I'm sorry. I've got to get her out of the cold.");
+                Say(Jack,I.Use ? NightCast::Jack45 : NightCast::Jack46);
             }
             return;
         }
@@ -696,8 +713,8 @@ private:
                     if (++EchoIndex==4)
                     {
                         Choice=Replied; Screen=Walk;
-                        Say(Jack,"There. Four back. Then three more, farther down the line.");
-                        Say(Jack,"He's moving. I need to tell her.");
+                        Say(Jack,NightCast::Jack47);
+                        Say(Jack,NightCast::Jack48);
                     }
                 }
             }
@@ -713,7 +730,7 @@ private:
             {
                 Screen=Walk; Sound=Chord;
                 Say(Jack,NightCast::Lift);
-                Say(Service,"Thank you for restoring public access. Your labor has been recorded.");
+                Say(Service,NightCast::Service06);
             }
             return;
         }
@@ -744,7 +761,7 @@ private:
             if (Rush && !Fright) Sound=Cry;
             Fright=Rush ? 1.05 : std::max(0.,Fright-Dt);
             auto Before=R.Stage;
-            R.Advance(Dt,I.X,I.Y,I.Use,I.Alt && !Fright);
+            R.Advance(Dt,I.X,I.Y,I.Use,I.Alt && !Fright,I.Sprint);
             if (Before==Beat::Search && R.Stage==Beat::Calling) { Sound=Cry; Fright=0; }
             if (R.Stage==Beat::Safe && R.Time>=2.6) Go(R,Collapse,R.X,R.Y,R.Facing);
             return;
@@ -763,7 +780,7 @@ private:
         }
         constexpr double InvDepth = 1.0 / 0.766;
         const double MagSq = I.X*I.X + I.Y*I.Y;
-        const double Speed = 185.0 * Dt / (MagSq > 1.0 ? std::sqrt(MagSq) : 1.0);
+        const double Speed = WalkSpeed * (I.Sprint ? 1.5 : 1.) * Dt / (MagSq > 1.0 ? std::sqrt(MagSq) : 1.0);
         const double X=R.X, Y=R.Y;
         const double TX=std::clamp(X+I.X*Speed,64.,1608.);
         const double TY=std::clamp(Y+I.Y*Speed*.766,246.,789.);
@@ -775,7 +792,7 @@ private:
         if (R.Moving)
         {
             R.Distance+=std::sqrt(DX*DX+DY*DY);
-            R.Facing=SnowRescue::Octant8(DX,DY);
+            R.Face(DX,DY);
         }
         Action Id=Nearby(R);
         Still=Id==Bench && !R.Moving ? Still+Dt : 0;
@@ -787,16 +804,16 @@ private:
     {
         if (!InRing(R))
         {
-            if (Scan>0) { Scan=0; Sound=Wrong; ++Misses; Say(Registrar,"Outside the circle. We begin again."); }
+            if (Scan>0) { Scan=0; Sound=Wrong; ++Misses; Say(Registrar,NightCast::Registrar07); }
             return;
         }
         Scan+=Dt;
         if (Scan<ScanSeconds) return;
         Scanning=false; Registered=true; Sound=Chord;
-        Say(Registrar,"Jack Mercer. Recorded. Thank you for standing still.");
-        Say(Jack,"Who's watching all this?");
-        Say(Registrar,"Audience figures are not available at your tier.");
-        Say(Registrar,"Next, the companion. Hold her still.");
+        Say(Registrar,NightCast::Registrar08);
+        Say(Jack,NightCast::Jack49);
+        Say(Registrar,NightCast::Registrar09);
+        Say(Registrar,NightCast::Registrar10);
     }
     void AdvanceCompanion(bool Skip)
     {
@@ -804,7 +821,7 @@ private:
         {
             Companion=Property;
             Sound=Latch;
-            Say(Service,"One domestic animal. Recording as personal property of...");
+            Say(Service,NightCast::Service07);
         }
         else if (Companion==Property)
         {
@@ -814,7 +831,7 @@ private:
             Say(Duchess,NightCast::Remark,1.2);
             Say(Jack,NightCast::Reply,1.1);
             Say(Duchess,NightCast::Form);
-            Say(Service,"Property entry cancelled. Duchess registered independently.");
+            Say(Service,NightCast::Service08);
         }
     }
 };

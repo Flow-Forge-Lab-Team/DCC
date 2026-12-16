@@ -94,6 +94,18 @@ static R frozen()
 
 static void strikes()
 {
+    auto heavy=frozen();
+    auto& target=heavy.Enemies[0];
+    target.Pos=R::Offset(heavy.Jack,{1,0},115);
+    target.HP=target.MaxHP=3;
+    heavy.Advance(.14,{0,0,false,false,false,false,false,true});
+    assert(heavy.Power && heavy.StrikeBeat()==R::Windup && target.HP==3);
+    heavy.Advance(.13,{});
+    assert(heavy.StrikeBeat()==R::Active && target.HP==1 && target.Recoil);
+    heavy.Advance(.05,{0,1,false,true});
+    assert(!heavy.Strike && heavy.Dodge);
+    heavy.Advance(.5,{});
+    assert(!heavy.Dodge && !heavy.Strike && target.HP==1);
     // The nearer creature in front takes the blow; one behind Jack, also in
     // reach, is outside the cone and shows no reaction.
     R room=frozen();
@@ -112,7 +124,7 @@ static void strikes()
         {
             // Wind-up: nothing has landed yet.
             assert(beat==R::Windup && front.HP==frontHP && !front.Recoil && !front.Flash);
-            assert(!room.Impact && !room.Miss && room.ActionFrame()>=8 && room.ActionFrame()<=9);
+            assert(!room.Impact && !room.Miss && (room.ActionFrame()==8 || room.ActionFrame()==9 || room.ActionFrame()==13 || room.ActionFrame()==14));
             windup=true;
             windupTime+=1./60;
             continue;
@@ -128,7 +140,7 @@ static void strikes()
         if (beat==R::Active) { active=true; activeTime+=1./60; }
         else if (beat==R::Recovery)
         {
-            assert(active && room.ActionFrame()>=11 && room.ActionFrame()<=12);
+            assert(active && (room.ActionFrame()==11 || room.ActionFrame()==12 || room.ActionFrame()==15));
             recovery=true;
             recoveryTime+=1./60;
         }
@@ -161,13 +173,13 @@ static void dodges()
     R room=frozen();
     room.Advance(1./60,{1,0,false,true});
     double activeTime=1./60, landTime=0;
-    assert(room.DodgeBeat()==R::Active && room.ActionFrame()==13 && room.StrikeBeat()==R::Idle);
+    assert(room.DodgeBeat()==R::Active && R::RollFrame(room.Dodge)==0 && room.StrikeBeat()==R::Idle);
     while (room.Dodge>0)
     {
         room.Advance(1./60,{});
         assert(!room.Evade && room.Health==R::MaxHealth);
-        if (room.DodgeBeat()==R::Active) { assert(!landTime && room.ActionFrame()<=14); activeTime+=1./60; }
-        else if (room.DodgeBeat()==R::Recovery) { assert(room.ActionFrame()==15); landTime+=1./60; }
+        if (room.DodgeBeat()==R::Active) { assert(!landTime && R::RollFrame(room.Dodge)<16); activeTime+=1./60; }
+        else if (room.DodgeBeat()==R::Recovery) { assert(R::RollFrame(room.Dodge)>=15); landTime+=1./60; }
     }
     assert(room.DodgeBeat()==R::Idle && room.ActionFrame()==-1 && room.DodgeWait>0);
     assert(std::abs(activeTime-(R::DodgeTime-R::DodgeLand))<1.5/60);
@@ -248,7 +260,7 @@ static void movement()
 {
     R room;
     room.Jack={1100,730};
-    room.Advance(.35,{-1,0,false,true,true});
+    room.Advance(R::DodgeTime,{-1,0,false,true,true});
     assert(room.Wave==1 && room.Jack.X>=770+R::Clearance);
     room.Advance(.5,{0,-1});
     assert(room.Jack.Y<600);
@@ -310,7 +322,7 @@ int main()
     dodges();
     crowd();
     struct Case { double dt; int steps; };
-    for (auto c : {Case{.08, 1942}, Case{1./24, 3753}, Case{1./60, 10077}})
+    for (auto c : {Case{.08, 2011}, Case{1./24, 3603}, Case{1./60, 8384}})
         run(c.dt,c.steps);
     return 0;
 }

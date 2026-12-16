@@ -8,7 +8,20 @@ struct SnowRescue
     enum class Beat { Search, Calling, Waiting, Reaching, Jump, Safe };
     Beat Stage = Beat::Search;
     double X = 284, Y = 708, Time = 0, Distance = 0;
-    int Facing = 7;
+    // Blocking, shadows and the perched cat still use the eight anchors.
+    // The chapter atlas adds the two intermediate turns in each sector.
+    int Facing = 7, Turn = -1;
+    static int PoseRow(double DX,double DY)
+    {
+        int I=(int(std::round(std::atan2(DY,DX)*12/3.141592653589793))+24)%24;
+        return I%3 ? 8+2*(I/3)+(I%3-1) : I/3;
+    }
+    void Face(double DX,double DY)
+    {
+        Facing=Octant8(DX,DY);
+        Turn=PoseRow(DX,DY);
+    }
+    int Row() const { return Turn<0 ? Facing : Turn; }
     bool Moving = false;
     static constexpr double Stairs = 1.75, StepSeconds = 7./24;
     static constexpr double Arrival = Stairs + 16*StepSeconds + .27;
@@ -32,8 +45,8 @@ struct SnowRescue
             double Progress = std::min(1., (Frame-96)/24.);
             return {252+32*Progress, 600+108*Progress, 144+Frame-96};
         }
-        int Turn = std::clamp(int((Arrival-Time)/.09), 0, 2);
-        return {X, Y, Turn*16};
+        int StepRow = std::clamp(int((Arrival-Time)/.09), 0, 2);
+        return {X, Y, StepRow*16};
     }
 
     static constexpr int Octant8(double DX, double DY)
@@ -75,9 +88,17 @@ struct SnowRescue
     double Gap() const { return std::sqrt(GapSq()); }
     bool Near() const { return GapSq() <= 230.0 * 230.0; }
     bool CanCatch() const { return GapSq() <= 83.0 * 83.0; }
+    int Caption() const
+    {
+        if (Opening) return -1;
+        if (Stage==Beat::Safe) return Time<3.2 ? 4 : -1;
+        if (Free() && !Near()) return -1;
+        if (Stage==Beat::Reaching || Stage==Beat::Jump) return 3;
+        return Stage==Beat::Calling ? 1 : Called ? 2 : 0;
+    }
     bool Called = false;
 
-    void Advance(double Dt, double Right, double Down, bool Coax, bool Reach)
+    void Advance(double Dt, double Right, double Down, bool Coax, bool Reach, bool Sprint=false)
     {
         if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
         if (!std::isfinite(Right)) Right = 0.0;
@@ -93,7 +114,7 @@ struct SnowRescue
         if (Free())
         {
             const double MagSq = Right * Right + Down * Down;
-            const double Speed = 265.0 * Dt / (MagSq > 1.0 ? std::sqrt(MagSq) : 1.0);
+            const double Speed = (Sprint ? 465. : 310.) * Dt / (MagSq > 1.0 ? std::sqrt(MagSq) : 1.0);
             const double TX = std::clamp(X+Right*Speed, 170., 1500.);
             const double TY = std::clamp(Y+Down*Speed*Depth, 420., 818.);
             // Slide around the lamp, raised planter and bench, even on diagonals.
@@ -105,10 +126,10 @@ struct SnowRescue
             if (Moving)
             {
                 Distance += std::sqrt(DX*DX + DY*DY);
-                Facing = Octant8(DX, DY);
+                Face(DX,DY);
             }
             if (Stage == Beat::Safe) return;
-            if (!Moving && Near()) Facing = 7;
+            if (!Moving && Near()) { Facing=7; Turn=-1; }
             if (Coax && Stage == Beat::Search && Near())
             {
                 Stage = Beat::Calling;
@@ -122,7 +143,7 @@ struct SnowRescue
             }
             else return;
             Time = 0;
-            Facing = 7;
+            Facing=7; Turn=-1;
             Moving = false;
         }
         else if (Stage == Beat::Calling && Time >= 1.6)

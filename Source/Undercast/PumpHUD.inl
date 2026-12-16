@@ -23,12 +23,11 @@
             1060,686,26,558,White);
         Label(Enter ? TEXT("Clear the pump floor") : Won ? TEXT("Passage cleared") : TEXT("Knocked out"),
             392,722,54,1130,White);
-        Label(Enter ? TEXT("Duchess    /    I'll draw one away. Watch for my blue mark.") :
-            Won ? TEXT("Duchess    /    Both down. You can stop swinging now, Jack.") :
-            TEXT("Duchess    /    Step across the arrows. Get out of the violet ring."),
+        const auto& Cue=Enter ? NightCast::Mark : Won ? NightCast::Clear : NightCast::Retry;
+        Label(FString::Printf(TEXT("Duchess    /    %s"),UTF8_TO_TCHAR(Cue.Words)),
             396,791,32,1200,Ice);
-        Label(Enter ? FString::Printf(TEXT("%s   Begin       /       %s   Move       /       Hold %s   Strike       /       %s   Dodge"),
-            UseKey,Pad ? TEXT("Left stick") : TEXT("WASD"),Pad ? Buttons.X : TEXT("F"),Pad ? Buttons.B : TEXT("Space")) :
+        Label(Enter ? FString::Printf(TEXT("%s   Begin       /       %s   Quick       /       %s   Power       /       %s   Roll"),
+            UseKey,Pad ? Buttons.X : TEXT("F"),Pad ? Buttons.Power : TEXT("G"),Pad ? Buttons.B : TEXT("Space")) :
             Won ? FString::Printf(TEXT("%s   Continue to the landing       /       %s   Replay encounter"),UseKey,RetryKey) :
             FString::Printf(TEXT("%s   Retry encounter"),RetryKey),
             396,870,28,1200,Accent);
@@ -112,14 +111,14 @@
     Box(38,123,359,2,Gold);
     Label(TEXT("JACK"),143,39,25,120,Gold);
     Label(FString::Printf(TEXT("%d / %d"),G.Health,G.MaxHealth),274,39,25,113,White);
-    Box(144,69,237,15,{.12,.036,.039});
+    Box(141,66,243,21,G.Healing>0 ? Mint : Ink);
+    Box(144,69,237,15,{.14,.03,.037});
     const float Life=237.f*G.Health/G.MaxHealth;
-    Box(144,69,Life,15,G.Healing>0 ? Mint : Coral);
+    Box(144,69,Life,15,{.96,.035,.06});
     Box(144,69,Life,3,{1,.91,.68,.56});
     // The health a confirmed hit just removed lingers as a pale segment.
     if (G.Hurt>0 && G.Healing<=0 && G.Wound>0)
         Box(144+Life,69,237.f*G.Wound/G.MaxHealth,15,{1,.91,.68,.85f*float(G.Hurt/G.HurtDuration)});
-    for (int J=1; J<4; ++J) Box(143+237*J/4,69,2,15,Ink);
 
     const bool Drawing=G.Lure>0;
     const float Ready=Drawing ? 1 : FMath::Clamp(float(1-G.LureWait/G.LureCooldown()),0.f,1.f);
@@ -153,12 +152,14 @@
         Label(Name,Left+Width-67,869,26,118,Fill>=1 ? White : FLinearColor(.59,.63,.69),true);
         Box(Left,909,Width*FMath::Clamp(Fill,0.f,1.f),3,Tint);
     };
-    Action(251,192,Pad ? TEXT("Stick") : TEXT("WASD"),TEXT("Run"),Gold);
-    Action(446,215,Pad ? *FString::Printf(TEXT("Hold %s"),Buttons.X) : TEXT("Hold F"),TEXT("Attack"),Coral,1-G.StrikeWait/G.StrikeCooldown());
-    Action(664,197,Pad ? Buttons.B : TEXT("Space"),TEXT("Dodge"),Ice,1-G.DodgeWait/G.DodgeDelay);
-    Action(864,188,Pad ? Buttons.LB : TEXT("Q"),FString::Printf(TEXT("Heal x%d"),G.Tonics),Mint,G.Tonics>0 ? 1 : 0);
-    Action(1055,176,RetryKey,TEXT("Retry"),Gold);
-    if (!Story) Action(1234,187,MenuKey,Pad ? TEXT("Pause") : TEXT("Menu"),Gold);
+    const float StrikeReady=1-G.StrikeWait/(G.StrikeCooldown()*(G.Power ? 2 : 1));
+    Action(130,202,Pad ? TEXT("L3") : TEXT("Shift"),TEXT("Sprint"),Gold);
+    Action(335,198,Pad ? Buttons.X : TEXT("F"),TEXT("Quick"),Coral,StrikeReady);
+    Action(536,198,Pad ? Buttons.Power : TEXT("G"),TEXT("Power"),Gold,StrikeReady);
+    Action(737,189,Pad ? Buttons.B : TEXT("Space"),TEXT("Roll"),Ice,1-G.DodgeWait/G.DodgeDelay);
+    Action(929,212,Pad ? Buttons.LB : TEXT("Q"),FString::Printf(TEXT("Heal x%d"),G.Tonics),Mint,G.Tonics>0 ? 1 : 0);
+    Action(1144,188,RetryKey,TEXT("Retry"),Gold);
+    if (!Story) Action(1335,198,MenuKey,Pad ? TEXT("Pause") : TEXT("Menu"),Gold);
 
     FString Prompt;
     if (!Remaining)

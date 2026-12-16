@@ -35,8 +35,8 @@ int main()
     move(0,-1,120);
     assert(!r.Opening);
     assert(r.Stage == Beat::Search && r.Y >= 622);
-    move(1,0,110);
-    move(0,-1,28);
+    move(1,0,94);
+    move(0,-1,24);
     assert(r.Near() && !r.CanCatch());
     r.Advance(.01,0,0,false,true);
     assert(r.Stage == Beat::Search);
@@ -57,7 +57,7 @@ int main()
     r.Advance(.01,0,0,true,true);
     assert(r.Stage == Beat::Safe);
     r = direct;
-    move(1,0,34);
+    move(1,0,29);
     r.Advance(.01,0,0,false,true);
     assert(r.Stage == Beat::Reaching);
     move(0,0,120);

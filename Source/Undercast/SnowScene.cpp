@@ -75,7 +75,7 @@ void ASnowWalker::UpdateVoice(double Dt)
     // expire with the clip even during silent automated playthroughs.
     if (RoomLine && Speaking==RoomLine && (CaptionTime-=Dt)<=0) RoomLine=nullptr;
     const CastLine* Next=InRoom || InDrill ? RoomLine :
-        Night.Talking() ? Night.Speech.front().Voice : nullptr;
+        Night.Dialogue(Story);
     if (Next==Speaking) return;
     if (IsValid(SpeechAudio)) SpeechAudio->Stop();
     SpeechAudio=nullptr;
@@ -85,7 +85,12 @@ void ASnowWalker::UpdateVoice(double Dt)
     FString Name=UTF8_TO_TCHAR(Speaking->Clip);
     auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),*Name,*Name);
     auto* Clip=LoadObject<USoundWave>(nullptr,*Path);
-    if (!Clip) UE_LOG(LogTemp,Fatal,TEXT("Missing voice %s"),*Name);
+    if (!Clip)
+    {
+        UE_LOG(LogTemp,Warning,TEXT("Missing voice %s"),*Name);
+        CaptionTime=4;
+        return;
+    }
     CaptionTime=Clip->GetDuration()+.25;
     SpeechAudio=UGameplayStatics::SpawnSound2D(this,Clip);
 }
@@ -917,15 +922,15 @@ void ASnowHUD::DrawHUD()
     using Page=FNight::Page;
     auto Oilskin=[&](float Left,float Top,float K,int Facing,int Frame){
         if (!OilskinWalk) OilskinWalk=Painting(TEXT("Oilskin"));
-        Paint(OilskinWalk,Left,Top,256*K,320*K,White,Frame/16.f,Facing/8.f,1/16.f,1/8.f);
+        Paint(OilskinWalk,Left,Top,256*K,320*K,White,Frame/16.f,Facing/24.f,1/16.f,1/24.f);
     };
     // At the desk Jack stands still. Both chapter sheets share the idle
     // pose. Row 224 falls between cuffs and clogs in all eight views.
     auto Contestant=[&](float Left,float Top,float K,int Facing) {
         const float Split=N.Gear.Equipped() ? 0.f : 224.f/320;
-        if (Split) Tile(16,Left,Top,256*K,320*K*Split,White,0,Facing/8.f,1/16.f,Split/8);
+        if (Split) Tile(16,Left,Top,256*K,320*K*Split,White,0,Facing/24.f,1/16.f,Split/24);
         Tile(17,Left,Top+320*K*Split,256*K,320*K*(1-Split),White,
-            0,(Facing+Split)/8,1/16.f,(1-Split)/8);
+            0,(Facing+Split)/24,1/16.f,(1-Split)/24);
     };
     auto DrawJack = [&]() {
         if (N.Halted())
@@ -935,20 +940,21 @@ void ASnowHUD::DrawHUD()
         }
         if (Landing && N.Gear.Equipped(Coat::Oilskin))
         {
-            Oilskin(X-128*Scale,Y-259*Scale-Breath,Scale,R.Facing,Cell);
+            Oilskin(X-128*Scale,Y-259*Scale-Breath,Scale,R.Row(),Cell);
             return;
         }
         if (Landing && !N.Gear.Equipped())
         {
             if (!ThermalWalk) ThermalWalk=Painting(TEXT("ThermalWalk"));
             Paint(ThermalWalk,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
-                  Cell/16.f,R.Facing/8.f,1/16.f,1/8.f);
+                  Cell/16.f,R.Row()/24.f,1/16.f,1/24.f);
             return;
         }
-        float Rows=High || Indoor ? 8.f : 11.f;
+        float Rows=High || Indoor ? 24.f : 11.f;
+        int PoseRow=High || Indoor ? R.Row() : Index/16;
         int Sheet=Indoor && !N.Dressed ? 16 : High || Indoor ? 17 : 1;
         Tile(Sheet,X-128*Scale,Y-259*Scale-Breath,256*Scale,320*Scale,White,
-             Index%16/16.f,Index/16/Rows,1/16.f,1/Rows);
+             Index%16/16.f,PoseRow/Rows,1/16.f,1/Rows);
     };
     if (!R.Opening || R.Time >= R.Stairs)
     {
@@ -1433,7 +1439,7 @@ void ASnowHUD::DrawHUD()
     }
     else if (!Safe || R.Time < 3.2)
     {
-        const int Line = Safe ? 4 : Reaching || Jump ? 3 : Calling ? 1 : R.Called ? 2 : 0;
+        const int Line=R.Caption();
         Box(0,739,1672,202,Ink);
         Box(0,739,1672,2,Gold);
         Tile(3,5,575,366,366,White);

@@ -36,7 +36,7 @@ static void dirty(Q& n,SnowRescue& r)
     n.Go(r,Q::Station,700,600);
     n.Screen=Q::Balance; n.Dial=1; n.Wheels={3,2,0}; n.Misses=4; n.EchoIndex=2; n.PuzzleTime=1.5;
     n.Sound=Q::Chord; n.Fright=.4; n.Still=.9; n.Idle=3; n.Reunion=.2; n.Time=9;
-    n.Say(Q::Jack,"pending");
+    n.Say(Q::Jack,NightCast::Wake);
     r.Moving=true; r.Distance=55; r.Stage=SnowRescue::Beat::Jump; r.Called=true;
 }
 
@@ -188,7 +188,7 @@ static void invalid()
     s.Go(sr,Q::Home,665,520);
     assert(CP::Snapshot(s));
     s.Screen=Q::Decide; assert(!CP::Snapshot(s));
-    s.Screen=Q::Walk; s.Say(Q::Jack,"wait"); assert(!CP::Snapshot(s));
+    s.Screen=Q::Walk; s.Say(Q::Jack,NightCast::Wake); assert(!CP::Snapshot(s));
     s.Speech.clear(); s.Reunion=.1; assert(!CP::Snapshot(s));
     s.Reunion=0; s.Found=true; assert(!CP::Snapshot(s));
 }
