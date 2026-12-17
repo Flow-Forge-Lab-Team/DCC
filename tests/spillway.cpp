@@ -406,10 +406,108 @@ static void JackResponses()
     assert(Wall.Jack.At.X==328 && !Wall.Jack.Dodge);
 }
 
+static void TestCrowding()
+{
+    using S=Spillway;
+    S G;
+    G.Jack.At={580,608};
+    G.Cat.At={580,580};
+    // Keep normal depth when the pair crosses an empty lane, even in a live room.
+    for (auto& E:G.Mobs) E.Life=0;
+    assert(S::Sightlines(G).ShowCat==0);
+    G.Mobs[0].Life=3;
+    G.Mobs[0].At={810,608};
+    assert(S::Sightlines(G).ShowCat==0);
+    G.Mobs[0].At={606,620};
+    G.Live=false;
+    assert(S::Sightlines(G).ShowCat==0);
+    G.Live=true;
+    G.Cat.At={596,538};
+    S::Sightlines View(G);
+    // Jack is in front of Duchess after the roll. An enemy behind her
+    // cannot cover either of them. Adding a pack must not multiply fades.
+    assert(View.ShowCat>0 && View.ShowJack==0);
+    View.Enemy({555,502},1,0);
+    assert(View.ShowJack==0);
+    View.Enemy({606,620},1,0);
+    double Reveal=View.ShowJack;
+    assert(Reveal>0);
+    for (int I=0;I<6;++I) View.Enemy({606,620},1,0);
+    assert(View.ShowJack==Reveal);
+    // Clearing the lower player can move the same bar over the upper one.
+    // Keep the second bar off the first, and leave a distant one in place.
+    G.Jack.At={580,500};
+    G.Cat.At={596,530};
+    S::Sightlines Bars(G);
+    auto First=Bars.Bar(580,532), Second=Bars.Bar(580,532);
+    for (auto B:{First,Second})
+    {
+        assert(std::abs(B.X-580)>=66 || B.Y+10<500-151 || B.Y>=510);
+        assert(std::abs(B.X-596)>=66 || B.Y+10<530-75);
+        assert(B.Y>440);
+    }
+    assert(std::abs(First.X-Second.X)>=66 || std::abs(First.Y-Second.Y)>11);
+    auto Plain=Bars.Bar(798,532);
+    assert(Plain.X==798 && Plain.Y==532);
+    Bars.Seals[0]={340,424};
+    auto Plate=Bars.Bar(348,420);
+    assert(Plate.X==348 && Plate.Y+10<412);
+    G.Hidden=true;
+    G.Cat.At={975,497};
+    S::Sightlines Clear(G);
+    Clear.Enemy({500,700},1,0);
+    assert(Clear.ShowJack==0 && Clear.ShowCat==0);
+    Clear.Enemy({972,532},1,0);
+    assert(Clear.ShowJack==0 && Clear.ShowCat>0);
+}
+
+static void TestHammerContact()
+{
+    // Attack between sprite bearings. The contact follows frame 32 even
+    // when Jack starts sliding again or Duchess lands the next hit.
+    for (bool Power:{false,true}) for (int View=0;View<24;++View)
+    {
+        Spillway G;
+        G.Gear=3;
+        for (auto& E:G.Mobs) E.Life=0;
+        auto& E=G.Mobs[1];
+        double A=View*3.141592653589793/12;
+        Spillway::Point Dir{sin(A),cos(A)}, Stick{sin(A+.11),cos(A+.11)};
+        auto Start=G.Jack.At;
+        E.At=G.Along(Start,Dir,102);
+        E.Life=6;
+        for (int I=0;I<30 && !G.Contact;++I)
+            G.Advance(1./60,{Stick,!Power && !I,false,Power && !I},{},true);
+        assert(G.Connected && G.Landed && E.Life==(Power ? 4 : 5));
+        auto Face=G.Hammer.At();
+        auto Offset=G.To(Start,Face);
+        assert(std::abs(PumpRoom::Dot(Offset,Dir)-97.4)<.01);
+        assert(std::abs(Offset.X*Dir.Y-Offset.Y*Dir.X-2.1)<.01);
+        G.Cat.At=G.Along(E.At,{0,1},88);
+        G.Cat.Look={0,-1};
+        G.Cat.Strike=.18;
+        for (int I=0;I<10;++I) G.Advance(1./60,{{1,0}},{},true);
+        assert(G.Jack.At.X>Start.X && E.Last==1 && G.Gap(G.Hammer.At(),Face)==0);
+    }
+    Spillway G;
+    G.Gear=3;
+    for (auto& E:G.Mobs) E.Life=0;
+    auto& Rear=G.Mobs[1];
+    Rear.Life=6;
+    Rear.At={G.Jack.At.X-145,G.Jack.At.Y};
+    for (int I=0;I<12;++I) G.Advance(1./60,{{1,0},!I},{},true);
+    assert(!G.Landed && Rear.Life==6);
+    G.Socket=3;
+    for (int I=0;I<45 && !G.Landed;++I) G.Advance(1./60,{{1,0},false,false,!I},{},true);
+    assert(G.Landed && G.Jack.Power && Rear.Life==4);
+}
+
 void TestSpillway()
 {
     WindowsPads();
     JackResponses();
+    TestHammerContact();
+    TestCrowding();
     TestGallery();
     TestUnderworksRun();
     // Practice damage persists across a miss. The last hit clears the

@@ -125,6 +125,108 @@ struct Spillway
         return P;
     }
     static Point Along(Point A,Point V,double D) { return {A.X+V.X*D,A.Y+V.Y*D*Depth}; }
+    // Visual only. The striking face on pose 32 is 97.4 forward and
+    // 2.1 to the side of the ground pivot, in both outfits.
+    struct HammerContact
+    {
+        Point Origin, Aim;
+        Point At(double Forward=0,double Across=0) const
+        {
+            auto P=Along(Origin,Aim,97.4+Forward);
+            return Along(P,{Aim.Y,-Aim.X},2.1+Across);
+        }
+    } Hammer;
+    // Screen-space overlap is measured in the painting, without undoing
+    // the camera tilt as we do for reach. Discard this layout every frame.
+    struct Sightlines
+    {
+        const Spillway& Room;
+        bool JackCrowded=false, CatCrowded=false;
+        double ShowJack=0, ShowCat=0;
+        Point Seals[2]{}, Bars[10]{};
+        int Count=0;
+
+        static double Coverage(Point Back,Point Front,double Width,double Height)
+        {
+            if (Front.Y<Back.Y) return 0;
+            double Edge=std::min(Width-std::abs(Front.X-Back.X),Height-(Front.Y-Back.Y));
+            return std::clamp(Edge/18,0.,1.);
+        }
+        explicit Sightlines(const Spillway& G) : Room(G)
+        {
+            if (!G.Live) return;
+            // Use the rim light's range even with the HUD hidden. In a
+            // clear lane the players keep their ordinary depth order.
+            for (auto& E:G.Mobs)
+                if (E.Life)
+                {
+                    if (Gap(G.Jack.At,E.At)<116) JackCrowded=true;
+                    if (Gap(G.Cat.At,E.At)<116) CatCrowded=true;
+                    if (JackCrowded && CatCrowded) break;
+                }
+            if (JackCrowded || CatCrowded)
+                ShowCat=.76*Coverage(G.Cat.At,G.Jack.At,62,132);
+        }
+        double Enemy(Point Feet,double Scale,double Lift)
+        {
+            auto Amount=[&](Point P) { return Coverage(P,Feet,31+44*Scale,10+65*Scale+Lift); };
+            double J=Amount(Room.Jack.At), C=Amount(Room.Cat.At);
+            ShowJack=std::max(ShowJack,J);
+            ShowCat=std::max(ShowCat,C);
+            return std::max(J,C);
+        }
+        double MarkerY(bool Feline) const
+        {
+            auto& P=Feline ? Room.Cat : Room.Jack;
+            double Y=P.At.Y-(Feline ? 66 : 139)-(P.Dodge ? 13 : 0);
+            if (!Feline && !Room.Hearing && (JackCrowded || CatCrowded) && std::abs(P.At.X-Room.Cat.At.X)<25)
+            {
+                double Other=MarkerY(true);
+                if (std::abs(Other-Y)<26) Y=Other-26;
+            }
+            return Room.StoryRoom ? std::max(Y,28.) : Y;
+        }
+        double ClearY(double X,double Y) const
+        {
+            // Clearing one marker can move the bar across the other one.
+            // Each collision moves it strictly up.
+            double Last;
+            do
+            {
+                Last=Y;
+                for (bool Feline:{false,true})
+                {
+                    auto Feet=(Feline ? Room.Cat : Room.Jack).At;
+                    if (std::abs(X-Feet.X)<66 && Y<Feet.Y+10)
+                        Y=std::min(Y,MarkerY(Feline)-24);
+                }
+                for (auto P:Seals)
+                    if (P.X && std::abs(X-P.X)<54 && Y<P.Y+17)
+                        Y=std::min(Y,P.Y-24);
+                for (int I=0;I<Count;++I)
+                    if (std::abs(X-Bars[I].X)<68 && std::abs(Y-Bars[I].Y)<14)
+                        Y=std::min(Y,Bars[I].Y-14);
+            } while (Y<Last);
+            return Y;
+        }
+        Point Bar(double X,double Y)
+        {
+            Point Best{X,ClearY(X,Y)};
+            // Prefer the center. Try either shoulder before stacking a
+            // bar more than a whole creature above its owner.
+            for (double Shift:{33.,66.})
+            {
+                if (Y-Best.Y<=Shift) break;
+                for (double Side:{X-Shift,X+Shift})
+                {
+                    double Height=ClearY(Side,Y);
+                    if (Height-Shift>Best.Y-std::abs(X-Best.X)) Best={Side,Height};
+                }
+            }
+            Bars[Count++]=Best;
+            return Best;
+        }
+    };
     // The only connection between floor and catwalk is the stone stair.
     static bool Deck(Point P)
     {
@@ -414,6 +516,12 @@ struct Spillway
         }
         if (Was<T.Contact && P.Strike>=T.Contact)
         {
+            if (Kind==3)
+            {
+                // Match the baked view. Keep this point fixed through the recovery step.
+                double A=Bearing(P.Look)*3.141592653589793/12;
+                Hammer={P.At,{std::sin(A),std::cos(A)}};
+            }
             bool Hit=false;
             for (auto& E : Mobs)
             {
