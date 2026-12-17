@@ -2,16 +2,43 @@
 static void TestRecovery()
 {
     using S=Spillway;
-    // Walk the complete stick circle, including the seam back to zero.
+    // Keep the same foot forward through a turn, including the seam at zero.
+    S Run;
+    auto& Jack=Run.Jack;
     for (int I=0; I<=48; ++I)
     {
         double A=I*3.141592653589793/24;
-        S::Point V{.37*std::sin(A),.37*std::cos(A)};
-        int Start=I%2 ? 1536+I/2*20 : I%48/2*64;
-        assert(S::JackPose(V,0)==Start && S::JackPose(V,19)==Start+19);
-        assert(S::JackPose(V,32)==S::Bearing(V)*64+32);
-        assert(S::JackPose(V,63)==S::Bearing(V)*64+63);
+        Jack.Look={.37*std::sin(A),.37*std::cos(A)};
+        int Start=I%48*S::TravelPoses;
+        assert(S::JackPose(Jack,0)==Start);
+        assert(S::JackPose(Jack,32)==48*S::TravelPoses+44*S::Bearing(Jack.Look)+12);
+        assert(S::JackPose(Jack,63)<S::Poses);
     }
+    auto Move=[&](double Speed,bool Sprint=false) {
+        Run.Act(Jack,{{Speed,0},false,false,false,Sprint},0,.05,false);
+        return S::JackPose(Jack,0)-S::JackIdle(Jack.Look);
+    };
+    int Walk=Move(.4);
+    assert(Walk>=6 && Walk<6+S::StrideFrames);
+    double Phase=Jack.Stride;
+    int Jog=Move(1);
+    assert(Jog>=6+S::StrideFrames && Jog<6+2*S::StrideFrames);
+    assert(std::abs(Jack.Stride-Phase-.05*S::WalkSpeed/154)<1.e-8);
+    Phase=Jack.Stride;
+    int Sprint=Move(1,true);
+    assert(Sprint>=6+2*S::StrideFrames && Sprint<S::TravelPoses);
+    assert(std::abs(Jack.Stride-std::fmod(Phase+.075*S::WalkSpeed/194,1.))<1.e-8);
+    // A lightly tilted stick can still walk with the sprint toggle on.
+    assert(Move(.24,true)<6+S::StrideFrames && Jack.Pace==S::Gait::Walk);
+    // The same speed near the boundary should hold the last stable gait.
+    Move(.53);
+    assert(Jack.Pace==S::Gait::Walk);
+    Move(.61);
+    Move(.53);
+    assert(Jack.Pace==S::Gait::Jog);
+    assert(Move(0)==0);
+    Jack.At={1156,500};
+    assert(Move(1,true)==0 && !Jack.Running);
     assert(PumpRoom::RollTravel(.2*PumpRoom::DodgeTime)>.99);
     for (int Gear=0;Gear<4;++Gear)
     {

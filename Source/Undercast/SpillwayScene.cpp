@@ -1,8 +1,11 @@
 #include "SnowScene.h"
 #include "PadLabels.h"
+#include "Async/Async.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWave.h"
 #include "Misc/FileHelper.h"
@@ -222,14 +225,27 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (!FFileHelper::LoadFileToArray(TurnFrames,*File) || TurnFrames.Num()!=17*Poses*8)
             UE_LOG(LogTemp,Fatal,TEXT("Missing character poses"));
     }
-    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==18)) DrillArt.Reset();
+    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==19)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
         CoatArt=Coat;
-        for (auto Name : {TEXT("DrillSword"),TEXT("DrillMace"),TEXT("DrillGreatsword"),TEXT("DrillWarhammer"),
-                          TEXT("DrillDuchess"),TEXT("DrillCindermaw"),TEXT("DrillBellcap")})
-            DrillArt.Add(Coat && DrillArt.Num()<4 ?
-                Painting(*FString::Printf(TEXT("GalleryCoat%d"),DrillArt.Num())) : Painting(Name));
+        // Decode the four large pose sheets while the room is loading. Only
+        // pixel data crosses threads. Create the textures here in gear order.
+        const TCHAR* Jacket[]={TEXT("DrillSword"),TEXT("DrillMace"),TEXT("DrillGreatsword"),TEXT("DrillWarhammer")};
+        TFuture<FImage> Sheets[4];
+        for (int I=0; I<4; ++I)
+        {
+            FString Name=Coat ? FString::Printf(TEXT("GalleryCoat%d"),I) : FString(Jacket[I]);
+            FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue")/(Name+TEXT(".png"));
+            Sheets[I]=Async(EAsyncExecution::ThreadPool,[File] {
+                FImage Image;
+                if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing pose sheet %s"),*File);
+                return Image;
+            });
+        }
+        DrillArt.SetNum(4);
+        for (auto Name : {TEXT("DrillDuchess"),TEXT("DrillCindermaw"),TEXT("DrillBellcap")})
+            DrillArt.Add(Painting(Name));
         DrillArt.Add(Painting(G.StoryRoom ? TEXT("GalleryCold") : TEXT("Spillway")));
         DrillArt.Add(Painting(G.StoryRoom ? TEXT("GalleryHUD") : TEXT("DrillHUD")));
         if (G.StoryRoom)
@@ -241,6 +257,12 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             DrillArt.Add(Painting(TEXT("Custodian"),512));
             DrillArt.Add(Painting(TEXT("GalleryDetails")));
             DrillArt.Add(Painting(TEXT("Broadcast")));
+            DrillArt.Add(Painting(TEXT("KitPoses")));
+        }
+        for (int I=0; I<4; ++I)
+        {
+            DrillArt[I]=FImageUtils::CreateTexture2DFromImage(Sheets[I].Consume());
+            if (!DrillArt[I]) UE_LOG(LogTemp,Fatal,TEXT("Failed to create weapon texture %d"),I);
         }
     }
     const bool Pair=W.Second;
@@ -306,9 +328,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             if (Cat) Frame=Windup ? 20+std::min(5,int(6*Beat)) : 26+std::min(9,int(10*Beat));
             else Frame=(Windup ? 20 : 32)+std::min(11,int(12*Beat));
         }
-        else if (P.Running) Frame=6+int(P.Distance*14/(Cat ? 59 : 118))%14;
+        else if (Cat && P.Running) Frame=6+int(P.Distance*14/59)%14;
         if (P.Hurt) Soft(X,Y-38,165,154,{1,.06,.03,float(P.Hurt*1.9)});
-        int Pose=Cat ? 64*G.Bearing(P.Look)+Frame : G.JackPose(P.Look,Frame);
+        int Pose=Cat ? 64*G.Bearing(P.Look)+Frame : G.JackPose(P,Frame);
         bool Edge=!Cat && G.Infused();
         FLinearColor GemTint=Kind%2 ? FLinearColor(1,.71,.4) : FLinearColor(.49,.95,1);
         // Separate a crowded silhouette from the pack without tinting the outfit.
@@ -417,7 +439,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             float Fade=std::min(1.,G.Decoy*3);
             Soft(G.EchoAt.X,G.EchoAt.Y-50,134,168,{.02,.72,1,.5f*Fade});
             Ring(G.EchoAt.X,G.EchoAt.Y,37,3,{.24,1,1,.84f*Fade});
-            PoseSprite(G.EchoGear,G.JackPose(G.EchoLook,0),G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
+            PoseSprite(G.EchoGear,G.JackIdle(G.EchoLook),G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
         }
     }
     if (G.PursuingOrder && !G.LockedOn && !Pair)
