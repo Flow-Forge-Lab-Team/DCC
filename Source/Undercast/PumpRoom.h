@@ -38,7 +38,7 @@ struct PumpRoom
     static constexpr double RecoilTime=.24, ImpactTime=.2, EvadeTime=.45;
 
     enum Outcome { Playing, Won, Lost, Arrival };
-    enum Kind { Cindermaw, Bellcap };
+    enum Kind { Cindermaw, Puffball };
     enum Phase { Hunt, Warn, Charge, Burst, Rest };
     enum Beat { Idle, Windup, Active, Recovery };
     struct Enemy
@@ -257,7 +257,7 @@ private:
         for (int J=0;J<ActiveCount;++J)
         {
             auto& E=Enemies[J];
-            E.Type=(J+(Wave==5))%2 ? Bellcap : Cindermaw;
+            E.Type=(J+(Wave==5))%2 ? Puffball : Cindermaw;
             E.Pos=Gates[(J+Run+Wave-1)%6];
             E.HP=E.MaxHP=(E.Type==Cindermaw ? 6 : 5)+Wave;
             E.Facing=Face(Delta(E.Pos,Jack));

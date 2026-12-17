@@ -103,11 +103,16 @@ static void TestFieldKit()
             assert(R.Gear==(J+1)%(I+1));
         }
         if (I==3) break;
-        for (int Wave=0; Wave<3; ++Wave)
+        for (int Wave=0; Wave<3 && !R.Cleared; ++Wave)
         {
             for (auto& E:R.Mobs) E.Life=0;
             R.Resolve(.02,false,false);
-            if (Wave<2) R.Play(1.7,{},{},false,false,false,Bag);
+            if (R.Interval) R.Play(1.7,{},{},false,false,false,Bag);
+            if (R.Choosing())
+            {
+                R.Jack.At=G::Bed(false);
+                R.Play(.02,{},{},false,true,false,Bag);
+            }
         }
         assert(R.Cleared && R.Unlocked==I+2);
         R.Jack.At=G::Arch;

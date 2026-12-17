@@ -38,7 +38,7 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
 {
     using Button=SpillwayPad;
     if (!DrillEffects.Num())
-        for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Peal"),TEXT("Spores"),TEXT("Undertow"),
+        for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Hammer"),TEXT("Spores"),TEXT("Undertow"),
             TEXT("PawTap"),TEXT("PawSwipe"),TEXT("PawAccent")})
         {
             auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
@@ -113,7 +113,12 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.CounterHit>Was.CounterHit) Sound(4,.82f);
     if (Drill.Shock>Was.Shock || (Drill.Page && !Was.Page)) Sound(2,.58f);
     if (Drill.PhaseIndex!=Was.PhaseIndex) Sound(1,.68f);
-    if (Drill.Progress.Badges!=Was.Progress.Badges || Drill.Clever>Was.Clever) Sound(5,1.32f);
+    if (Drill.Spores>Was.Spores) UGameplayStatics::PlaySound2D(this,DrillEffects[4],Drill.Scattered ? .91f : .67f);
+    else if (Drill.Progress.Badges!=Was.Progress.Badges || Drill.Clever>Was.Clever) Sound(5,1.32f);
+    if (Drill.Hunters!=Spillway::Mixed)
+        for (int I=1; I<=4; ++I)
+            if (Drill.Mobs[I].Burst>Was.Mobs[I].Burst)
+                UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Hunters==Spillway::Brutes ? 1 : 6],.55f,.73f);
     if (Drill.Spray>Was.Spray || Drill.Plates>Was.Plates) Sound(2,.88f);
     if (Drill.Spray>Was.Spray)
         JetAudio=UGameplayStatics::SpawnSound2D(this,DrillEffects[5],Drill.SweptMask ? .72f : .36f);
@@ -246,7 +251,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (!FFileHelper::LoadFileToArray(TurnFrames,*File) || TurnFrames.Num()!=17*Poses*8)
             UE_LOG(LogTemp,Fatal,TEXT("Missing character poses"));
     }
-    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==20)) DrillArt.Reset();
+    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==21)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
         CoatArt=Coat;
@@ -265,7 +270,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             });
         }
         DrillArt.SetNum(4);
-        for (auto Name : {TEXT("DrillDuchess"),TEXT("DrillCindermaw"),TEXT("DrillBellcap")})
+        for (auto Name : {TEXT("DrillDuchess"),TEXT("DrillCindermaw"),TEXT("DrillPuffball")})
             DrillArt.Add(Painting(Name));
         DrillArt.Add(Painting(G.StoryRoom ? TEXT("GalleryCold") : TEXT("Spillway")));
         DrillArt.Add(Painting(G.StoryRoom ? TEXT("GalleryHUD") : TEXT("DrillHUD")));
@@ -280,6 +285,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             DrillArt.Add(Painting(TEXT("Broadcast")));
             DrillArt.Add(Painting(TEXT("KitPoses")));
             DrillArt.Add(Painting(TEXT("Undertow")));
+            DrillArt.Add(Painting(TEXT("SporePuff")));
         }
         for (int I=0; I<4; ++I)
         {
@@ -498,12 +504,29 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         Ring(G.Order.X,G.Order.Y,52+5*sin(G.Time*7),4,Ice);
     }
     struct Actor { Spillway::Point At; int Index; };
-    Actor Actors[12]={{G.Jack.At,-2},{G.Cat.At,-1}};
+    auto HunterScale=[&](int I) {
+        return G.Hunters==G.Brutes ? 1.28f : G.Hunters==G.Runners || I>=7 ? .86f : 1.09f;
+    };
+    Actor Actors[14]={{G.Jack.At,-2},{G.Cat.At,-1}};
     int Count=2;
     for (int I=0; I<(G.StoryRoom ? 10 : 7); ++I)
     {
         const auto& E=G.Mobs[I];
         if (Flow && !G.Hearing) continue;
+        if (G.Spores && G.Scattered && G.Pickup[I].X)
+        {
+            // Only the hunters struck by the cloud leave the ground. The rest bolt.
+            bool Flung=G.Scattered&(1<<I);
+            auto Toss=G.Tossed(I);
+            float U=Toss.Phase, X=Toss.Feet.X, Y=Toss.Feet.Y;
+            float Alpha=FMath::Min(1.f,(1-U)*3.8f);
+            auto V=Flung ? G.To(G.Pickup[I],G.Mobs[5].At) : G.To(G.Mobs[5].At,G.Pickup[I]);
+            Soft(X,Y,108-Toss.Height*.6,45,{.02,.01,.05,Alpha*.84f});
+            int Frame=Flung && U ? 10+int(5*U) : int(18*G.Time+3*I)%10;
+            Sprite(5,16*Facing(V)+Frame,8,X,Y-Toss.Height,HunterScale(I),
+                {1,1,1,Alpha},(V.X<0 ? 29 : -29)*Toss.Height/63);
+            continue;
+        }
         if (G.Swept(I))
         {
             // The pack has resolved, but a distant hunter waits for the crest.
@@ -580,14 +603,32 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
                 for (int Sign : {-1,1}) Mark(G.Along(Back,Side,Sign*20),Tip);
             }
         }
-        else if (G.Live && I && (E.Pulse<G.Warning || E.Burst>0))
+        else if (G.Live && I && (E.Pulse<G.Tell(I) || E.Burst>0))
         {
+            if (E.Landing.X)
+            {
+                X=E.Landing.X;
+                Y=E.Landing.Y;
+            }
             FLinearColor C=!G.Cap(I) ? FLinearColor(1,.23,.06) : FLinearColor(.85,.22,1);
             Ring(X,Y,R,6,Ink);
             Ring(X,Y,R,3,C);
-            if (E.Pulse<G.Warning) Ring(X,Y,R*(1-E.Pulse/G.Warning),2,White);
+            if (E.Pulse<G.Tell(I)) Ring(X,Y,R*(1-E.Pulse/G.Tell(I)),2,White);
             else { C.A=.48; Soft(X,Y,2*R,1.2f*R,C); }
         }
+    }
+    // The masonry masks the floor warnings, including a runner landing behind a bed.
+    if (G.Zone==G.Nursery) for (int D:{-1,1})
+    {
+        auto P=G.Island(D);
+        float R=G.IslandRadius();
+        Soft(P.X,P.Y+15,R*3,R*1.83f,Ink);
+        if (G.Choosing())
+        {
+            Ring(P.X,P.Y,111+5*sin(G.Time*4),4,Gold);
+            Soft(P.X,P.Y,250,155,{1,.56,.08,.81f});
+        }
+        Actors[Count++]={P,-3};
     }
     const double Age=G.Jack.Strike-G.Swing(G.Gear,G.Jack.Power).Contact;
     constexpr double Hold[]={.115,.15,.19,.23};
@@ -640,6 +681,20 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     for (int Index=0; Index<Count; ++Index)
     {
         auto A=Actors[Index];
+        if (A.Index==-3)
+        {
+            auto P=A.At;
+            float R=G.IslandRadius();
+            View.Enemy(P,1.55,0);
+            Detail(0,0,P.X,P.Y-23,R*2.22f,R*2);
+            Soft(P.X-17,P.Y-45,72,46,{.97,.15,.84,float(.34+.22*sin(G.Time*3))});
+            if (G.Choosing()) for (int I=0; I<12; ++I)
+            {
+                float T=fmod(G.Time+I*.43,1.);
+                Soft(P.X+53*sin(2.4*I),P.Y-44-69*T,15,21,{1,.69,.15,4*T*(1-T)});
+            }
+            continue;
+        }
         if (A.Index==-2)
         {
             if (Away) HammerChips();
@@ -718,16 +773,40 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         bool Overlap=Cap && (G.Rush==G.Charging || G.Rush==G.Down) && Covers(G.Mobs[0].At);
         bool Stunned=!A.Index && G.Rush==G.Down;
         double Lift=Stunned ? 24*sin(PI*std::min(1.,G.Elapsed/.24)) : 0;
-        bool Fast=G.StoryRoom && A.Index>=7;
+        bool Fast=G.StoryRoom && (A.Index>=7 || (G.Hunters==G.Runners && !Cap));
         float Scale=Stunned ? 1.04f : !G.StoryRoom || Cap ? 1.16f :
-            !A.Index ? 1.42f : Fast ? .86f : 1.09f;
+            !A.Index ? 1.42f : HunterScale(A.Index);
+        if (G.Zone==G.Nursery && G.Live && E.Pulse<G.Tell(A.Index))
+        {
+            if (Cap)
+            {
+                float U=1-E.Pulse;
+                Scale+=U*(G.Baited ? .35f : .12f);
+                Soft(A.At.X,A.At.Y-39,154,92,{1,.27,.88,U*.95f});
+            }
+            else if (G.Hunters!=G.Mixed)
+            {
+                double U=1-E.Pulse/G.Tell(A.Index);
+                Frame=10+int(5*U);
+                double Air=std::min(1.,E.Pulse/(E.Landing.X ? G.Pounce : .45));
+                Lift=(E.Landing.X ? 54 : 23)*4*Air*(1-Air);
+            }
+        }
+        float Alpha=1;
+        if (G.Waking)
+        {
+            float U=G.Waking/.58;
+            Alpha=FMath::Min(1.f,3*(1-U));
+            if (Cap) Lift=U*(75+90*(1-U));
+        }
         float Cover=View.Enemy(A.At,Scale,Lift);
-        float Alpha=Overlap ? .31f : 1-.27f*Cover;
+        Alpha*=Overlap ? .31f : 1-.27f*Cover;
         auto Tint=Stunned ? FLinearColor(.9,.62,1,Alpha) :
+            Fast && G.Hunters==G.Runners ? FLinearColor(.56,1.55,2.4,Alpha) :
             Fast ? FLinearColor(.57,.84,1,Alpha) : FLinearColor(1,1,1,Alpha);
         Sprite(Cap ? 6 : 5,Cap ? Frame : 16*Facing(G.To(A.At,Target))+Frame,Cap ? 1 : 8,
             A.At.X,A.At.Y-Lift,Scale,Tint);
-        if (G.Live && !G.Hidden && E.MaxLife>0)
+        if (G.Live && !G.Hidden && E.MaxLife>0 && G.Waking<.4 && (G.Zone!=G.Nursery || Cap || E.Life<E.MaxLife))
         {
             auto Bar=View.Bar(A.At.X,A.At.Y-70*Scale-Lift);
             const float X=X0+(Bar.X-31)*K, Y=Y0+Bar.Y*K;

@@ -19,7 +19,7 @@ for (const auto& E : G.Enemies)
     if (E.Action!=PumpRoom::Warn && E.Action!=PumpRoom::Burst && E.Action!=PumpRoom::Charge) continue;
     const float X=E.Target.X, Y=E.Target.Y;
     const float Wind = E.Action==PumpRoom::Warn ? 1-E.Timer/E.Windup() : 1;
-    if (E.Type==PumpRoom::Bellcap)
+    if (E.Type==PumpRoom::Puffball)
     {
         // The expanding ring meets the fixed boundary on the burst.
         constexpr float R = PumpRoom::Splash;

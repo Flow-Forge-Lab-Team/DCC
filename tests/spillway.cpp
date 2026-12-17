@@ -105,12 +105,88 @@ static void TestIntakeJet()
     assert(R.Zone==R.Nursery && !R.Spray && !R.Swept(1));
 }
 
+static void TestPuffball()
+{
+    using G=PumpGallery;
+    Equipment Bag;
+    for (bool Pair:{false,true}) for (int Hz:{30,60,120})
+    {
+        G R;
+        R.Enter(false,{Drainage::Cold,Drainage::Missing,false,1});
+        auto& Cap=R.Mobs[5];
+        // Rolling 250 ms before release used to lose credit by six units.
+        for (int J=0; J<Hz*5 && !R.Spores; ++J)
+        {
+            bool Use;
+            auto I=DriveUnderworks(R,Use);
+            if (Cap.Pulse<=.251) I={{0,1},false,!R.Jack.Rest};
+            R.Play(1./Hz,I,{},Pair,false,false,Bag);
+        }
+        assert(R.Jack.Dodge && R.Gap(R.Jack.At,Cap.At)>236 && R.Clever==1 && R.Scattered);
+        for (int I=1; I<10; ++I) if (R.Scattered&(1<<I))
+        {
+            assert(R.Gap(Cap.At,R.Pickup[I])<=R.Radius(5));
+            auto Later=R;
+            Later.Play(.32,{},{},Pair,false,false,Bag);
+            auto Toss=Later.Tossed(I);
+            assert(Toss.Height>0 && R.Floor(Toss.Feet) && R.Gap(Cap.At,Toss.Feet)>R.Gap(Cap.At,R.Pickup[I]));
+        }
+    }
+    // Only a human Duchess can set the lure. It belongs to this hunter
+    // and this windup, even if somebody interrupts the cap and tries again.
+    enum Scenario { Human, Companion, Escape, Dead, Reset, Empty };
+    for (auto Case:{Human,Companion,Escape,Dead,Reset,Empty})
+    {
+        G R;
+        R.Enter(false,{Drainage::Cold,Drainage::Missing,false,1});
+        R.Live=true;
+        auto& Cap=R.Mobs[5];
+        Cap.Pulse=.14;
+        R.Cat.At=R.Mobs[1].At=Cap.At;
+        R.Play(.02,{},{},Case!=Companion,false,false,Bag);
+        assert(bool(R.Baited)==(Case!=Companion));
+        R.Cat.At={1304,635};
+        if (Case==Escape) R.Mobs[1].At=R.Cat.At;
+        if (Case==Dead) R.Mobs[1].Life=0;
+        if (Case==Empty) for (int I=1; I<10; ++I) if (I!=5) R.Mobs[I].Life=0;
+        if (Case==Reset) { Cap.Interrupt(2); R.Play(.02,{},{},true,false,false,Bag); }
+        Cap.Pulse=.01;
+        R.Play(.02,{},{},true,false,false,Bag);
+        assert(!R.Baited && R.Scattered==(Case==Human ? 1<<1 : 0) && R.Clever==int(Case==Human));
+        if (Case==Empty)
+        {
+            for (int I=0; I<240 && R.Live; ++I)
+            {
+                bool Use;
+                R.Play(1./60,DriveUnderworks(R,Use),{},false,false,false,Bag);
+            }
+            assert(!Cap.Life && R.Interval && !R.Clever);
+        }
+    }
+    // A linked hit interrupts the whole pack, including a runner that
+    // already picked a landing spot out of reach of either attack.
+    G R;
+    R.Enter(false,{Drainage::Cold,Drainage::Missing,false,1});
+    R.Live=true;
+    R.Hunters=R.Runners;
+    R.Jack.At={670,550};
+    R.Cat.At={859,550};
+    R.Mobs[1]={{754,550},3};
+    auto& Runner=R.Mobs[2];
+    Runner={{870,391},.65};
+    R.Play(.05,{{1,0},true},{{-1,0},true},true,false,false,Bag);
+    assert(Runner.Landing.X);
+    for (int I=0; I<4; ++I) R.Play(.05,{},{},true,false,false,Bag);
+    assert(R.Links && !Runner.Landing.X && Runner.Pulse>1.7);
+}
+
 static void TestUnderworksRun()
 {
     using G=PumpGallery;
     using D=Drainage;
-    for (bool Combat:{false,true})
+    for (int Route:{0,1,2})
     {
+        bool Combat=Route==1, Pair=Route==2;
         Equipment Bag;
         G R;
         R.Enter(false,{});
@@ -119,11 +195,23 @@ static void TestUnderworksRun()
         {
             bool Use=false;
             auto I=DriveUnderworks(R,Use,Combat);
-            R.Play(1./60,I,{},false,Use,false,Bag);
+            G::Input Partner;
+            bool Assist=false;
+            if (Pair && R.Choosing())
+            {
+                I={};
+                Use=false;
+                Partner.Stick=PumpRoom::Unit(R.To(R.Cat.At,R.Bed(true)));
+                Assist=R.Available(R.Cat.At,true)==R.WakeRunners;
+            }
+            if (Pair && R.Zone==G::Confluence && R.Gap(R.Cat.At,R.Mark(1))>20)
+                Partner.Stick=PumpRoom::Unit(R.To(R.Cat.At,R.Mark(1)));
+            R.Play(1./60,I,Partner,Pair,Use,Assist,Bag);
             assert(!R.Defeated && R.Floor(R.Jack.At) && R.Floor(R.Cat.At));
             for (auto& E:R.Mobs) assert(!E.Life || R.Floor(E.At));
             if (R.Progress.Rooms==Passed) continue;
-            assert(R.Cleared && R.Seal==2 && R.Progress.Rooms==Passed+1);
+            assert(R.Cleared && R.Seal==(R.Zone==R.Nursery ? 1 : 2) && R.Progress.Rooms==Passed+1);
+            if (R.Zone==R.Nursery) assert(R.Hunters==(Pair ? R.Runners : R.Brutes));
             ++Passed;
             G Resume;
             Resume.Enter(false,R.Progress);
@@ -134,7 +222,7 @@ static void TestUnderworksRun()
         assert(R.Progress.Shards()==(Combat ? 0 : 4));
         // No gem, no lure. Prime from the wheel and physically fight to
         // the plate using just the starter gear and ordinary controls.
-        if (Combat)
+        if (Combat || Pair)
         {
             for (int Frame=0; Frame<60*90 && R.Progress.Stage!=D::Running; ++Frame)
             {
@@ -147,10 +235,13 @@ static void TestUnderworksRun()
                 }
                 else if (R.Mobs[5].Life || R.Mobs[6].Life) I=DriveUnderworks(R,Use,true);
                 else if (R.Gap(R.Jack.At,R.Plate)>25) I.Stick=PumpRoom::Unit(R.To(R.Jack.At,R.Plate));
-                R.Play(1./60,I,{},false,Use,false,Bag);
+                G::Input Partner;
+                if (R.Gap(R.Cat.At,R.Plate)>22) Partner.Stick=PumpRoom::Unit(R.To(R.Cat.At,R.Plate));
+                else Partner.Attack=true;
+                R.Play(1./60,I,Partner,Pair,Use,false,Bag);
                 assert(!R.Defeated);
             }
-            assert(R.Progress.Stage==D::Running && R.Progress.Badges==0);
+            assert(R.Progress.Stage==D::Running && R.Progress.Badges==(Pair ? 15 : 0));
         }
     }
     G R;
@@ -249,7 +340,7 @@ static void TestGallery()
     assert(CP::Restore(Primed,N,S)==CheckpointError::None && N.Drain.Stage==D::Primed);
     R.Enter(true,N.Drain);
     assert(R.Live && R.Pressure==0 && N.Progress().Jack.Pump==0);
-    // From downstage, the charge crosses the plate as the Bellcap fires.
+    // From downstage, the charge crosses the plate as the Puffball fires.
     R.Jack.At={866,542};
     for (int I=0; I<240; ++I) Tick(false,{{I==120 ? -1. : 0.,0},false,I==120},false);
     assert(R.Tricks==1 && R.Progress.Stage==D::Running);
@@ -616,6 +707,7 @@ void TestSpillway()
     TestCrowding();
     TestGallery();
     TestIntakeJet();
+    TestPuffball();
     TestUnderworksRun();
     // Practice damage persists across a miss. The last hit clears the
     // charging lane. No other target resets when this one returns.

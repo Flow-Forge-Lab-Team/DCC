@@ -22,7 +22,7 @@ The old walk slowed down a single high-knee run. The boots landed far apart and 
 
 ![Jack walking toward, across and away from the camera with the sword, before and after](underworks/Stride.jpg)
 
-The walk now rolls from heel to toe with a short swing close to the floor. The jog and sprint lift the heel farther behind the body. The planted foot carries Jack’s weight while the other passes. The same foot leads through a turn or a change of pace. The wider stance returns when he stops to guard. See the [Bell Gardens crossing](underworks/RunCrossing.jpg) for the view from the couch.
+The walk now rolls from heel to toe with a short swing close to the floor. The jog and sprint lift the heel farther behind the body. The planted foot carries Jack’s weight while the other passes. The same foot leads through a turn or a change of pace. The wider stance returns when he stops to guard. See the [Mushroom Beds crossing](underworks/RunCrossing.jpg) for the view from the couch.
 
 ## From guard to contact
 

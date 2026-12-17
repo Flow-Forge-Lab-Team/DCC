@@ -214,7 +214,7 @@ static void dodges()
     {
         R pulse=frozen();
         auto& cap=pulse.Enemies[1];
-        cap.Type=R::Bellcap;
+        cap.Type=R::Puffball;
         cap.Action=R::Warn;
         cap.Timer=.03;
         cap.Target=pulse.Jack;
@@ -228,7 +228,7 @@ static void dodges()
 
 static void crowd()
 {
-    // A charge from the west while Duchess holds a Bellcap that Jack strikes.
+    // A charge from the west while Duchess holds a Puffball that Jack strikes.
     R room;
     auto& maw=room.Enemies[0];
     auto& cap=room.Enemies[1];
@@ -302,7 +302,7 @@ static void firstFloor(double dt)
         for (const auto& e:room.Enemies)
         {
             lane|=e.Action==R::Warn && e.Type==R::Cindermaw;
-            ring|=e.Action==R::Warn && e.Type==R::Bellcap;
+            ring|=e.Action==R::Warn && e.Type==R::Puffball;
             assist|=e.Distracted && room.Lure>0 && room.CatMoving;
         }
         assert(!room.Scrap && room.Bonus==-1 && room.Nearby()==-1);

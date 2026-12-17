@@ -200,7 +200,7 @@
             if (E.HP && E.Action==PumpRoom::Warn)
             {
                 Lane |= E.Type==PumpRoom::Cindermaw;
-                Ring |= E.Type==PumpRoom::Bellcap;
+                Ring |= E.Type==PumpRoom::Puffball;
             }
         if (Lane && Ring) Prompt=TEXT("Dodge clear of the arrows and the violet ring!");
         else if (Lane) Prompt=TEXT("Sidestep the orange arrows or take cover behind a pump.");

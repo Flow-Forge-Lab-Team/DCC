@@ -18,7 +18,7 @@ Choose **Sump survival** with **Tab → E** or **Menu → A**. Survive six waves
 
 With a controller, the small gold arrow at Jack’s feet shows your direction of travel. Release the stick and dodge to continue along that heading. Movement and dodging work between the eight painted views.
 
-Watch the floor. A **Cindermaw** charges along the orange arrows. Step aside or put a pump between you and the creature. A **Bellcap** fixes its spores on a patch of floor. Leave before the white ring meets the violet edge. Dodge gives a short window of protection. After a hit you have just over a second to recover. A tonic restores up to 45 health.
+Watch the floor. A **Cindermaw** charges along the orange arrows. Step aside or put a pump between you and the creature. A **puffball** fixes its spores on a patch of floor. Leave before the white ring meets the violet edge. Dodge gives a short window of protection. After a hit you have just over a second to recover. A tonic restores up to 45 health.
 
 Duchess picks a nearby pursuer and draws it away. The blue marks show which creature has taken the bait. In a quiet room she investigates dropped loot. Walk over the brass rings and glowing crosses for scrap and tonics. When the valves light up, approach **one** and press E to start the next wave.
 
@@ -38,7 +38,7 @@ A dodge is protected for its whole length. Jack springs into a forward roll and 
 
 ### Motion review
 
-[Watch the updated combat motion clip](sump/Motion.mp4). The silent 28-second clip uses 672 consecutive 1280 × 720 frames at 24 fps from the updated `-PumpTest -DumpMovie` route, covering Wave 2 (gamepad) through the pump choice into Wave 3 (keyboard) so strike wind-up, confirmed contact, recoil, recovery, dodge/evade timing and Royal distraction can be reviewed in motion against active Cindermaw and Bellcap hazards.
+[Watch the updated combat motion clip](sump/Motion.mp4). The silent 28-second clip uses 672 consecutive 1280 × 720 frames at 24 fps from the updated `-PumpTest -DumpMovie` route, covering Wave 2 (gamepad) through the pump choice into Wave 3 (keyboard) so strike wind-up, confirmed contact, recoil, recovery, dodge/evade timing and Royal distraction can be reviewed in motion against active Cindermaw and puffball hazards.
 
 These untouched 1920 × 1080 frames come from `scripts/mac --test` (`-PumpTest`, alternating gamepad and keyboard waves) after rebuilding `Fight.png` and `Fight.bin` in Blender. All six packaged checks (`Snow`, `Rescue`, `Apartment`, `Portrait`, `Night` and `Pump`) passed with the same portable route step counts and timings as before.
 

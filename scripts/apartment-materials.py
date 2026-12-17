@@ -577,11 +577,29 @@ chapter_cue("Knock", .27, lambda t,w: (1.5*w + .56*sin(tau*(197-435*t)*t)
 chapter_cue("Bronze", .65, lambda t,w: w*(1.01+.63*sin(t*13)**2)*exp(-6*t)
             + .23*sin(tau*(156-145*t)*t)*exp(-11*t)
             + .23*sin(tau*(587-24*t)*t)*exp(-6*t)*min(1,t*36))
-chapter_cue("Peal", .89, lambda t,w: (1.55*w + .37*sin(tau*(107-126*t)*t))*exp(-15*t)
+chapter_cue("Hammer", .89, lambda t,w: (1.55*w + .37*sin(tau*(107-126*t)*t))*exp(-15*t)
             + sum(.13*sin(tau*146.83*m*t) for m in (.5,1,1.502,2.009,4.02))*exp(-5*t))
-chapter_cue("Spores", .86, lambda t,w: (w + .23*sin(tau*(173-240*t)*t))*exp(-14*t)
-            + sum(.18*sin(tau*hz*(t-d))*exp(-8*(t-d)) for d,hz in
-                  ((0,587.33),(.071,880),(.145,1174.66),(.196,1760)) if t>=d))
+
+
+def puffball():
+    # The skin pops, pressure escapes, then loose seeds patter on the floor.
+    rng = random.Random(394)
+    seeds = [(.13 + rng.random()**1.45*.40, rng.uniform(338, 1210)) for _ in range(24)]
+    low = 0.
+
+    def puff(t, wind):
+        nonlocal low
+        low += .095*(wind-low)
+        pop = .44*sin(tau*(76*t + 2.5*(1-exp(-69*t))))*exp(-20*t)
+        air = (low*1.3 + wind*.58)*min(1, t*13)*exp(-6.2*t)
+        grit = sum((.066*sin(tau*f*(t-d)) + .145*wind)*exp(-210*(t-d))
+                   for d, f in seeds if d <= t < d+.03)
+        return pop + air + grit
+
+    chapter_cue("Spores", .65, puff, retain=True)
+
+
+puffball()
 
 
 # Duchess lands on a soft pad, with two quick claw tips catching on hide.

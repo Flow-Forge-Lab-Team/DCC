@@ -195,8 +195,12 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
             const TCHAR* Names[]={TEXT("RunIntake"),TEXT("RunNursery"),TEXT("RunScales"),TEXT("RunConfluence")};
             Shot(Names[Drill.Zone]);
         }
-        if (!Film && Drill.Cleared && Drill.Zone==G::Nursery &&
-            G::Gap(Drill.Jack.At,G::Arch)>300 && G::Gap(Drill.Jack.At,G::Arch)<318) Shot(TEXT("RunCrossing"));
+        if (!Film && Drill.Cleared && Drill.Zone==G::Nursery)
+        {
+            // The last walking step before crossing 300 can span more than 18 units.
+            double Distance=G::Gap(Drill.Jack.At,G::Arch);
+            if (Distance>300 && Distance<=300+.08*G::WalkSpeed) Shot(TEXT("RunCrossing"));
+        }
         return;
     }
     if (Drill.Scout)

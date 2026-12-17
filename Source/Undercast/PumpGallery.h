@@ -14,7 +14,7 @@ struct PumpGallery : Spillway
     bool Scout=false, Preview=false;
     double Pressure=0, RestoredFor=0, Notice=0;
     enum Action { None, Pull, Wind, Find, Fit, Recover, Finish, Flush, Cross, Retry,
-                  Call, Challenge, Report } Last=None;
+                  Call, Challenge, Report, WakeBrutes, WakeRunners } Last=None;
     bool Kit=false;
     int Browse=0;
     // The chapter owns the earned weapon rack. Preview uses its own copy.
@@ -48,8 +48,10 @@ struct PumpGallery : Spillway
     }
     static constexpr Point Arch{836,310};
     int Seal=0, Clever=0, Plates=0;
-    double Interval=0, Spray=0, Load[2]={};
+    double Interval=0, Spray=0, Load[2]={}, Waking=0;
     bool Cleared=false, Defeated=false;
+    bool Choosing() const { return Zone==Nursery && Seal==1 && Hunters==Mixed; }
+    static Point Bed(bool Right) { return {Right ? 1177. : 495.,537}; }
     int Capacity() const { return 6+Progress.Shards(); }
     int Guard() const { return std::max(0,Capacity()-Damage); }
     Point Valve(bool Right) const { return {Right ? 1380. : 292.,666}; }
@@ -73,6 +75,20 @@ struct PumpGallery : Spillway
         return (Crest()-std::clamp(Downstream,0.,RunLength))/JetSpeed;
     }
     struct Ride { Point Feet; double Phase,Height; };
+    Ride Tossed(int I) const
+    {
+        auto P=Pickup[I], OriginAt=Mobs[5].At;
+        auto Away=PumpRoom::Unit(To(OriginAt,P));
+        if (Gap(P,OriginAt)<1) Away={I%2 ? -1. : 1.,0};
+        if (!(Scattered&(1<<I)))
+        {
+            double Run=std::min(1.,(SporeTime-Spores)/.56);
+            return {Travel(P,Away,127*Run),Run,0};
+        }
+        double Delay=.155*std::clamp((Gap(P,OriginAt)-12)/157,0.,1.);
+        double U=std::clamp((SporeTime-Spores-Delay)/.45,0.,1.);
+        return {Travel(P,Away,145*U*(2-U)),U,63*4*U*(1-U)};
+    }
     Ride Carried(int I) const
     {
         auto P=Pickup[I];
@@ -109,8 +125,24 @@ struct PumpGallery : Spillway
         if (Zone==Nursery)
         {
             for (int I:{3,4}) Mobs[I].At={I==3 ? 445. : 1227.,606};
-            constexpr Point Garden[]={{836,513},{495,537},{1177,537}};
-            Mobs[5]={Garden[Seal],3.8,0,0,-1,5};
+            Mobs[5]={{836,513},3.8,0,0,-1,5};
+            if (Hunters!=Mixed)
+            {
+                // Leave the entry side clear. Brutes close in a broad arc.
+                // Runners split up and dive from alternate sides.
+                bool Fast=Hunters==Runners;
+                constexpr Point West[]={{424,378},{563,340},{340,607}};
+                constexpr Point East[]={{1047,327},{1176,355},{1332,415},{1324,615}};
+                Waking=.58;
+                Mobs[5]={{Island(Fast ? 1 : -1).X,558},Fast ? 4.95 : 5.85,0,0,-1,5};
+                for (int I=1; I<10; ++I)
+                {
+                    if (I==5) continue;
+                    Mobs[I].Life=0;
+                    if (I<=(Fast ? 4 : 3))
+                        Mobs[I]={Fast ? East[I-1] : West[I-1],(Fast ? 1.35 : 2.16)+.55*I,0,0,-1,Fast ? 3 : 6};
+                }
+            }
         }
         if (Zone==Confluence)
         {
@@ -125,7 +157,7 @@ struct PumpGallery : Spillway
         Rush=Idle;
         Pressure=0;
         Load[0]=Load[1]=0;
-        Plates=BloomHits=SweptMask=0;
+        Plates=Baited=Scattered=SweptMask=0;
         Live=true;
     }
 
@@ -163,6 +195,12 @@ struct PumpGallery : Spillway
         if (Page) return None;
         if (Hearing) return Gap(P,Plate)<90 && !Duchess && !LockedOn ? Call : None;
         if (Cleared) return Gap(P,Arch)<116 ? Cross : None;
+        if (Choosing())
+        {
+            if (Gap(P,Island(-1))<166) return WakeBrutes;
+            if (Gap(P,Island(1))<166) return WakeRunners;
+            return None;
+        }
         if (Zone!=Gallery)
         {
             if (Interval || Spray) return None;
@@ -188,7 +226,7 @@ struct PumpGallery : Spillway
     }
     void Resolve(double Dt,bool Pair,bool Flushed)
     {
-        bool Solved=Flushed || BloomHits>0;
+        bool Solved=Flushed || Scattered;
         if (Zone==Scales && Rush==Charging && Gap(Mobs[0].At,Mark())<76) Solved=true;
         if (Zone==Confluence)
         {
@@ -206,13 +244,15 @@ struct PumpGallery : Spillway
         if (!Solved)
             for (auto& E:Mobs) if (E.Life) return;
         if (Solved) ++Clever;
+        if (Scattered) for (int I=1; I<10; ++I)
+            Pickup[I]=Mobs[I].Life && !Cap(I) ? Mobs[I].DrawAt() : Point{};
         for (auto& E:Mobs)
             if (E.Life) { E.Life=0; E.Fading=.56; }
         Rush=Idle;
         Live=false;
         PursuingOrder=false;
         Damage=std::max(0,Damage-2);
-        if (Seal<2) Interval=1.65;
+        if (Seal<(Zone==Nursery ? 1 : 2)) Interval=Zone==Nursery ? .85 : 1.65;
         else
         {
             Cleared=true;
@@ -252,6 +292,7 @@ struct PumpGallery : Spillway
         }
         Notice=std::max(0.,Notice-Dt);
         Spray=std::max(0.,Spray-Dt);
+        Waking=std::max(0.,Waking-Dt);
         if (!Defeated) for (auto& E:Mobs) E.Fading=std::max(0.,E.Fading-Dt);
         auto A=Use ? Available(Jack.At,false) : None;
         if (Pair && A==Call) A=None;
@@ -285,7 +326,19 @@ struct PumpGallery : Spillway
             if (Interval>0)
             {
                 Interval=std::max(0.,Interval-Dt);
-                if (!Interval) { ++Seal; Populate(); }
+                if (!Interval)
+                {
+                    ++Seal;
+                    if (!Choosing()) Populate();
+                }
+            }
+            else if (Choosing())
+            {
+                if (A==WakeBrutes || A==WakeRunners)
+                {
+                    Hunters=A==WakeBrutes ? Brutes : Runners;
+                    Populate();
+                }
             }
             else if (!Cleared && !Live)
             {
@@ -330,6 +383,12 @@ struct PumpGallery : Spillway
         Decoy=std::max(0.,Decoy-Dt);
         Point From=Jack.At;
         bool Rolling=Jack.Dodge>0;
+        if (Hunters!=Mixed && Mobs[5].Life)
+        {
+            auto& P=Mobs[5].At;
+            Point Nest{Hunters==Runners ? 1114. : 558.,638};
+            P=Along(P,PumpRoom::Unit(To(P,Nest)),std::min(245*Dt,Gap(P,Nest)));
+        }
         Advance(Dt,One,Two,Pair);
         Progress.Weapon=Gear;
         if (!Rolling && Jack.Dodge && Progress.Active(GearBag))
@@ -342,7 +401,7 @@ struct PumpGallery : Spillway
         if (Progress.Stage==Drainage::Running) RestoredFor+=Dt;
         if (!Live) return;
         if (Hearing) return Stamp(Dt,Pair);
-        if (!Guard()) { Live=false; Defeated=true; SweptMask=0; return; }
+        if (!Guard()) { Live=false; Defeated=true; SweptMask=Scattered=0; return; }
         if (Zone!=Gallery) return Resolve(Dt,Pair,Flushed);
         bool Ghost=Decoy>0 && Gap(EchoAt,Plate)<90;
         bool Heavy=Rush==Down && Gap(Mobs[0].At,Plate)<90 &&
