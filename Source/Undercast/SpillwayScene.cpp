@@ -304,7 +304,10 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (!F[4] || !F[5]) return;
         UTexture2D* Atlas=DrillArt[Sheet];
         float DX=1.f/Atlas->GetSizeX(), DY=1.f/Atlas->GetSizeY(), Scale=K*Size;
-        DrawTexture(Atlas,X0+X*K-(96-16*int(Echo)-F[6])*Scale,Y0+Y*K-(137-16*int(Echo)-F[7])*Scale,
+        // Jack's wider source cell leaves room for the full greatsword arc.
+        const int PivotX=Echo ? 80 : Sheet==4 ? 96 : 104;
+        const int PivotY=Echo ? 121 : 137;
+        DrawTexture(Atlas,X0+X*K-(PivotX-F[6])*Scale,Y0+Y*K-(PivotY-F[7])*Scale,
             F[4]*Scale,F[5]*Scale,(F[0]+256*F[1])*DX,(F[2]+256*F[3])*DY,F[4]*DX,F[5]*DY,Tint);
     };
     auto Hero=[&](const Spillway::Player& P,int Kind) {

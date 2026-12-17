@@ -343,21 +343,28 @@ struct Spillway
             P.Dodge=P.Dodge>Dt+1.e-9 ? P.Dodge-Dt : 0;
             return;
         }
-        if (!P.Strike && Speed>0) P.Look=Dir;
-        if (!P.Strike && !P.Buffer && !P.QueuedPower)
-        {
-            auto Next=Travel(P.At,Dir,Speed*Dt*(Feline ? 276 : WalkSpeed)*(I.Sprint ? 1.5 : 1.));
-            double Step=Gap(P.At,Next);
+        auto StepTo=[&](Point Next,double Duration,bool Striding) {
+            const double Step=Gap(P.At,Next);
             P.Distance+=Step;
-            P.Running=Step>.001;
-            if (P.Running && !Feline && Dt>0)
+            P.At=Next;
+            if (!Striding) return;
+            double Sample=Step;
+            // Rounding can leave a fraction of a tick at the end of a swing.
+            // Probe a full recovery step for the gait only. Never add its distance.
+            if (Duration<1.e-9 && Dt>Duration)
+            {
+                Duration=Dt;
+                Sample=Gap(P.At,Travel(P.At,Dir,Speed*Dt*WalkSpeed*.70));
+            }
+            P.Running=Sample>.001;
+            if (P.Running && !Feline && Duration>0)
             {
                 // Start as the boots pass, nearest the staggered guard.
                 // Keep the same leading foot when changing pace mid-step.
                 if (!Moving) { P.Stride=.76; P.Pace=Gait::Walk; }
                 // Use actual ground speed. A little hysteresis keeps stick
                 // noise near either threshold from alternating between gaits.
-                const double Rate=Step/Dt;
+                const double Rate=Sample/Duration;
                 if (Rate>(P.Pace==Gait::Sprint ? 298 : 326)) P.Pace=Gait::Sprint;
                 else if (Rate<(P.Pace==Gait::Walk ? 154 : 132)) P.Pace=Gait::Walk;
                 else P.Pace=Gait::Jog;
@@ -365,7 +372,11 @@ struct Spillway
                 constexpr double Cycle[]={100,154,194};
                 P.Stride=std::fmod(P.Stride+Step/Cycle[int(P.Pace)],1.);
             }
-            P.At=Next;
+        };
+        if (!P.Strike && Speed>0) P.Look=Dir;
+        if (!P.Strike && !P.Buffer && !P.QueuedPower)
+        {
+            StepTo(Travel(P.At,Dir,Speed*Dt*(Feline ? 276 : WalkSpeed)*(I.Sprint ? 1.5 : 1.)),Dt,true);
             return;
         }
         double Was=P.Strike;
@@ -383,9 +394,10 @@ struct Spillway
             double Slide=std::min(T.End,P.Strike)-std::max(Release,Was);
             if (Slide>0)
             {
-                auto Next=Travel(P.At,Dir,Speed*Slide*WalkSpeed*.70);
-                P.Distance+=Gap(P.At,Next);
-                P.At=Next;
+                // A moving recovery can flow straight into the next stride.
+                // Keep the guard between chained strikes, even while steering.
+                const bool Resume=P.Strike>=T.End && !P.Buffer && !P.QueuedPower;
+                StepTo(Travel(P.At,Dir,Speed*Slide*WalkSpeed*.70),Slide,Resume);
             }
         }
         if (Feline && Was<T.Contact)

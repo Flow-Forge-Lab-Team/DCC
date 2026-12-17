@@ -24,6 +24,14 @@ The old walk slowed down a single high-knee run. The boots landed far apart and 
 
 The walk now rolls from heel to toe with a short swing close to the floor. The jog and sprint lift the heel farther behind the body. The planted foot carries Jack’s weight while the other passes. The same foot leads through a turn or a change of pace. The wider stance returns when he stops to guard. See the [Bell Gardens crossing](underworks/RunCrossing.jpg) for the view from the couch.
 
+## From guard to contact
+
+In the earlier take Jack’s boots jumped from 30 cm apart to 51 cm as soon as he drew the sword back. Watch his right knee, on the left of each view. In the revised take his rear foot stays under him until he pushes into the cut.
+
+![The same sword windup from the front, rendered close up from the two 3D takes](underworks/Guard.jpg)
+
+The blade leads a forward step, the mace has a short weight shift, the greatsword opens the stance sideways and the hammer plants for the downstroke. The roll shares the guard at takeoff and landing. When you steer out of a strike, Jack picks up the stride on the last moving beat of recovery. Release the stick, push into a wall or queue a second strike and he stays in guard.
+
 ## Gameplay-scale comparison
 
 These are uncropped, 1920 × 1080 packaged Mac frames with scripted inputs. The left column is the [illustrated opening](art-direction.md#opening-visual-benchmark). The room comparison includes the [mushroom beds and sluices](underworks.md#gameplay-scale-review).
@@ -35,11 +43,13 @@ These are uncropped, 1920 × 1080 packaged Mac frames with scripted inputs. The 
 | ![Lift mechanism and lit gate](night/Lift.png) | ![The furnace turns blue after Jack dodges a committed stamp](underworks/CounterOpen.jpg) |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![The hammer connects before the opening closes](underworks/CounterStrike.jpg) |
 
-Keep the bronze machine against the blue stone. Its shoulders and bright furnace read from across the room. The field kit uses two close renders of the same guard so the sword edge, hammer head and boots stay sharp. The new planters and sluices explain where feet must turn. In the Bell Gardens a pack can still cover Duchess’s body. Her chevrons are easier to find than her silhouette. The two brass circles looked too alike in the first pass, so the active vent now carries a moving arrow.
+In the two counter frames Jack lands with his boots under him and braces for the hit. The change in stance is clearest on the way down. At contact the bright spark hides part of the grip, and the machine’s flash washes out the blue opening. Keep the wide camera for the pair. Check the hand placement in the close view.
+
+The machine’s bronze shoulders stand out against blue stone. The field kit uses two close renders of the same guard so the sword edge, hammer head and boots stay sharp. The planters and sluices explain where feet must turn. In the Bell Gardens a pack can still cover Duchess’s body. Her chevrons are easier to find than her silhouette. The two brass circles looked too alike in the first pass, so the active vent now carries a moving arrow.
 
 ## Checks on the couch
 
 1. Walk toward the camera with a light stick tilt and away at full tilt. Press L3 to sprint and ease back to a walk in a slow circle. Look for the knees swinging out, the boots sliding or the leading leg changing abruptly. Jack has 48 views during travel and 24 for strikes and rolls. A keyboard still gives eight directions.
-2. Strike and roll across a charging hunter, then reverse direction. Check the hand on the haft at takeoff and landing. Look for sliding or a lost hit. Repeat in both the jacket and the oilskin.
+2. Take one light step toward the camera, swing and keep walking. Repeat with a power strike and release the stick as it lands. Watch for a pause or a sideways hop. Roll across a charging hunter, then reverse direction. Check the hand on the haft at takeoff and landing. Repeat in both the jacket and the oilskin.
 3. Have player two draw a stamp onto a vent. Repeat after handing Duchess back to the computer. The Custodian rises, hangs and slams down, but its arms remain in one painted pose. Try a late dodge under a red ring away from the vent with the HUD hidden. Can your partner spot the blue furnace and get the bonus hit?
 4. Time a first attempt. A scripted fighter who tracks the machine and absorbs hits can win in roughly 16–23 seconds. Check whether a new player can discover the vent route before that happens.
