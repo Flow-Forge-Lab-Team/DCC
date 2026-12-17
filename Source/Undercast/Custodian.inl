@@ -2,6 +2,7 @@
     // this attempt, just like the charge in the room that precedes it.
     static constexpr Point Stations[]={{849,441},{692,470},{1214,457}};
     static constexpr int PerPhase=20;
+    static constexpr double ShockTime=.36, TransferTime=.95;
     int PhaseIndex=0, StampPhase=0, Vents=0, Page=0;
     double UntilStamp=0, Shock=0, Transfer=0;
     Point Locked{}, SecondStamp{};
@@ -14,6 +15,29 @@
     }
     double Lead() const { return 1.25-.13*PhaseIndex; }
     double Blast() const { return 125+13*StampPhase; }
+    bool GoldStamp() const { return LockedOn && UntilStamp<=Timely; }
+    bool CounterOpen() const { return Counter && !Defeated; }
+
+    // Presentation only. Use the stamp clocks even if a slow frame skips a pose.
+    int CustodianPose() const
+    {
+        auto Frame=[](int First,int Count,double Progress) {
+            return First+std::clamp(int(Progress*Count),0,Count-1);
+        };
+        if (LockedOn)
+        {
+            // Shorten the lift as the fight speeds up. Keep the pause at full
+            // extension and the final 150 ms downstroke in all three phases.
+            if (GoldStamp()) return Frame(24,8,1-UntilStamp/.15);
+            return Frame(8,16,(Lead()-UntilStamp)/(Lead()-Timely-.12));
+        }
+        // Pose 32 and its open-furnace twin 44 both land on the damage tick.
+        // A vent can start a transfer on that very tick. Show the hit first.
+        if (Shock) return Frame(CounterOpen() ? 44 : 32,12,1-Shock/ShockTime);
+        if (CounterOpen()) return Counter>.2 ? 55 : Frame(56,8,1-Counter/.2);
+        if (Transfer) return 0;
+        return 7-std::abs(int(std::fmod(Time*7,14.))-7);
+    }
     bool InStamp(Point P) const
     {
         return Gap(P,Locked)<=Blast() || (StampPhase>=1 && Gap(P,Mobs[1].At)<=160) ||
@@ -37,7 +61,7 @@
         if (Transfer)
         {
             Transfer=std::max(0.,Transfer-Dt);
-            double U=Transfer/.95;
+            double U=Transfer/TransferTime;
             U=U*U*(3-2*U);
             auto A=Stations[PhaseIndex-1], B=Stations[PhaseIndex];
             Core.At={B.X+(A.X-B.X)*U,B.Y+(A.Y-B.Y)*U};
@@ -74,7 +98,7 @@
                 if ((P==&Jack || Pair) && P->Dodge && LeftAtImpact+1.e-9>=Duration-Timely && InStamp(P->RollFrom))
                     Counter=CounterWindow;
             }
-            Shock=.36;
+            Shock=ShockTime;
             LockedOn=false;
             UntilStamp=3.8-.4*PhaseIndex;
             if (!Guard()) { Live=false; Defeated=true; return; }
@@ -91,7 +115,7 @@
         if (Stop)
         {
             ++PhaseIndex;
-            Transfer=.95;
+            Transfer=TransferTime;
             UntilStamp=4.1-.35*PhaseIndex;
             return;
         }

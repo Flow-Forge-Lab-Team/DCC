@@ -23,10 +23,10 @@
                 {
                     auto Warn=[&](auto P,double R) {
                         const FLinearColor Hot(1,.13,.028);
-                        double U=G.LockedOn ? 1-G.UntilStamp/G.Lead() : 1-G.Shock/.36;
+                        double U=G.LockedOn ? 1-G.UntilStamp/G.Lead() : 1-G.Shock/G.ShockTime;
                         Ring(P.X,P.Y,R,8,Ink);
                         Ring(P.X,P.Y,R,4,Hot);
-                        bool Timed=G.LockedOn && G.UntilStamp<=G.Timely;
+                        bool Timed=G.GoldStamp();
                         Ring(P.X,P.Y,R*(G.LockedOn ? U : 1+.45*U),Timed ? 7 : 3,Timed ? Gold : White);
                         if (G.LockedOn)
                         {
@@ -34,7 +34,7 @@
                             {
                                 double F=J/11.;
                                 auto Start=G.Mobs[1].At;
-                                Soft(Start.X+(P.X-Start.X)*F,Start.Y-137+(P.Y-Start.Y+137)*F,10,10,Hot);
+                                Soft(Start.X+(P.X-Start.X)*F,Start.Y-100+(P.Y-Start.Y+100)*F,10,10,Hot);
                             }
                         }
                         else
@@ -51,5 +51,22 @@
                     Warn(G.Locked,G.Blast());
                     if (G.StampPhase>=1) Warn(G.Stations[G.StampPhase],160);
                     if (G.StampPhase==2 && G.Gap(G.SecondStamp,G.Locked)>1) Warn(G.SecondStamp,115);
+                    // The ram contacts stay on the old deck even if the vent
+                    // launches the Custodian to its next station immediately.
+                    if (G.Shock>G.ShockTime/2)
+                    {
+                        auto Deck=G.Stations[G.StampPhase];
+                        float U=2*(1-G.Shock/G.ShockTime);
+                        for (int Side:{-1,1})
+                        {
+                            float X=Deck.X+Side*85;
+                            Soft(X,Deck.Y+17,94+38*U,36+17*U,{1,.48,.09,1-U});
+                            for (int J=0;J<5;++J)
+                            {
+                                float A=J*1.3f, R=32+(J%2 ? 38 : 27)*U;
+                                Soft(X+R*cos(A),Deck.Y+17+.588*R*sin(A)-74*U*(1-U),10,15,{1,.72,.29,1-U});
+                            }
+                        }
+                    }
                 }
             }

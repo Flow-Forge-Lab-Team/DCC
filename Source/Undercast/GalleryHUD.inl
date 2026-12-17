@@ -79,7 +79,7 @@
         if (G.Hearing && !G.Defeated)
         {
             Goal=FString::Printf(TEXT("THE CUSTODIAN    /    Phase %d of 3    /    Vents %d"),G.PhaseIndex+1,G.Vents);
-            Hint=G.LockedOn ? (G.UntilStamp<=G.Timely ? TEXT("Dodge now!") : TEXT("Dodge when the white ring turns gold")) :
+            Hint=G.LockedOn ? (G.GoldStamp() ? TEXT("Dodge now!") : TEXT("Dodge when the white ring turns gold")) :
                 !Pair && G.PursuingOrder ? TEXT("Duchess is drawing the stamp") :
                 !Pair ? TEXT("Bait a stamp onto gold, fight, or call Duchess from the blue plate") :
                     TEXT("Draw the stamp to the gold vent, then dodge   /   Or fight");
@@ -110,7 +110,7 @@
             Hint=G.Caught()<2 ? TEXT("Wait for two hunters in the lane or fight") :
                 FString::Printf(TEXT("%s     %d in the lane"),*Hint,G.Caught());
         if (G.Hearing && !G.Defeated && G.CounterHit) Hint=TEXT("Counter hit    /    +3 damage");
-        else if (G.Hearing && !G.Defeated && G.Counter) Hint=TEXT("Perfect dodge    /    Strike now for +3 damage");
+        else if (G.Hearing && G.CounterOpen()) Hint=TEXT("Perfect dodge    /    Strike now for +3 damage");
         if (Action==Room::Fit) Hint+=FString::Printf(TEXT("     /     %s   Fit to weapon"),Pad ? JackPad.RB : TEXT("I"));
         if (!G.Preview && W.Slot.Message==ChapterSlot::Notice::Failed) Hint=TEXT("Save failed   /   F5 to retry");
         bool Hit=G.Jack.Hurt || (Pair && G.Cat.Hurt);

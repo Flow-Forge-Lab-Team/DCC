@@ -254,7 +254,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             DrillArt.Add(Painting(Coat ? TEXT("EchoOilskin") : TEXT("EchoJacket")));
             for (auto Name : {TEXT("RunIntake"),TEXT("RunNursery"),TEXT("RunScales"),TEXT("RunConfluence")})
                 DrillArt.Add(Painting(Name));
-            DrillArt.Add(Painting(TEXT("Custodian"),512));
+            DrillArt.Add(Painting(TEXT("Custodian")));
             DrillArt.Add(Painting(TEXT("GalleryDetails")));
             DrillArt.Add(Painting(TEXT("Broadcast")));
             DrillArt.Add(Painting(TEXT("KitPoses")));
@@ -310,6 +310,14 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         DrawTexture(Atlas,X0+X*K-(PivotX-F[6])*Scale,Y0+Y*K-(PivotY-F[7])*Scale,
             F[4]*Scale,F[5]*Scale,(F[0]+256*F[1])*DX,(F[2]+256*F[3])*DY,F[4]*DX,F[5]*DY,Tint);
     };
+    // Save only the bodies and inlay, in painter's order. The press can
+    // obscure a player without hiding the telegraph on its other arm.
+    struct Layer { int Sheet, Pose; float X,Y,Size; FLinearColor Tint; };
+    TArray<Layer,TInlineAllocator<3>> BehindPress;
+    auto Body=[&](int Sheet,int Pose,float X,float Y,float Size,FLinearColor Tint) {
+        PoseSprite(Sheet,Pose,X,Y,Size,Tint);
+        if (G.Hearing) BehindPress.Add(Layer{Sheet,Pose,X,Y,Size,Tint});
+    };
     auto Hero=[&](const Spillway::Player& P,int Kind) {
         bool Cat=Kind==4;
         float X=P.At.X,Y=P.At.Y;
@@ -346,14 +354,14 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
                     for (int Side:{-1,1}) PoseSprite(Kind,Pose,X+2*Side,Y-2,Cat ? .632f : 1.54f,Rim);
                     break;
                 }
-        PoseSprite(Kind,Pose,X,Y,Cat ? .632f : 1.54f,Edge ? GemTint : FLinearColor::White);
+        Body(Kind,Pose,X,Y,Cat ? .632f : 1.54f,Edge ? GemTint : FLinearColor::White);
         if (Edge && !P.Dodge)
         {
             auto Light=G.Along(P.At,P.Look,37);
             Soft(Light.X,Light.Y-50,68,70,{GemTint.R,GemTint.G,GemTint.B,float(.42+.19*sin(G.Time*7))});
         }
         if (G.StoryRoom && !Cat && G.Progress.Active(Bag))
-            PoseSprite(10,Kind*Poses+Pose,X,Y,1.54f);
+            Body(10,Kind*Poses+Pose,X,Y,1.54f,FLinearColor::White);
     };
     auto Marker=[&](const Spillway::Player& P,bool Cat,FLinearColor C) {
         float X=P.At.X,Y=P.At.Y;
@@ -463,10 +471,10 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     {
         const auto& E=G.Mobs[I];
         if (Flow && !G.Hearing) continue;
-        if (E.Recoil)
+        if (E.Recoil && !G.Hearing)
         {
             double U=1-E.Recoil/.105;
-            float X=E.HitAt.X,Y=E.HitAt.Y-(G.Hearing ? 88 : 34);
+            float X=E.HitAt.X,Y=E.HitAt.Y-34;
             Soft(X,Y,157,103,{1,.66,.22,float(1-U)});
             for (int J=0; J<8; ++J)
             {
@@ -545,33 +553,54 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (G.Hearing)
         {
             float X=A.At.X,Y=A.At.Y;
-            // Wind up, hang at full extension, then drive the mass down.
-            double Ready=G.LockedOn ? 1-G.UntilStamp/G.Lead() : 0;
-            float Lift=36*std::min(1.,Ready*2.8)*std::min(1.,(1-Ready)*6.);
-            if (G.Shock) Lift=-12*sin(PI*G.Shock/.36);
+            // Only a change of station lifts the boots off the deck.
+            const int Frame=G.CustodianPose();
+            float Lift=0;
             if (G.Transfer)
             {
-                Lift=72*sin(PI*G.Transfer/.95);
+                Lift=72*sin(PI*G.Transfer/G.TransferTime);
                 for (int J=0;J<9;++J)
                 {
-                    float U=fmod(1-G.Transfer/.95+J/9.,1.);
+                    float U=fmod(1-G.Transfer/G.TransferTime+J/9.,1.);
                     Soft(X+(G.PhaseIndex==1 ? 1 : -1)*U*112,Y-20-U*75,39+42*U,52+51*U,{.66,.9,1,.48f*(1-U)});
                 }
             }
-            auto Behind=[&](auto P) { return std::abs(P.X-X)<113 && P.Y<Y && P.Y>Y-195; };
-            float Alpha=Behind(G.Jack.At) || Behind(G.Cat.At) ? .35f : 1.f;
             Soft(X,Y,292-Lift,85,Ink);
-            if (G.Counter)
+            for (int Side:{-1,1}) Soft(X+Side*40,Y+3,88-Lift/2,29,Ink);
+            if (G.CounterOpen())
             {
-                Soft(X,Y-90,312,238,{.12,1,1,float(.44+.12*sin(G.Time*12))});
-                Ring(X,Y,115,5,Ice);
+                Soft(X,Y-90,312,238,{.12,1,1,float(.38+.1*sin(G.Time*12))});
+                Ring(X,Y,115,4,Ice);
             }
-            DrawTexture(DrillArt[15],X0+(X-122)*K,Y0+(Y-219-Lift)*K,244*K,244*K,0,0,1,1,
-                {1,float(1-.12*G.PhaseIndex),float(1-.21*G.PhaseIndex),Alpha});
-            Soft(X,Y-137-Lift,89+75*Ready,85+62*Ready,G.Counter ? Ice :
-                FLinearColor(1,.17,.025,Alpha*(G.LockedOn ? 1.f : .42f)));
-            if (G.CounterHit) Soft(X,Y-96,290,260,{.46,1,1,float(G.CounterHit*1.9)});
-            if (E.Recoil) Soft(X,Y-84,158,138,{1,.84,.35,float(E.Recoil*7)});
+            // Eight columns of 384 x 288, with a shared floor pivot at (192,239).
+            float Heat=G.CounterOpen() ? 0 : G.PhaseIndex;
+            DrawTexture(DrillArt[15],X0+(X-162)*K,Y0+(Y-202-Lift)*K,324*K,243*K,
+                (Frame%8)/8.f,(Frame/8)/8.f,.125f,.125f,{1,1-.055f*Heat,1-.09f*Heat,1});
+            if (G.GoldStamp() && Frame==24)
+                for (int Side:{-1,1}) Soft(X+Side*125,Y-141,72,70,{1,.67,.17,.42});
+            // Throw the sparks out past the hatch. Its shutters show immediately
+            // whether the counter has already been spent.
+            if (G.CounterHit || E.Recoil)
+            {
+                float U=G.CounterHit ? 1-G.CounterHit/.48 : 1-E.Recoil/.105;
+                FLinearColor Spark=G.CounterHit ? Ice : White;
+                Spark.A=1-U;
+                float D=31+(G.CounterHit ? 105 : 36)*U;
+                for (int J=0;J<10;++J)
+                {
+                    float Angle=J*PI/5+.15f, End=D+(J%2 ? 24 : 13)*(1-U);
+                    float Dx=cos(Angle), Dy=sin(Angle);
+                    Line(X+D*Dx,Y-93-Lift+D*Dy,X+End*Dx,Y-93-Lift+End*Dy,4-3*U,Spark);
+                }
+            }
+            // Restore the occluded silhouette without repeating trails,
+            // status effects or the ground markers through the machine.
+            for (auto P:BehindPress)
+            {
+                if (std::abs(P.X-X)>255 || P.Y<Y-Lift-202) continue;
+                P.Tint.A=.7f;
+                PoseSprite(P.Sheet,P.Pose,P.X,P.Y,P.Size,P.Tint);
+            }
             continue;
         }
         bool Cap=G.Cap(A.Index);
