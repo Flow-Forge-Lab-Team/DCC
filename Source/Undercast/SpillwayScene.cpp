@@ -346,15 +346,12 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         bool Edge=!Cat && G.Infused();
         FLinearColor GemTint=Kind%2 ? FLinearColor(1,.71,.4) : FLinearColor(.49,.95,1);
         // Separate a crowded silhouette from the pack without tinting the outfit.
-        if (G.Live && !G.Hidden)
-            for (auto& M:G.Mobs)
-                if (M.Life && G.Gap(P.At,M.At)<116)
-                {
-                    auto Rim=Cat ? FLinearColor(.35,3.5,4,.82) : FLinearColor(3.4,1.9,.54,.7);
-                    Soft(X,Y-(Cat ? 24 : 51),Cat ? 115 : 156,Cat ? 78 : 162,Ink);
-                    for (int Side:{-1,1}) PoseSprite(Kind,Pose,X+2*Side,Y-2,Cat ? .632f : 1.54f,Rim);
-                    break;
-                }
+        if (!G.Hidden && (Cat ? View.CatCrowded : View.JackCrowded))
+        {
+            auto Rim=Cat ? FLinearColor(.35,3.5,4,.82) : FLinearColor(3.4,1.9,.54,.7);
+            Soft(X,Y-(Cat ? 24 : 51),Cat ? 115 : 156,Cat ? 78 : 162,Ink);
+            for (int Side:{-1,1}) PoseSprite(Kind,Pose,X+2*Side,Y-2,Cat ? .632f : 1.54f,Rim);
+        }
         Body(Kind,Pose,X,Y,Cat ? .632f : 1.54f,Edge ? GemTint : FLinearColor::White);
         if (Edge && !P.Dodge)
         {

@@ -141,6 +141,7 @@ struct Spillway
     struct Sightlines
     {
         const Spillway& Room;
+        bool JackCrowded=false, CatCrowded=false;
         double ShowJack=0, ShowCat=0;
         Point Seals[2]{}, Bars[10]{};
         int Count=0;
@@ -153,8 +154,18 @@ struct Spillway
         }
         explicit Sightlines(const Spillway& G) : Room(G)
         {
-            // A softer silhouette shows that she's passing behind Jack.
-            ShowCat=.76*Coverage(G.Cat.At,G.Jack.At,62,132);
+            if (!G.Live) return;
+            // Use the rim light's range even with the HUD hidden. In a
+            // clear lane the players keep their ordinary depth order.
+            for (auto& E:G.Mobs)
+                if (E.Life)
+                {
+                    if (Gap(G.Jack.At,E.At)<116) JackCrowded=true;
+                    if (Gap(G.Cat.At,E.At)<116) CatCrowded=true;
+                    if (JackCrowded && CatCrowded) break;
+                }
+            if (JackCrowded || CatCrowded)
+                ShowCat=.76*Coverage(G.Cat.At,G.Jack.At,62,132);
         }
         double Enemy(Point Feet,double Scale,double Lift)
         {
@@ -168,7 +179,7 @@ struct Spillway
         {
             auto& P=Feline ? Room.Cat : Room.Jack;
             double Y=P.At.Y-(Feline ? 66 : 139)-(P.Dodge ? 13 : 0);
-            if (!Feline && !Room.Hearing && std::abs(P.At.X-Room.Cat.At.X)<25)
+            if (!Feline && !Room.Hearing && (JackCrowded || CatCrowded) && std::abs(P.At.X-Room.Cat.At.X)<25)
             {
                 double Other=MarkerY(true);
                 if (std::abs(Other-Y)<26) Y=Other-26;

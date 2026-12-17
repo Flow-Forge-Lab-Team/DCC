@@ -411,6 +411,17 @@ static void TestCrowding()
     using S=Spillway;
     S G;
     G.Jack.At={580,608};
+    G.Cat.At={580,580};
+    // Keep normal depth when the pair crosses an empty lane, even in a live room.
+    for (auto& E:G.Mobs) E.Life=0;
+    assert(S::Sightlines(G).ShowCat==0);
+    G.Mobs[0].Life=3;
+    G.Mobs[0].At={810,608};
+    assert(S::Sightlines(G).ShowCat==0);
+    G.Mobs[0].At={606,620};
+    G.Live=false;
+    assert(S::Sightlines(G).ShowCat==0);
+    G.Live=true;
     G.Cat.At={596,538};
     S::Sightlines View(G);
     // Jack is in front of Duchess after the roll. An enemy behind her
