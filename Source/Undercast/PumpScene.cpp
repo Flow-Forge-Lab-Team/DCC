@@ -60,11 +60,11 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
     constexpr bool Exercising=false, Rehearse=false;
     constexpr int DrillStep=0;
 #endif
-#if PLATFORM_MAC
+#if PLATFORM_MAC || PLATFORM_WINDOWS
     const auto Primary=Pads.One.Device;
     const bool HadPrimary=Primary!=0;
     if (Exercising || !FApp::IsUnattended()) Pads.Read(DrillStep);
-#if !UE_BUILD_SHIPPING
+#if PLATFORM_MAC && !UE_BUILD_SHIPPING
     if (Rehearse && GalleryStep>=34 && GalleryStep<=71)
         Pads.Read(GalleryStep==71 ? 9 : GalleryStep==39 ? 30 : 20);
 #endif
@@ -93,7 +93,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
         Toggle=Focused && (Press(EKeys::Tab) || (P.Pressed & Button::Menu) || (Menu && InDrill && KeyboardPair));
         if (P.Pressed || P.Horizontal || P.Vertical) Pad=true;
         auto Down=[&](FKey K){ return double(PC.IsInputKeyDown(K)); };
-        // Use Apple's unquantized sample throughout the chapter and Sump too.
+        // Use the native unquantized sample throughout the chapter and Sump too.
         if (!Focused) return true;
         Keys.X=Down(EKeys::D)-Down(EKeys::A)+P.Horizontal;
         Keys.Y=Down(EKeys::S)-Down(EKeys::W)+P.Vertical;

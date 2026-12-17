@@ -60,10 +60,11 @@
         Row(531,UseKey,TEXT("Sump survival"),TEXT("Survive six waves solo and open the chest."),Ice);
         Row(627,Pad ? Buttons.B : TEXT("I"),TEXT("Spillway training"),TEXT("Try four loaner weapons. Targets respawn."),Ice);
         Box(288,723,1095,1,{.15,.16,.21});
-#if PLATFORM_MAC && !UE_BUILD_SHIPPING
+#if (PLATFORM_MAC || PLATFORM_WINDOWS) && !UE_BUILD_SHIPPING
         const auto& Pads=Walker.Pads;
         FString Status=!Pads.One.Device && !Pads.Two.Device ?
-            TEXT("No controller detected. Pair one in Mac Bluetooth settings.") :
+            PLATFORM_WINDOWS ? TEXT("No controller detected. Connect an Xbox-compatible controller.") :
+                TEXT("No controller detected. Pair one in Mac Bluetooth settings.") :
             !Pads.One.Device ? TEXT("Jack on keyboard    /    Duchess on controller") :
             !Pads.Two.Device ? Walker.InDrill ? TEXT("1 controller    /    J    Resume with Jack on keyboard") :
                 TEXT("1 controller    /    J    Start Spillway with Jack on keyboard and Duchess on controller") :

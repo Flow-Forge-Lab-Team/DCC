@@ -249,6 +249,94 @@ static void TestGallery()
 #include "Spillway.h"
 #include "SpillwayPads.h"
 
+static void WindowsPads()
+{
+    using P=SpillwayPad;
+    using S=SpillwaySlot;
+    const std::pair<int,int> Buttons[]={{S::Start,P::Menu},{S::A,P::A},{S::B,P::B},{S::X,P::X},{S::Y,P::Y},
+        {S::LB,P::Left},{S::RB,P::Right},{S::Down,P::ToggleHUD},{S::LeftThumb,P::Sprint}};
+    auto Sample=[](int Held,int Trigger=0,int X=0,int Y=0) {
+        S Slot;
+        Slot.Connected=true;
+        Slot.Buttons=Held;
+        Slot.RightTrigger=Trigger;
+        Slot.LeftX=X;
+        Slot.LeftY=Y;
+        return Slot;
+    };
+    for (auto [From,To]:Buttons) assert(Sample(From).Map(0).Held==To);
+    assert(!Sample(0,S::TriggerRest).Map(0).Held && Sample(0,S::TriggerRest+1).Map(0).Held==P::Power);
+
+    // Shallow angles survive in every quadrant, with up mapped to screen north.
+    for (int X:{-32768,-9000,9000,32767}) for (int Y:{-3000,3000})
+    {
+        P Pad=Sample(0,0,X,Y).Map(0);
+        assert(std::abs(Pad.Vertical/Pad.Horizontal+double(Y)/X)<1.e-9 && Pad.Horizontal*X>0);
+    }
+    P Rest=Sample(0,0,3000,-3000).Map(0);
+    assert(!Rest.Horizontal && !Rest.Vertical);
+
+    // Two pads in any slots hold separate seats and edges. A third waits.
+    SpillwayPads Pads;
+    S Slot[4];
+    Slot[1]=Sample(S::X);
+    Pads.Seat(Slot);
+    assert(Pads.One.Device==2 && Pads.One.Pressed==P::X && !Pads.Two.Device);
+    Slot[0]=Sample(S::LeftThumb,255,0,32767);
+    Slot[3]=Sample(S::Start);
+    Pads.Seat(Slot);
+    assert(Pads.One.Device==2 && Pads.One.Held==P::X && !Pads.One.Pressed && !Pads.One.Vertical);
+    assert(Pads.Two.Device==1 && Pads.Two.Pressed==(P::Sprint|P::Power) && Pads.Two.Vertical<-.99);
+    Pads.Seat(Slot);
+    assert(Pads.Two.Held==(P::Sprint|P::Power) && !Pads.Two.Pressed);
+
+    // Player two leaves for one sample before the waiting pad may sit down.
+    Slot[0]={};
+    Pads.Seat(Slot);
+    assert(Pads.One.Device==2 && !Pads.Two.Device);
+    Pads.Seat(Slot);
+    assert(Pads.One.Device==2 && Pads.Two.Device==4 && Pads.Two.Pressed==P::Menu);
+
+    // Losing the first pad leaves Duchess in place, with Jack on the keyboard.
+    Slot[1]={};
+    Slot[3].Buttons=0;
+    Pads.Seat(Slot);
+    Pads.Seat(Slot);
+    assert(Pads.Single() && !Pads.One.Device && Pads.Two.Device==4);
+    Slot[2]=Sample(0);
+    Pads.Seat(Slot);
+    assert(Pads.One.Device==3 && Pads.Two.Device==4);
+
+    // The keyboard pair survives polling, and a held button moves without firing.
+    Pads={};
+    S Lone[4];
+    Lone[0]=Sample(S::Start);
+    Pads.Seat(Lone);
+    Pads.AssignSingle(true);
+    Pads.Seat(Lone);
+    assert(!Pads.One.Device && Pads.Two.Device==1 && Pads.Two.Held==P::Menu && !Pads.Two.Pressed);
+    Pads.AssignSingle(false);
+    Pads.Seat(Lone);
+    assert(Pads.One.Device==1 && !Pads.One.Pressed && !Pads.Two.Device);
+
+    // Pulling Duchess's pad hands her to the AI in the same room.
+    Spillway Room;
+    Lone[0]=Sample(0,0,32767);
+    Pads.AssignSingle(true);
+    auto Play=[&] {
+        Pads.Seat(Lone);
+        Room.Advance(1./60,{},{{Pads.Two.Horizontal,Pads.Two.Vertical}},Pads.Two.Device!=0);
+    };
+    const double Start=Room.Cat.At.X;
+    for (int I=0; I<60; ++I) Play();
+    const double Moved=Room.Cat.At.X, Time=Room.Time;
+    assert(Moved>Start+20);
+    Lone[0]={};
+    for (int I=0; I<60; ++I) Play();
+    assert(!Pads.Two.Device && Room.Time>Time+.9 && Room.Cat.At.X<Moved-1);
+    puts("Windows pads passed (mapping, seats, handoff, disconnects)");
+}
+
 static void JackResponses()
 {
     using S=Spillway;
@@ -320,6 +408,7 @@ static void JackResponses()
 
 void TestSpillway()
 {
+    WindowsPads();
     JackResponses();
     TestGallery();
     TestUnderworksRun();
