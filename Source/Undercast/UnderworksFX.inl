@@ -1,7 +1,25 @@
         // World-space cues stay on the ground through zoom and HUD toggles.
+        if (G.IslandRadius()) for (int D:{-1,1})
+        {
+            auto P=G.Island(D);
+            float R=G.IslandRadius();
+            Soft(P.X,P.Y+15,R*3,R*1.83f,Ink);
+            if (G.Zone==G.Nursery)
+            {
+                Detail(0,0,P.X,P.Y-23,R*2.22f,R*2);
+                Soft(P.X-17,P.Y-45,72,46,{.97,.15,.84,float(.34+.22*sin(G.Time*3))});
+            }
+            else
+            {
+                Detail(1,0,P.X,P.Y-8,R*2.1f,R*1.76f);
+                for(int J=0;J<10;++J)
+                    Soft(P.X+52*cos(G.Time*3+J*2.4),P.Y-12+27*sin(G.Time*3+J*2.4),16,8,{.41,1,1,.6});
+            }
+        }
         if (G.Cleared)
         {
             Soft(836,260,212,229,{1,.68,.16,.7f});
+            if (G.Zone<G.Confluence) Detail(1,1,713,300,128,116);
             for (int J=0; J<3; ++J)
                 for (int D : {-1,1})
                 {

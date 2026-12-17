@@ -1,0 +1,45 @@
+            if (!G.Hearing)
+            {
+                Soft(G.Plate.X,G.Plate.Y,184,113,{1,.65,.16,.7});
+                Ring(G.Plate.X,G.Plate.Y,90,5,Ink);
+                Ring(G.Plate.X,G.Plate.Y,90,3,Gold);
+                Shine(G.Plate.X,G.Plate.Y-22,Gold);
+            }
+            else if (!G.Defeated)
+            {
+                auto Cap=G.Cover();
+                Soft(Cap.X,Cap.Y+7,229,143,Ink);
+                Detail(0,1,Cap.X,Cap.Y,176,120);
+                Ring(Cap.X,Cap.Y,82,2.5f,Gold);
+                Soft(Cap.X,Cap.Y,149,92,{1,.51,.05,float(.37+.28*sin(G.Time*6))});
+                float Y=Cap.Y-65+5*sin(G.Time*4);
+                for (int Side:{-1,1})
+                {
+                    Line(Cap.X+Side*14,Y-12,Cap.X,Y,9,Ink);
+                    Line(Cap.X+Side*14,Y-12,Cap.X,Y,5,Gold);
+                }
+                if (!Pair) Ring(G.Plate.X,G.Plate.Y,90,4,Ice);
+                if (G.LockedOn || G.Shock)
+                {
+                    auto Warn=[&](auto P,double R) {
+                        const FLinearColor Hot(1,.13,.028);
+                        double U=G.LockedOn ? 1-G.UntilStamp/G.Lead() : 1-G.Shock/.36;
+                        Ring(P.X,P.Y,R,8,Ink);
+                        Ring(P.X,P.Y,R,4,Hot);
+                        Ring(P.X,P.Y,R*(G.LockedOn ? U : 1+.45*U),3,White);
+                        if (G.LockedOn)
+                        {
+                            for (int J=0;J<11;++J)
+                            {
+                                double F=J/11.;
+                                auto Start=G.Mobs[1].At;
+                                Soft(Start.X+(P.X-Start.X)*F,Start.Y-137+(P.Y-Start.Y+137)*F,10,10,Hot);
+                            }
+                        }
+                        else Soft(P.X,P.Y,2*R,1.2*R,{1,.23,.05,float(1-U)});
+                    };
+                    Warn(G.Locked,G.Blast());
+                    if (G.StampPhase>=1) Warn(G.Stations[G.StampPhase],160);
+                    if (G.StampPhase==2 && G.Gap(G.SecondStamp,G.Locked)>1) Warn(G.SecondStamp,115);
+                }
+            }

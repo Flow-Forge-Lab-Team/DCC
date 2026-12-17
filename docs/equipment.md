@@ -31,6 +31,21 @@ Both routes send inventory and equipment presses through Unreal’s player contr
 
 [Equipment.h](../Source/Undercast/Equipment.h) defines Jack’s outerwear slot, `BaseConstitution`, `JacketBonus` and `OilskinBonus`. The game derives Constitution from the coat in that slot.
 
+## Jack’s field kit
+
+The keeper lends Jack a sword on the way into the Intake. Clearing each of the first three rooms adds one weapon, even if you fight through every seal. None of the gear wears out. In the Underworks, **I / RB / R1** pauses the room for both players. Use **Q / LB / L1** to compare speed, reach and stun time, then **E / A / ✕** to equip. Close the kit with the button that opened it. Outside the kit, the cycle button swaps weapons after the current move finishes. The Spillway lends all four from the start.
+
+| Weapon | Available after | With the echo crystal |
+| --- | --- | --- |
+| Sword | Meeting the keeper | A longer, wider cut with a short recovery |
+| Mace | Intake | Power hits all around Jack and shoves ordinary hunters away |
+| Greatsword | Bell Gardens | The longest cut, with a wider arc |
+| Warhammer | Counterweights | The same radial power hit with a longer stun |
+
+Find the crystal upstairs in the Pump Gallery. With a loose crystal, **G / RT / R2** in the kit fits it to the weapon on the right and equips it. For a coat instead, close the kit, step away from the machinery and interact. Roll to leave a double that can draw a charge or weigh down a plate. Jack puts on his jacket if he has no coat on.
+
+Switching equipment leaves the crystal where you fitted it. Return to the workshop and interact as Jack to recover it intact. The story saves the host and the equipped weapon separately. Dungeon preview has its own inventory.
+
 ## Earned equipment in the pump gallery
 
 Open the [service passage](underworks.md#service-passage) with Duchess or the handwheel. In the gallery, press **I** or **B** for progress, then **F** or **X** to see the pump keeper’s offer. Jack can take an **Uncommon** oilskin with a green rain cape and brass trim.

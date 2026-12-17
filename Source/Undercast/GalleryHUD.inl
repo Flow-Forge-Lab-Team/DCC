@@ -10,7 +10,7 @@
             TEXT("Echo   /   Dodge to leave a double")) : Gem==Drainage::Missing ?
             TEXT("Optional   /   Search the upper workshop") : TEXT("Return to the workshop to reclaim the crystal");
         if (G.Live && !G.Progress.Active(Bag)) Hint=TEXT("Watch the charge and the violet pulse");
-        if (G.Notice && G.Last==Room::Finish) Hint=G.Preview ? TEXT("Preview complete") : TEXT("Jack   +40 XP        Duchess   +40 XP");
+        if (G.Notice && G.Last==Room::Finish) Hint=G.Preview ? TEXT("Pumps running   /   Return to the brass plate") : TEXT("Jack   +40 XP        Duchess   +40 XP");
         else if (G.Notice && (G.Last==Room::Wind || G.Last==Room::Pull)) Hint=TEXT("Line primed   /   The mechanism is latched");
         else if (G.Rush==G.Down) Hint=TEXT("Crossfire!");
         const TCHAR* Rooms[]={TEXT("THE INTAKE"),TEXT("BELL GARDENS"),TEXT("COUNTERWEIGHTS"),
@@ -49,15 +49,36 @@
         {
             Goal=FString::Printf(TEXT("%s    /    Tideglass +1    /    Max guard +1"),UTF8_TO_TCHAR(Drainage::Honors[G.Zone]));
             Hint=FString::Printf(TEXT("%s    %s"),Cheers[G.Zone],Flow ? TEXT("Pumps running   +40 XP each") : TEXT("Take the lit stairs"));
-            if (Flow && G.Preview) Hint=TEXT("Pumps running    /    Preview complete");
+            if (Flow && G.Preview) Hint=TEXT("Pumps running    /    The brass plate is ready");
         }
+        if (G.Cleared && G.Zone<G.Confluence)
+            Hint=FString::Printf(TEXT("%s salvaged    /    %s  Compare gear     /    Take the lit stairs"),
+                Names[G.Zone+1],Pad ? JackPad.RB : TEXT("I"));
         if (Flow && !(G.Notice && G.Last==Room::Finish))
-            Hint=G.Preview ? TEXT("Preview complete") : TEXT("The lower houses are safe");
+        {
+            Goal=G.Progress.Result==Drainage::Pending ? TEXT("The Custodian is coming   /   Reach the brass plate") :
+                 TEXT("Shift complete    /    Replay the report on the brass plate");
+            Hint=G.Progress.Result==Drainage::Broken ? TEXT("Hand crew on duty") :
+                G.Progress.Result==Drainage::Diverted ? TEXT("Automatic drainage restored") :
+                TEXT("Breaking its drive leaves the neighbors on pump duty");
+        }
+        if (G.Hearing && !G.Defeated)
+        {
+            Goal=FString::Printf(TEXT("THE CUSTODIAN    /    Phase %d of 3    /    Vents %d"),G.PhaseIndex+1,G.Vents);
+            Hint=G.LockedOn ? TEXT("Move clear of the red circles!") :
+                !Pair && G.PursuingOrder ? TEXT("Duchess is drawing the stamp") :
+                !Pair ? TEXT("Bait a stamp onto gold, fight, or call Duchess from the blue plate") :
+                    TEXT("Draw the stamp to the gold vent, then dodge   /   Or fight");
+            DrawRect(Ink,L+635*S,Top+109*S,402*S,16*S);
+            DrawRect({.19,.03,.015},L+638*S,Top+112*S,396*S,10*S);
+            DrawRect({1,.08,.02},L+638*S,Top+112*S,396*S*G.Mobs[1].Life/G.Mobs[1].MaxLife,10*S);
+        }
         if (G.Defeated) Goal=TEXT("Guard broken    /    Your completed rooms are safe");
         auto Action=G.Available(G.Jack.At,false);
         auto Partner=Pair ? G.Available(G.Cat.At,true) : Room::None;
         bool Assist=Partner!=Room::None && (Action==Room::None || Action==Room::Fit);
         if (Assist) Action=Partner;
+        if (Action==Room::Call && (Pair || G.PursuingOrder || G.LockedOn)) Action=Room::None;
         if (Action!=Room::None)
         {
             const TCHAR* Actions[]={TEXT(""),TEXT("Pull chain"),TEXT("Turn wheel"),TEXT("Take echo crystal"),
@@ -65,12 +86,15 @@
                     Bag.Equipped() ? TEXT("Fit to jacket   /   Dodge leaves a double") :
                                      TEXT("Put on jacket and fit   /   Dodge leaves a double"),
                 TEXT("Workshop   /   Recover crystal"),TEXT(""),TEXT("Release jet"),
-                TEXT("Continue together"),TEXT("Retry this room")};
+                TEXT("Continue together"),TEXT("Retry this room"),
+                G.Hearing ? TEXT("Send Duchess to the gold vent") : TEXT("Send Duchess to the other plate"),
+                TEXT("Face the Custodian"),TEXT("Replay audience report")};
             Hint=FString::Printf(TEXT("%s%s   %s"),Assist ? TEXT("Duchess   ") : TEXT(""),
                 Assist ? CatPad.A : Pad ? JackPad.A : TEXT("E"),Actions[Action]);
         }
         if (Action==Room::Flush)
             Hint+=FString::Printf(TEXT("     %d in the current"),G.Caught());
+        if (Action==Room::Fit) Hint+=FString::Printf(TEXT("     /     %s   Fit to weapon"),Pad ? JackPad.RB : TEXT("I"));
         if (!G.Preview && W.Slot.Message==ChapterSlot::Notice::Failed) Hint=TEXT("Save failed   /   F5 to retry");
         bool Hit=G.Jack.Hurt || (Pair && G.Cat.Hurt);
         auto Color=Hit || G.Guard()<=2 ? FLinearColor(1,.27,.11) : Ice;

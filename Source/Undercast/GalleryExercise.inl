@@ -44,12 +44,76 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
     if (Quick && Frame==109 && (Menu || VoicePaused || Speaking!=&NightCast::Intake)) return Fail();
     if (Frame<(Quick ? 109 : 76)) return;
     if (Drill.Defeated) return Fail();
+    auto Go=[&](G::Point P) {
+        if (G::Gap(Drill.Jack.At,P)<5) return true;
+        auto V=PumpRoom::Unit(G::To(Drill.Jack.At,P));
+        Keys.X=V.X;
+        Keys.Y=V.Y;
+        return false;
+    };
     if (Drill.Progress.Stage==Drainage::Running)
     {
         if (Drill.Progress.Rooms!=4 || Drill.Progress.Badges!=31) return Fail();
-        if (Drill.Scout ? (!Reload && !Drill.Tricks) :
-            (!Drill.Progress.Learned || !Drill.Progress.Active(Night.Gear))) return Fail();
+        if (Drill.Scout ? (!Reload && !Drill.Tricks) : !Drill.Progress.Learned) return Fail();
+        const auto Outcome=Drill.Scout ? Drainage::Diverted : Drainage::Broken;
+        if (Reload && (Drill.Progress.Result!=Outcome || (!Drill.Scout && !Drill.Infused()))) return Fail();
         if (Drill.RestoredFor<1.35) return;
+        if (!Reload && Journey<20)
+        {
+            if (!Drill.Scout && !Drill.Progress.Active(Night.Gear)) return Fail();
+            Journey=Drill.Scout ? 40 : 20;
+        }
+        // Return the crystal to the bench and bind it to the warhammer.
+        if (!Reload && Journey<40)
+        {
+            if (Journey<23)
+            {
+                G::Point Path[]={{1357,439},{1450,228},G::Bench};
+                if (Go(Path[Journey-20])) { Keys.Use=Journey==22; ++Journey; }
+            }
+            else if (Journey<=32)
+            {
+                if (Journey<=24) Button(EKeys::I,Journey==23);
+                else if (Journey<=30) Button(EKeys::Q,Journey%2);
+                else Button(EKeys::G,Journey==31);
+                if (Journey==30 && !Film) Shot(TEXT("FieldKit"));
+                ++Journey;
+            }
+            else if (!Drill.Infused() || Drill.Gear!=3 || Drill.Kit) return Fail();
+            else if (Go(Journey==33 ? G::Point{1450,228} : G::Point{1357,439})) Journey=Journey==33 ? 34 : 40;
+            return;
+        }
+        if (!Reload && !Drill.Page)
+        {
+            if (!Drill.Hearing) Keys.Use=Go(G::Plate);
+            else
+            {
+                if (Drill.Scout) Keys.Use=!Drill.PursuingOrder && !Drill.LockedOn;
+                else if (G::Gap(Drill.Jack.At,Drill.Mobs[1].At)>125) Go(Drill.Mobs[1].At);
+                else Keys.Alt=true;
+                if (!Film && Drill.LockedOn && Drill.UntilStamp>.54 && Drill.UntilStamp<.557)
+                    Shot(TEXT("CustodianStamp"));
+                if (!Film && !Drill.Scout && Drill.Jack.Streak==2 && Drill.Jack.Strike>.21 && Drill.Jack.Strike<.227)
+                    Shot(TEXT("CustodianStrike"));
+            }
+            return;
+        }
+        if (Drill.Progress.Result!=Outcome) return Fail();
+        if (Drill.Page && RoomLine) return;
+        if (Drill.Page && Journey<90)
+        {
+            if (Journey<80)
+            {
+                if (!Film) Shot(Drill.Page==1 ? TEXT("Settlement") : Drill.Page==2 ? TEXT("Viewers") : TEXT("Crown"));
+                Journey=80;
+            }
+            else
+            {
+                Keys.Use=Drill.Page!=3;
+                Journey=Keys.Use ? 40 : 90;
+            }
+            return;
+        }
         Journey=99;
         Keys.Retry=true;
         return;
@@ -71,13 +135,6 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
             G::Gap(Drill.Jack.At,G::Arch)>300 && G::Gap(Drill.Jack.At,G::Arch)<318) Shot(TEXT("RunCrossing"));
         return;
     }
-    auto Go=[&](G::Point P) {
-        if (G::Gap(Drill.Jack.At,P)<5) return true;
-        auto V=PumpRoom::Unit(G::To(Drill.Jack.At,P));
-        Keys.X=V.X;
-        Keys.Y=V.Y;
-        return false;
-    };
     if (Drill.Scout)
     {
         if (Journey==0 && Go(G::Catch)) { Keys.Use=true; ++Journey; }

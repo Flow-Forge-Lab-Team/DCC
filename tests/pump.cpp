@@ -332,7 +332,8 @@ int main()
     dodges();
     crowd();
     struct Case { double dt; int steps; };
-    for (auto c : {Case{.08, 2011}, Case{1./24, 3603}, Case{1./60, 8384}})
+    // Deterministic route with travel ending at the roll's planted foot.
+    for (auto c : {Case{.08, 1903}, Case{1./24, 3264}, Case{1./60, 8153}})
         run(c.dt,c.steps);
     return 0;
 }

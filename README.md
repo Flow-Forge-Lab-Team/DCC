@@ -4,7 +4,7 @@
 
 A man leaves his apartment to retrieve his cat. The city vanishes, the two of them enter an underground survival show, and the cat draws a much bigger audience.
 
-Undercast is a personal, noncommercial, single-player action RPG for macOS first and Windows later. **DCC** is the repository and Linear project name. Our first release target is a polished 30–60 minute offline adventure from the last quiet night on Earth through the first boss encounter.
+Undercast is a personal, noncommercial action RPG for macOS and Windows. The story opens in solo play. A second player can join as Duchess in the Underworks dungeon and Spillway training. **DCC** is the repository and Linear project name. Our first release target is a polished 30–60 minute offline adventure from the last quiet night on Earth through the first boss encounter.
 
 ## Production guide
 
@@ -44,7 +44,9 @@ Story conversations and room introductions play locally with captions. Press int
 
 **Try the five-room run.** In a Mac development build press **Tab → G** at the title (controller **Menu → RB**). This preview starts in the Intake with the scout route and its own equipment. Move to wake the pack. Use a lit valve with at least two hunters inside the dotted lane or defeat the whole pack. Break three seals and interact at the lit arch. **R** or **Y** returns without changing the chapter.
 
-**Continue the story.** After crossing the service passage, dismiss the award and press **E** or **A** at the gallery checkpoint. You resume at the next uncleared room. Your route determines how to prime the final pump. After losing all guard, use **E** or **A** to retry this room. Use **Q** or a shoulder button for gear, **E** or **A** to interact, **F** or **X** to strike and **Space** or **B** to dodge. Press **J** with one controller connected to hand Duchess to player two, or **Menu** on a second controller. The [gallery guide](docs/underworks.md#pump-gallery) covers the detour and pressure plate.
+**Continue the story.** After crossing the service passage, dismiss the award and press **E** or **A** at the gallery checkpoint. You resume at the next uncleared room. The keeper lends Jack a sword. Clearing the first three rooms earns a mace, a greatsword and a warhammer. Compare them in the [field kit](docs/equipment.md#jacks-field-kit) with **I / RB / R1**. Use **Q / LB / L1** to cycle, **F / X / □** to strike, **G / RT / R2** for power and **Space / B / ○** to roll. After losing all guard, interact to retry the room.
+
+**Finish the shift.** Use **E / A / ✕** to call Duchess to the other plate in Confluence. For a second player press **J** with one controller connected or **Menu** on a second controller. Once the pumps run, return to the brass plate to face the Custodian. Watch where the red rings stop. What you break matters to the people upstairs. See the [gallery guide](docs/underworks.md#the-custodian) for both solutions and the [motion review](docs/motion-review.md) for the playtest checks.
 
 ### The Spillway
 
