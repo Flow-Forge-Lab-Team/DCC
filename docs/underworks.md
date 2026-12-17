@@ -68,11 +68,20 @@ The left column is the [illustrated opening benchmark](art-direction.md#opening-
 | Freight lift | Underworks |
 | --- | --- |
 | ![Opening gate and winch](night/Lift.png) | ![Intake with both players, valves and the first pack](underworks/RunIntake.jpg) |
+| ![Opening gate and winch](night/Lift.png) | ![Water clears the left horn and sweeps the nearer hunter first](underworks/IntakeJet.jpg) |
 | ![Opening gate and winch](night/Lift.png) | ![Bell Gardens with a Bellcap warning](underworks/RunNursery.jpg) |
 | ![Opening gate and winch](night/Lift.png) | ![Counterweights with the Cindermaw lane locked](underworks/RunScales.jpg) |
 | ![Opening gate and winch](night/Lift.png) | ![Confluence with one plate latched](underworks/RunConfluence.jpg) |
 
 Keep the shared angle and the warmer doorway for the first playtest. The lit gate, machinery at the edges and cool floor carry over from the lift. There is more room for the pair to split here. The straight-on entrances and similarly shaped arenas make the rooms feel more alike than the original gallery. Compare the [first roll with and without player markers](motion-review.md#gameplay-scale-comparison). Check that a second player can call Duchess’s direction at couch distance. The [room-clear frame](underworks/RunCrossing.jpg) shows the audience response, achievement, guard increase and exit.
+
+#### Intake jet
+
+The [matched gameplay crops](underworks/JetReview.jpg) compare both first-seal valves, an early release and the last seal. The horn points away from the camera. Its brass back hides the opening. Water first appears beyond the rim, lands on the stone after 0.2 seconds and runs along the marked slope. The [water sheet](../Art/Rescue/Undertow.png) uses original procedural currents, foam and ballistic spray.
+
+At the button press, the game counts the hunters with blue rings. With two or more, the seal breaks immediately. Those hunters travel with the crest. The rest fade where they stood. A thinner stream means the fight continues. The jet is safe for both players.
+
+In the packaged Mac replay the bright foam leaves the bronze rim and the amber exit readable together. Keep the arc and the separate paths for hunters caught side by side. With markers hidden, pale fur can blend briefly with white spray. Check whether a second player can follow Duchess through the splash from the couch. The captures use scripted input and a fixed camera angle. They cannot establish controller latency or what a first-time player will notice.
 
 ### Final room
 
@@ -114,6 +123,8 @@ In a development build, **Tab** then **E** opens [The Sump](sump.md). **Tab** th
 ## Route checks
 
 Run `scripts/check` to drive both lifts through the desk, lose and retry with the two outfits, and play through the first fight, the landing and the six-wave practice run. Run `scripts/mac --test` for the packaged routes.
+
+For the Intake, compare `JetLeft`, `JetRight` and `JetExit` from the gallery run. Check each horn against [the motion review](art-direction.md#check-the-action-in-motion). On the third release, look for the crest and the lit stairs in the same frame.
 
 * `-NightTest` takes the public gate, equips, removes and re-equips the jacket, then continues through arrival, defeat, retry and victory. It follows the investigation to the grate and asks Duchess to scout. Add `-Mechanical` to use the winch, `-MaintenanceRoute` to start with the wheel or `-NightPad` for gamepad events. The Mac suite checks a separate `-CombatQuit` run and [restarts](saves.md#verification) after each possible first clue.
 

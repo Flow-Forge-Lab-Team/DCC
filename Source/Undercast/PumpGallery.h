@@ -58,6 +58,33 @@ struct PumpGallery : Spillway
         return Seal==0 ? 638 : (Seal==1 ? 431+.195*(X-293) : 431+.195*(1379-X));
     }
     bool InJet(Point P) const { return std::abs(P.Y-Jet(P.X))<65; }
+    // Presentation only. Resolve still awards the seal on the press.
+    static constexpr double Refill=1.5, Flight=.2, JetSpeed=2040;
+    static constexpr double Landing=258, RunLength=1672-2*Landing;
+    bool FromRight=false;
+    int SweptMask=0;
+    Point Pickup[10]{};
+    bool Swept(int I) const { return Spray && (SweptMask&(1<<I)); }
+    double Crest() const { return (Refill-Spray-Flight)*JetSpeed; }
+    double JetAge(double X) const
+    {
+        // Signed seconds since the crest reached this point in the lane.
+        double Downstream=(FromRight ? 1672-X : X)-Landing;
+        return (Crest()-std::clamp(Downstream,0.,RunLength))/JetSpeed;
+    }
+    struct Ride { Point Feet; double Phase,Height; };
+    Ride Carried(int I) const
+    {
+        auto P=Pickup[I];
+        double U=std::clamp(JetAge(P.X)/.48,0.,1.);
+        double D=FromRight ? -1 : 1;
+        // A faster central current carries two abreast on separate paths.
+        double Offset=P.Y-Jet(P.X);
+        double Space=D*((FromRight ? 229 : 1443)-P.X);
+        double Travel=std::max(0.,std::min(Space,305-std::abs(Offset)));
+        double X=P.X+D*Travel*U*(1.22-.22*U);
+        return {{X,Jet(X)+Offset},U,(52-.42*std::clamp(Offset,-65.,65.))*4*U*(1-U)};
+    }
     int Caught() const
     {
         int Count=0;
@@ -98,7 +125,7 @@ struct PumpGallery : Spillway
         Rush=Idle;
         Pressure=0;
         Load[0]=Load[1]=0;
-        Plates=BloomHits=0;
+        Plates=BloomHits=SweptMask=0;
         Live=true;
     }
 
@@ -227,7 +254,8 @@ struct PumpGallery : Spillway
         if (!Defeated) for (auto& E:Mobs) E.Fading=std::max(0.,E.Fading-Dt);
         auto A=Use ? Available(Jack.At,false) : None;
         if (Pair && A==Call) A=None;
-        if (A==None && Pair && Assist) A=Available(Cat.At,true);
+        bool ByCat=A==None && Pair && Assist;
+        if (ByCat) A=Available(Cat.At,true);
         if (A==Retry || A==Cross)
         {
             bool Rematch=Hearing;
@@ -263,7 +291,19 @@ struct PumpGallery : Spillway
                 auto Moving=[](Input I){ return PumpRoom::Length(I.Stick)>.01 || I.Attack || I.Dodge || I.Power; };
                 Live=Moving(One) || (Pair && Moving(Two)) || PursuingOrder;
             }
-            if (A==Flush) Spray=1.5;
+            if (A==Flush)
+            {
+                Spray=Refill;
+                FromRight=(ByCat ? Cat : Jack).At.X>836;
+                SweptMask=0;
+                if (Flushed) for (int I=0; I<10; ++I)
+                {
+                    auto& E=Mobs[I];
+                    if (!E.Life || !InJet(E.At)) continue;
+                    SweptMask|=1<<I;
+                    Pickup[I]=E.DrawAt();
+                }
+            }
         }
         else if (A!=None)
         {
@@ -301,7 +341,7 @@ struct PumpGallery : Spillway
         if (Progress.Stage==Drainage::Running) RestoredFor+=Dt;
         if (!Live) return;
         if (Hearing) return Stamp(Dt,Pair);
-        if (!Guard()) { Live=false; Defeated=true; return; }
+        if (!Guard()) { Live=false; Defeated=true; SweptMask=0; return; }
         if (Zone!=Gallery) return Resolve(Dt,Pair,Flushed);
         bool Ghost=Decoy>0 && Gap(EchoAt,Plate)<90;
         bool Heavy=Rush==Down && Gap(Mobs[0].At,Plate)<90 &&

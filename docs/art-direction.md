@@ -14,6 +14,18 @@ Carry that level of finish into each location using its own palette. In the Unde
 
 Before recommending an asset for integration, show the closest opening frame beside the candidate in its intended setting at gameplay scale. Label each view as packaged gameplay, an offline study or an editor capture. Keep the comparison local when using Colab. Record the reference, evidence location, verdict and any visible gaps. If the finish falls short, keep the asset as a study and say what needs to change. A successful mesh or texture test alone does not establish visual fit.
 
+### Check the action in motion
+
+Before building an effect, trace its path on the room art from the shared camera. Where does it start, which parts are hidden, what does it touch and where does it stop? The Intake horn opens away from the viewer. Its brass back must cover the stream until water clears the far rim. A hammer throws chips from the head at contact. Check the pose and the prop together.
+
+Watch one uninterrupted pass at game speed with the HUD hidden. Can you tell who acted, what moved and what changed? Then step through the motion.
+
+* At the start, check the grip, planted feet or paws, and the direction of the opening or striking surface.
+* At contact, compare the visible hit, sound and reaction with the affected area. Check shadows, overlap and which side of each obstacle the actor occupies.
+* Follow the motion until it settles. Watch for sliding, a cut-off trail or a reaction that starts before contact. Try the opposite direction, a miss and two players sharing the view.
+
+Record the first frame that breaks the illusion. Replay the same input after the fix, then check that the prompts and exit remain readable with the HUD on.
+
 ## Apartment staging
 
 At 2:17 a.m. a weather report flickers across an old living room. Snow gathers outside the glass. Warm kitchen light reaches worn floorboards. The light shifts across the sleeping man and the cat's fur. When an engine passes outside, her ear follows it. The room should hold the player's interest even when no one moves the camera.

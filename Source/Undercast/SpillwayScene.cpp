@@ -1,6 +1,8 @@
 #include "SnowScene.h"
 #include "PadLabels.h"
 #include "Async/Async.h"
+#include "CanvasItem.h"
+#include "Components/AudioComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
@@ -9,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWave.h"
 #include "Misc/FileHelper.h"
+#include "TextureResource.h"
 #include "UnrealClient.h"
 
 void ASnowWalker::SetSecond(bool Enabled)
@@ -29,7 +32,7 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
 {
     using Button=SpillwayPad;
     if (!DrillEffects.Num())
-        for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Peal"),TEXT("Spores")})
+        for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Peal"),TEXT("Spores"),TEXT("Undertow")})
         {
             auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
             DrillEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
@@ -105,6 +108,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.PhaseIndex!=Was.PhaseIndex) Sound(1,.68f);
     if (Drill.Progress.Badges!=Was.Progress.Badges || Drill.Clever>Was.Clever) Sound(5,1.32f);
     if (Drill.Spray>Was.Spray || Drill.Plates>Was.Plates) Sound(2,.88f);
+    if (Drill.Spray>Was.Spray)
+        JetAudio=UGameplayStatics::SpawnSound2D(this,DrillEffects[5],Drill.SweptMask ? .72f : .36f);
     if (Drill.Notice>Was.Notice) Sound(Drill.Last==PumpGallery::Finish ? 5 : 2,1.1f);
     if (Drill.Pressure && !Was.Pressure) Sound(2,.72f);
     if (Drill.Decoy>Was.Decoy) Sound(5,1.47f);
@@ -225,7 +230,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (!FFileHelper::LoadFileToArray(TurnFrames,*File) || TurnFrames.Num()!=17*Poses*8)
             UE_LOG(LogTemp,Fatal,TEXT("Missing character poses"));
     }
-    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==19)) DrillArt.Reset();
+    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==20)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
         CoatArt=Coat;
@@ -258,6 +263,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             DrillArt.Add(Painting(TEXT("GalleryDetails")));
             DrillArt.Add(Painting(TEXT("Broadcast")));
             DrillArt.Add(Painting(TEXT("KitPoses")));
+            DrillArt.Add(Painting(TEXT("Undertow")));
         }
         for (int I=0; I<4; ++I)
         {
@@ -291,9 +297,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
     };
     auto Facing=[](Spillway::Point V){ return (int(std::round(4*atan2(V.X,V.Y)/PI))+8)%8; };
-    auto Sprite=[&](int Sheet,int Cell,int Rows,float X,float Y,float Scale,FLinearColor Tint=FLinearColor::White) {
+    auto Sprite=[&](int Sheet,int Cell,int Rows,float X,float Y,float Scale,FLinearColor Tint=FLinearColor::White,float Tilt=0) {
         DrawTexture(DrillArt[Sheet],X0+(X-96*Scale)*K,Y0+(Y-137*Scale)*K,192*Scale*K,192*Scale*K,
-            Cell%16/16.f,float(Cell/16)/Rows,1.f/16,1.f/Rows,Tint);
+            Cell%16/16.f,float(Cell/16)/Rows,1.f/16,1.f/Rows,Tint,BLEND_Translucent,1,false,Tilt,FVector2D(.5,.57));
     };
     // The characters share trimmed atlases. Each entry stores atlas X/Y
     // (little endian), width, height and the crop offset in the original cell.
@@ -318,6 +324,11 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     auto Body=[&](int Sheet,int Pose,float X,float Y,float Size,FLinearColor Tint) {
         PoseSprite(Sheet,Pose,X,Y,Size,Tint);
         Bodies.Add(Layer{Sheet,Pose,X,Y,Size,Tint});
+    };
+    auto Splash=[&](float X,float Y,float Age,float Size) {
+        if (Age<0 || Age>=1) return;
+        DrawTexture(DrillArt[19],X0+(X-128*Size)*K,Y0+(Y-108*Size)*K,256*Size*K,192*Size*K,
+            int(8*Age)/8.f,1472.f/3680,1.f/8,192.f/3680);
     };
     auto Hero=[&](const Spillway::Player& P,int Kind) {
         bool Cat=Kind==4;
@@ -345,6 +356,13 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         int Pose=Cat ? 64*G.Bearing(P.Look)+Frame : G.JackPose(P,Frame);
         bool Edge=!Cat && G.Infused();
         FLinearColor GemTint=Kind%2 ? FLinearColor(1,.71,.4) : FLinearColor(.49,.95,1);
+        // Keep the pale coat legible over the crest even with markers hidden.
+        if (Cat && G.Spray && G.SweptMask)
+        {
+            float Wet=FMath::Clamp(float((G.JetAge(X)+.08)*12),0.f,1.f);
+            Wet*=FMath::Clamp(float((110-std::abs(Y-16-G.Jet(X)))/45),0.f,1.f);
+            Soft(X,Y-13,121,67,{.003,.032,.047,Wet*FMath::Min(.84f,float(G.Spray)*2.4f)});
+        }
         // Separate a crowded silhouette from the pack without tinting the outfit.
         if (!G.Hidden && (Cat ? View.CatCrowded : View.JackCrowded))
         {
@@ -360,6 +378,8 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
         if (G.StoryRoom && !Cat && G.Progress.Active(Bag))
             Body(10,Kind*Poses+Pose,X,Y,1.54f,FLinearColor::White);
+        if (G.Spray && G.SweptMask && !P.Dodge && G.InJet(P.At))
+            Splash(X,Y,G.JetAge(X)/.34,Cat ? .18f : .41f);
     };
     auto Marker=[&](const Spillway::Player& P,bool Cat,FLinearColor C) {
         float X=P.At.X;
@@ -468,6 +488,27 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     {
         const auto& E=G.Mobs[I];
         if (Flow && !G.Hearing) continue;
+        if (G.Swept(I))
+        {
+            // The pack has resolved, but a distant hunter waits for the crest.
+            auto P=G.Pickup[I];
+            auto Ride=G.Carried(I);
+            float U=Ride.Phase, X=Ride.Feet.X,Y=Ride.Feet.Y;
+            if (U>=1) continue;
+            float Scale=I>=7 ? .86f : 1.09f, Alpha=FMath::Min(1.f,(1-U)*3.3f);
+            if (!U)
+            {
+                Soft(X,Y,115,65,{.02,.95,1,.58f});
+                Ring(X,Y,49,6,Ink);
+                Ring(X,Y,49,3,Ice);
+            }
+            int Frame=U ? 10+int(6*U) : int(G.Time*8+I*3)%10;
+            int Row=Facing(PumpRoom::LengthSq(E.Heading)>.01 ? E.Heading : G.To(P,G.Jack.At));
+            float Tilt=(G.FromRight ? 24 : -24)*4*U*(1-U);
+            Sprite(5,16*Row+Frame,8,X,Y-Ride.Height,Scale,{I>=7 ? .57f : 1.f,1,1,Alpha},Tilt);
+            Splash(X,Y,U*1.4f,1);
+            continue;
+        }
         if (E.Recoil && !G.Hearing && !(G.Gear==3 && E.Last==0))
         {
             double U=1-E.Recoil/.105;
