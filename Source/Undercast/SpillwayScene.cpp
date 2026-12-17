@@ -96,6 +96,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     Zoom+=(1+.14*Close-Zoom)*(1-exp(-3*Dt));
     auto Sound=[&](int Index,float Pitch) { UGameplayStatics::PlaySound2D(this,PumpEffects[Index],.54f,Pitch); };
     if (Drill.LockedOn && !Was.LockedOn) Sound(2,1.42f);
+    if (Drill.Counter>Was.Counter) Sound(5,1.56f);
+    if (Drill.CounterHit>Was.CounterHit) Sound(4,.82f);
     if (Drill.Shock>Was.Shock || (Drill.Page && !Was.Page)) Sound(2,.58f);
     if (Drill.PhaseIndex!=Was.PhaseIndex) Sound(1,.68f);
     if (Drill.Progress.Badges!=Was.Progress.Badges || Drill.Clever>Was.Clever) Sound(5,1.32f);
@@ -213,7 +215,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     const auto& Bag=G.Preview ? W.PreviewGear : W.Night.Gear;
     const bool Coat=G.StoryRoom && Bag.Equipped(Equipment::Coat::Oilskin);
     const bool Flow=G.StoryRoom && G.Progress.Stage==Drainage::Running;
-    constexpr int Poses=24*64;
+    constexpr int Poses=Spillway::Poses;
     if (!TurnFrames.Num())
     {
         FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Turns.bin");
@@ -271,7 +273,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         DrawTexture(DrillArt[Sheet],X0+(X-96*Scale)*K,Y0+(Y-137*Scale)*K,192*Scale*K,192*Scale*K,
             Cell%16/16.f,float(Cell/16)/Rows,1.f/16,1.f/Rows,Tint);
     };
-    // The 24 bearings share trimmed atlases. Each entry stores atlas X/Y
+    // The characters share trimmed atlases. Each entry stores atlas X/Y
     // (little endian), width, height and the crop offset in the original cell.
     auto PoseSprite=[&](int Sheet,int Pose,float X,float Y,float Size,FLinearColor Tint=FLinearColor::White) {
         const bool Echo=Sheet==10;
@@ -306,9 +308,19 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
         else if (P.Running) Frame=6+int(P.Distance*14/(Cat ? 59 : 118))%14;
         if (P.Hurt) Soft(X,Y-38,165,154,{1,.06,.03,float(P.Hurt*1.9)});
-        int Pose=64*G.Bearing(P.Look)+Frame;
+        int Pose=Cat ? 64*G.Bearing(P.Look)+Frame : G.JackPose(P.Look,Frame);
         bool Edge=!Cat && G.Infused();
         FLinearColor GemTint=Kind%2 ? FLinearColor(1,.71,.4) : FLinearColor(.49,.95,1);
+        // Separate a crowded silhouette from the pack without tinting the outfit.
+        if (G.Live && !G.Hidden)
+            for (auto& M:G.Mobs)
+                if (M.Life && G.Gap(P.At,M.At)<116)
+                {
+                    auto Rim=Cat ? FLinearColor(.35,3.5,4,.82) : FLinearColor(3.4,1.9,.54,.7);
+                    Soft(X,Y-(Cat ? 24 : 51),Cat ? 115 : 156,Cat ? 78 : 162,Ink);
+                    for (int Side:{-1,1}) PoseSprite(Kind,Pose,X+2*Side,Y-2,Cat ? .632f : 1.54f,Rim);
+                    break;
+                }
         PoseSprite(Kind,Pose,X,Y,Cat ? .632f : 1.54f,Edge ? GemTint : FLinearColor::White);
         if (Edge && !P.Dodge)
         {
@@ -405,8 +417,19 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             float Fade=std::min(1.,G.Decoy*3);
             Soft(G.EchoAt.X,G.EchoAt.Y-50,134,168,{.02,.72,1,.5f*Fade});
             Ring(G.EchoAt.X,G.EchoAt.Y,37,3,{.24,1,1,.84f*Fade});
-            PoseSprite(G.EchoGear,64*G.Bearing(G.EchoLook),G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
+            PoseSprite(G.EchoGear,G.JackPose(G.EchoLook,0),G.EchoAt.X,G.EchoAt.Y,1.54f,{.25,1,1,.74f*Fade});
         }
+    }
+    if (G.PursuingOrder && !G.LockedOn && !Pair)
+    {
+        double D=G.Gap(G.Cat.At,G.Order);
+        auto Dir=PumpRoom::Unit(G.To(G.Cat.At,G.Order));
+        for (double T=46+fmod(G.Time*144,31.);T<D-19;T+=31)
+        {
+            auto Dot=G.Along(G.Cat.At,Dir,T);
+            Soft(Dot.X,Dot.Y,20,12,Ice);
+        }
+        Ring(G.Order.X,G.Order.Y,52+5*sin(G.Time*7),4,Ice);
     }
     struct Actor { Spillway::Point At; int Index; };
     Actor Actors[12]={{G.Jack.At,-2},{G.Cat.At,-1}};
@@ -497,7 +520,10 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (G.Hearing)
         {
             float X=A.At.X,Y=A.At.Y;
-            float Lift=G.LockedOn ? 17*sin(PI*G.UntilStamp/G.Lead()) : 0;
+            // Wind up, hang at full extension, then drive the mass down.
+            double Ready=G.LockedOn ? 1-G.UntilStamp/G.Lead() : 0;
+            float Lift=36*std::min(1.,Ready*2.8)*std::min(1.,(1-Ready)*6.);
+            if (G.Shock) Lift=-12*sin(PI*G.Shock/.36);
             if (G.Transfer)
             {
                 Lift=72*sin(PI*G.Transfer/.95);
@@ -509,10 +535,17 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             }
             auto Behind=[&](auto P) { return std::abs(P.X-X)<113 && P.Y<Y && P.Y>Y-195; };
             float Alpha=Behind(G.Jack.At) || Behind(G.Cat.At) ? .35f : 1.f;
-            Soft(X,Y,292,85,Ink);
+            Soft(X,Y,292-Lift,85,Ink);
+            if (G.Counter)
+            {
+                Soft(X,Y-90,312,238,{.12,1,1,float(.44+.12*sin(G.Time*12))});
+                Ring(X,Y,115,5,Ice);
+            }
             DrawTexture(DrillArt[15],X0+(X-122)*K,Y0+(Y-219-Lift)*K,244*K,244*K,0,0,1,1,
                 {1,float(1-.12*G.PhaseIndex),float(1-.21*G.PhaseIndex),Alpha});
-            Soft(X,Y-137-Lift,89,85,{1,.17,.025,Alpha*(G.LockedOn ? 1.f : .42f)});
+            Soft(X,Y-137-Lift,89+75*Ready,85+62*Ready,G.Counter ? Ice :
+                FLinearColor(1,.17,.025,Alpha*(G.LockedOn ? 1.f : .42f)));
+            if (G.CounterHit) Soft(X,Y-96,290,260,{.46,1,1,float(G.CounterHit*1.9)});
             if (E.Recoil) Soft(X,Y-84,158,138,{1,.84,.35,float(E.Recoil*7)});
             continue;
         }
@@ -548,8 +581,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
                 if (std::abs(A.At.X-At.X)<65 && Bar>At.Y-Height && Bar<At.Y+8)
                     Bar=At.Y-Height;
             };
-            ClearPlayer(G.Jack.At,124);
-            ClearPlayer(G.Cat.At,62);
+            // Keep the bar above the marker as well as the character.
+            ClearPlayer(G.Jack.At,G.Jack.Dodge ? 176 : 163);
+            ClearPlayer(G.Cat.At,G.Cat.Dodge ? 103 : 90);
             const float X=X0+(A.At.X-31)*K, Y=Y0+Bar*K;
             DrawRect(Ink,X-2*K,Y-2*K,66*K,11*K);
             DrawRect({.14,.03,.037},X,Y,62*K,7*K);

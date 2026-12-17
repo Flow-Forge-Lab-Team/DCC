@@ -14,7 +14,7 @@ struct Spillway
         int Streak=0;
         double Grace=0;
         bool Running=false, Power=false, QueuedPower=false;
-        Point RollAim{};
+        Point RollAim{}, RollFrom{};
         bool RollQueued=false;
     };
     static constexpr int PracticeLife=6;
@@ -67,10 +67,20 @@ struct Spillway
     bool Infused() const { return Socket==Gear; }
     double Time=0, Together=0, Elapsed=0;
     bool Hidden=false, Contact=false, Connected=false, Landed=false;
+    double Counter=0, CounterHit=0;
+    static constexpr double CounterWindow=1.8, Timely=.28;
+    static constexpr int Poses=24*64+24*20;
 
     static int Bearing(Point V)
     {
         return (int(std::round(12*std::atan2(V.X,V.Y)/3.141592653589793))+24)%24;
+    }
+    static int JackPose(Point V,int Frame)
+    {
+        // The extra half-steps contain only the six idle and fourteen run poses.
+        if (Frame>=20) return Bearing(V)*64+Frame;
+        int D=(int(std::round(24*std::atan2(V.X,V.Y)/3.141592653589793))+48)%48;
+        return (D%2 ? 24*64+(D/2)*20 : (D/2)*64)+Frame;
     }
     static Point To(Point A,Point B) { return {B.X-A.X,(B.Y-A.Y)/Depth}; }
     static double Gap(Point A,Point B) { return PumpRoom::Length(To(A,B)); }
@@ -278,6 +288,15 @@ struct Spillway
         if (Companion && (&E==&Mobs[0] || &E==&Mobs[6])) return false;
         return &E!=&Mobs[0] || Rush!=Down;
     }
+    static void BeginRoll(Player& P,Point Dir,bool Feline)
+    {
+        P.RollFrom=P.At;
+        P.Look=Dir;
+        P.Strike=P.Buffer=0;
+        P.Rest=.85;
+        P.Power=P.QueuedPower=P.RollQueued=false;
+        P.Dodge=Feline ? DodgeTime : PumpRoom::DodgeTime;
+    }
     void Act(Player& P,Input I,int Kind,double Dt,bool Coop)
     {
         const auto Current=Swing(Kind,P.Power);
@@ -303,13 +322,7 @@ struct Spillway
         }
         if ((I.Dodge || P.RollQueued) && !P.Rest && (!P.Strike || P.Strike>=Current.Contact))
         {
-            P.Strike=P.Buffer=0;
-            P.Rest=.85;
-            P.Power=P.QueuedPower=false;
-            P.Dodge=Feline ? DodgeTime : PumpRoom::DodgeTime;
-            if (!I.Dodge) P.Look=P.RollAim;
-            else if (Speed>0) P.Look=Dir;
-            P.RollQueued=false;
+            BeginRoll(P,!I.Dodge ? P.RollAim : Speed>0 ? Dir : P.Look,Feline);
         }
         if (P.Dodge)
         {
@@ -395,7 +408,14 @@ struct Spillway
                     if (Rush==Charging) Rush=Returning;
                 }
                 bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
-                E.Life=std::max(0,E.Life-(P.Power ? 2 : 1)-int(Bonus));
+                int DamageDealt=(P.Power ? 2 : 1)+int(Bonus);
+                if (Hearing && Counter>0)
+                {
+                    Counter=0;
+                    CounterHit=.48;
+                    DamageDealt+=3;
+                }
+                E.Life=std::max(0,E.Life-DamageDealt);
                 if (!E.Life)
                 {
                     E.Fading=.32;

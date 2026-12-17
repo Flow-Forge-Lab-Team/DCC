@@ -18,18 +18,32 @@
         Text(Rooms[G.Zone],191,48,26,Gold);
         if (Approach)
         {
-            const TCHAR* Tasks[]={TEXT("Catch two hunters in the water jet"),
-                TEXT("Draw hunters into the violet pulse"),TEXT("Lure a charge across the brass seal"),
+            const TCHAR* Tasks[]={TEXT("Draw two hunters into the water lane"),
+                TEXT("Catch hunters in the violet pulse"),TEXT("Lure a charge across the brass seal"),
                 TEXT("Stand on both plates until they turn blue")};
             Goal=FString::Printf(TEXT("%d / 5     %s"),int(G.Zone)+1,Tasks[G.Zone]);
-            Hint=FString::Printf(TEXT("Seal %d / 3     %s"),G.Seal+1,
-                G.Interval ? TEXT("Guard replenished") : G.Zone==Room::Intake ?
-                    TEXT("Use a lit valve or defeat the pack") : TEXT("Or defeat the pack"));
+            Hint=FString::Printf(TEXT("Seal %d / 3     Or defeat the pack"),G.Seal+1);
+            if (G.Zone==Room::Intake)
+            {
+                const TCHAR* Which=G.Seal==0 ? TEXT("either") : G.Seal==1 ? TEXT("the right") : TEXT("the left");
+                Hint=FString::Printf(TEXT("Seal %d / 3    ·    %d in lane    ·    Use %s valve or fight"),G.Seal+1,G.Caught(),Which);
+                if (G.Spray) Hint=TEXT("Jet refilling    /    Keep the pack in the lane");
+                else if (G.Caught()>=2) Goal=TEXT("Jet ready    /    Reach a glowing valve");
+            }
+            if (G.Zone==Room::Scales && G.Rush==G.Aiming) Hint=TEXT("Line up the charge with the seal, then dodge");
+            if (G.Zone==Room::Nursery) Hint=TEXT("Stay near the mushroom when it bursts, or fight");
+            if (G.Zone==Room::Confluence && G.PursuingOrder && !Pair) Hint=TEXT("Duchess will take the blue mark    /    Hold the other plate");
             if ((G.Zone==Room::Scales && !G.Mobs[0].Life) || (G.Zone==Room::Nursery && !G.Mobs[5].Life))
+            {
                 Goal=TEXT("Defeat the remaining hunters");
+                Hint=FString::Printf(TEXT("Seal %d / 3"),G.Seal+1);
+            }
             if (G.Interval)
+            {
                 Goal=G.Clever ? TEXT("Seal broken    /    Tideglass secured on room clear") :
                     TEXT("Seal broken    /    The next pack is closing in");
+                Hint=FString::Printf(TEXT("Seal %d / 3 complete    /    Guard replenished"),G.Seal+1);
+            }
             if (G.Cleared)
             {
                 Goal=TEXT("Door open    /    Take the lit stairs together");
@@ -65,7 +79,7 @@
         if (G.Hearing && !G.Defeated)
         {
             Goal=FString::Printf(TEXT("THE CUSTODIAN    /    Phase %d of 3    /    Vents %d"),G.PhaseIndex+1,G.Vents);
-            Hint=G.LockedOn ? TEXT("Move clear of the red circles!") :
+            Hint=G.LockedOn ? (G.UntilStamp<=G.Timely ? TEXT("Dodge now!") : TEXT("Dodge when the white ring turns gold")) :
                 !Pair && G.PursuingOrder ? TEXT("Duchess is drawing the stamp") :
                 !Pair ? TEXT("Bait a stamp onto gold, fight, or call Duchess from the blue plate") :
                     TEXT("Draw the stamp to the gold vent, then dodge   /   Or fight");
@@ -93,7 +107,10 @@
                 Assist ? CatPad.A : Pad ? JackPad.A : TEXT("E"),Actions[Action]);
         }
         if (Action==Room::Flush)
-            Hint+=FString::Printf(TEXT("     %d in the current"),G.Caught());
+            Hint=G.Caught()<2 ? TEXT("Wait for two hunters in the lane or fight") :
+                FString::Printf(TEXT("%s     %d in the lane"),*Hint,G.Caught());
+        if (G.Hearing && !G.Defeated && G.CounterHit) Hint=TEXT("Counter hit    /    +3 damage");
+        else if (G.Hearing && !G.Defeated && G.Counter) Hint=TEXT("Perfect dodge    /    Strike now for +3 damage");
         if (Action==Room::Fit) Hint+=FString::Printf(TEXT("     /     %s   Fit to weapon"),Pad ? JackPad.RB : TEXT("I"));
         if (!G.Preview && W.Slot.Message==ChapterSlot::Notice::Failed) Hint=TEXT("Save failed   /   F5 to retry");
         bool Hit=G.Jack.Hurt || (Pair && G.Cat.Hurt);

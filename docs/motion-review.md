@@ -14,6 +14,8 @@ In the earlier packaged Spillway recording the sword glinted above the shell at 
 
 Repeat the held-attack case in `TestRecovery` in [the portable tests](../tests/finale.cpp) at 60 Hz. With the stick held right through the attack string, the sword now moves about 139 world units, the mace 136, the greatsword 146 and the warhammer 127. Jack can steer in the last 64% of recovery. A roll tapped up to 90 ms before impact remembers the requested direction and starts after contact. The target recoils from the point of impact over 105 ms. The roll now finishes its forward travel before the last planted poses.
 
+The Underworks now uses a separate shoulder roll for each weapon. The one-handed weapons sweep out beside the tuck. On the greatsword and warhammer, Jack shifts his grip, releases one hand for the turn, then sets both hands for the landing. Both jackets use the same contact timing. Turning between strides has twice as many views as swinging. See the [pose layout](assets.md) for how to keep the weapon and its inlay aligned.
+
 ## Gameplay-scale comparison
 
 These are uncropped, 1920 × 1080 packaged Mac frames with scripted inputs. The left column is the [illustrated opening](art-direction.md#opening-visual-benchmark). The room comparison includes the [mushroom beds and sluices](underworks.md#gameplay-scale-review).
@@ -22,12 +24,14 @@ These are uncropped, 1920 × 1080 packaged Mac frames with scripted inputs. The 
 | --- | --- |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![Jack compares a sword with a warhammer at the workshop](underworks/FieldKit.jpg) |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![Duchess draws a stamp onto the marked vent](underworks/Custodian.jpg) |
+| ![Lift mechanism and lit gate](night/Lift.png) | ![The furnace turns blue after Jack dodges a committed stamp](underworks/CounterOpen.jpg) |
+| ![Lift mechanism and lit gate](night/Lift.png) | ![The hammer connects before the opening closes](underworks/CounterStrike.jpg) |
 
 Keep the bronze machine against the blue stone. Its shoulders and bright furnace read from across the room. The field kit makes reach and recovery easy to compare, though the enlarged figures look softer than the frame. The new planters and sluices explain where feet must turn. In the Bell Gardens a pack can still cover Duchess’s body. Her chevrons are easier to find than her silhouette. The two brass circles looked too alike in the first pass, so the active vent now carries a moving arrow.
 
 ## Checks on the couch
 
-1. Walk in one slow circle on an analog stick. Travel follows the filtered stick but the character selects one of 24 rendered bearings. Watch for jumps near a pose boundary. A keyboard still gives eight directions.
-2. Strike and roll across a charging hunter, then reverse direction. Look for a second dodge, a lost hit or sliding after landing. The roll still uses the same unarmed pose sequence for all weapons. The next art pass should preserve a readable grip through the tumble.
-3. Have player two call the vent before the red rings settle. Repeat after handing Duchess back to the computer. The Custodian changes stations and rises before impact, but its arms remain in one painted pose. Test whether the pose alone gives enough warning with the HUD hidden.
+1. Walk in one slow circle on an analog stick. Jack has 48 idle and running views and 24 for strikes and rolls. Watch for jumps where the two meet. A keyboard still gives eight directions.
+2. Strike and roll across a charging hunter, then reverse direction. Check the hand on the haft at takeoff and landing. Look for sliding or a lost hit. Repeat in both the jacket and the oilskin.
+3. Have player two draw a stamp onto a vent. Repeat after handing Duchess back to the computer. The Custodian rises, hangs and slams down, but its arms remain in one painted pose. Try a late dodge under a red ring away from the vent with the HUD hidden. Can your partner spot the blue furnace and get the bonus hit?
 4. Time a first attempt. A scripted fighter who tracks the machine and absorbs hits can win in roughly 16–23 seconds. Check whether a new player can discover the vent route before that happens.

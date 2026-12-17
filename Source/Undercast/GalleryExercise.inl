@@ -89,8 +89,24 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
             else
             {
                 if (Drill.Scout) Keys.Use=!Drill.PursuingOrder && !Drill.LockedOn;
+                else if (Journey==40 && Drill.LockedOn && Drill.UntilStamp<.74)
+                {
+                    Keys.Y=Drill.UntilStamp<.23;
+                    if (Keys.Y && !Drill.Jack.Dodge) Button(EKeys::SpaceBar,true);
+                    if (Drill.Jack.Dodge)
+                    {
+                        Button(EKeys::SpaceBar,false);
+                        Journey=41;
+                    }
+                }
                 else if (G::Gap(Drill.Jack.At,Drill.Mobs[1].At)>125) Go(Drill.Mobs[1].At);
                 else Keys.Alt=true;
+                if (!Film && Drill.Counter>1.65 && Drill.Counter<1.667) Shot(TEXT("CounterOpen"));
+                if (Drill.CounterHit && Journey==41)
+                {
+                    if (!Film) Shot(TEXT("CounterStrike"));
+                    Journey=42;
+                }
                 if (!Film && Drill.LockedOn && Drill.UntilStamp>.54 && Drill.UntilStamp<.557)
                     Shot(TEXT("CustodianStamp"));
                 if (!Film && !Drill.Scout && Drill.Jack.Streak==2 && Drill.Jack.Strike>.21 && Drill.Jack.Strike<.227)
@@ -99,6 +115,7 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
             return;
         }
         if (Drill.Progress.Result!=Outcome) return Fail();
+        if (!Reload && !Drill.Scout && Journey<42) return Fail();
         if (Drill.Page && RoomLine) return;
         if (Drill.Page && Journey<90)
         {
@@ -110,7 +127,7 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
             else
             {
                 Keys.Use=Drill.Page!=3;
-                Journey=Keys.Use ? 40 : 90;
+                Journey=Keys.Use ? 42 : 90;
             }
             return;
         }

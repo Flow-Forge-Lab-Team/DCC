@@ -29,23 +29,48 @@
         }
         else if (G.Zone==G.Intake)
         {
-            bool Ready=G.Caught()>=2;
+            bool Ready=!G.Spray && G.Caught()>=2;
             auto C=Ready ? Ice : Gold;
+            // Moving water runs between the two brass lips even before a release.
+            // Follow the actual sloped lane on seals two and three.
+            if (!G.Interval)
+                for (int J=0;J<32;++J)
+                {
+                    double X=fmod(87*J+G.Time*118,1100.);
+                    X=G.Seal==1 ? 1386-X : 286+X;
+                    double Y=G.Jet(X);
+                    Soft(X,Y,169,121,{.035,.59,.88,Ready ? .13f : .065f});
+                    Soft(X,Y+46*sin(6.8*J+G.Time),49,4,{.48,.91,1,.59f});
+                }
+            for (auto& M:G.Mobs)
+                if (M.Life && G.InJet(M.At))
+                {
+                    Soft(M.At.X,M.At.Y,115,65,{.02,.95,1,.58f});
+                    Ring(M.At.X,M.At.Y,49,6,Ink);
+                    Ring(M.At.X,M.At.Y,49,3,Ice);
+                }
             for (bool Right:{false,true})
             {
-                if (G.Seal==(Right ? 2 : 1)) continue;
-                float X=Right ? 1457 : 214;
-                Soft(X,702,135,94,C);
-                Ring(X,702,53+6*sin(G.Time*4),4,White);
+                if (G.Interval || G.Spray || G.Seal==(Right ? 2 : 1)) continue;
+                float X=Right ? 1478 : 194;
+                Soft(X,708,160,98,{C.R,C.G,C.B,.62f});
+                Ring(X,708,57+5*sin(G.Time*4),4,C);
                 auto P=G.Valve(Right);
-                Ring(P.X,P.Y,65,3,C);
+                for (int Side:{-1,1})
+                {
+                    float Tip=P.X+(Right ? 1 : -1)*(18+7*sin(G.Time*5));
+                    float Back=Tip+(Right ? -19 : 19);
+                    Line(Back,P.Y+Side*12,Tip,P.Y,8,Ink);
+                    Line(Back,P.Y+Side*12,Tip,P.Y,4,C);
+                }
             }
             for (int D:{-65,65})
             {
                 for (int J=0; J<26; ++J)
                 {
                     float X=291+J*42;
-                    Line(X,G.Jet(X)+D,X+24,G.Jet(X+24)+D,2.5f,C);
+                    Line(X,G.Jet(X)+D,X+41,G.Jet(X+41)+D,5,{.036,.047,.065,.73});
+                    Line(X,G.Jet(X)+D,X+34,G.Jet(X+34)+D,2.5f,C);
                 }
             }
             if (G.Spray)
@@ -61,6 +86,12 @@
         else if (G.Zone==G.Nursery && G.Mobs[5].Life)
         {
             auto P=G.Mobs[5].At;
+            for (int I=1;I<10;++I)
+            {
+                auto& M=G.Mobs[I];
+                if (M.Life && !G.Cap(I) && G.Gap(M.At,P)<=G.Radius(5))
+                    Soft(M.At.X,M.At.Y,103,57,{.84,.31,1,.66f});
+            }
             Ring(P.X,P.Y,G.Radius(5),3,{.84,.31,1,.8});
             for (int J=0; J<16; ++J)
             {
@@ -75,13 +106,19 @@
                 auto P=G.Mark(I);
                 float X=P.X,Y=P.Y,R=G.Zone==G.Scales ? 76 : 84;
                 auto C=G.Load[I]>=1 ? Ice : Gold;
-                for (int J=0; J<9; ++J) Ring(X,Y+6,R-9*J,12,Ink);
+                Soft(X,Y+6,2.8*R,1.73*R,Ink);
+                Detail(0,1,X,Y,2.1*R,1.47*R);
                 Ring(X,Y+4,R,7,{.35,.15,.045});
                 Ring(X,Y,R,4,C);
                 Ring(X,Y,R-10,2,C);
-                Soft(X,Y,170,98,{C.R,C.G,C.B,.43f});
-                for (int D : {-1,1})
-                    for (int B : {-1,1}) Line(X+D*29,Y,X,Y+B*18,4,C);
+                Soft(X,Y,170,98,{C.R,C.G,C.B,G.Load[I]>=1 ? .93f : .28f});
+                if (!G.Interval && G.Load[I]<1)
+                    for (int D : {-1,1})
+                    {
+                        float H=Y-57+5*sin(G.Time*4);
+                        Line(X+D*13,H-11,X,H,9,Ink);
+                        Line(X+D*13,H-11,X,H,4,C);
+                    }
                 for (int J=0; J<G.Load[I]*48; ++J)
                 {
                     double A=PI*J/24, B=A+PI/24;
