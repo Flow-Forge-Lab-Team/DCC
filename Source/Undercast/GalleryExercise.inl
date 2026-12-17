@@ -184,6 +184,11 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
             }
             if (Tick==55 && Drill.Hidden) return Fail();
         }
+        if (!Film && Drill.Zone==G::Intake && Drill.Spray>.98 && Drill.Spray<=1.06)
+        {
+            const TCHAR* Jets[]={TEXT("JetLeft"),TEXT("JetRight"),TEXT("JetExit")};
+            Shot(Jets[Drill.Seal]);
+        }
         double Sample=Drill.Zone==G::Scales ? 4.02 : 3.36;
         if (!Film && Drill.Seal==0 && Drill.Time>=Sample && Drill.Time<Sample+.08)
         {

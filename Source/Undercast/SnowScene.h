@@ -38,6 +38,7 @@ public:
     double FocusX = 1200, FocusY = 680, Zoom = 1;
 private:
     UPROPERTY() TObjectPtr<class UAudioComponent> Machinery;
+    UPROPERTY() TObjectPtr<class UAudioComponent> JetAudio;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> PumpEffects;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> DrillEffects;
     UPROPERTY() TObjectPtr<class UAudioComponent> Disaster;

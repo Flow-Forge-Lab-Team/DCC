@@ -1,5 +1,62 @@
 #include "UnderworksDriver.h"
 
+static void TestIntakeJet()
+{
+    PumpGallery R;
+    Equipment Bag;
+    R.Enter(false,{});
+    R.Live=true;
+    R.Jack.At=R.Valve(false);
+    R.Cat.At=R.Valve(true);
+    for (auto& E:R.Mobs) E.Life=0;
+    auto& Near=R.Mobs[1];
+    auto& Far=R.Mobs[2];
+    Near={{1150,638},4};
+    Far={{500,638},4};
+    R.Mobs[3]={{760,R.Jet(760)-65},4};
+    // Player two releases the right valve. Capture the visible positions
+    // before pursuit moves the hunters on the same tick.
+    assert(R.Caught()==2 && !R.InJet(R.Mobs[3].At));
+    R.Play(.05,{}, {},true,false,true,Bag);
+    assert(R.InJet(R.Mobs[3].At)); // Walked in one tick too late.
+    assert(R.Interval && R.Clever==1 && R.FromRight && R.Swept(1) && R.Swept(2) && !R.Swept(3));
+    assert(R.Pickup[1].X==1150 && R.Pickup[2].X==500 && R.JetAge(1150)<0);
+    // Both hunters stay grounded until the arc lands on the tile.
+    for (int I=0; I<3; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    assert(R.Crest()<0 && R.JetAge(1400)<0);
+    for (int I=0; I<5; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    assert(R.Carried(1).Feet.X<1150 && R.Carried(1).Height>0 && !R.Carried(2).Phase);
+    for (int I=0; I<27; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    assert(R.Live && R.Seal==1 && !R.Spray && !R.Swept(2));
+    // A weak release followed by a combat clear is still a miss.
+    R.Enter(false,{});
+    R.Live=true;
+    R.Jack.At=R.Valve(false);
+    for (auto& E:R.Mobs) E.Life=0;
+    Near={{530,638},4};
+    R.Play(.05,{}, {},false,true,false,Bag);
+    assert(R.Spray && !R.FromRight && R.Live && Near.Life && !R.Swept(1));
+    Near.Life=0;
+    R.Play(.05,{}, {},false,false,false,Bag);
+    assert(R.Interval && !R.Clever && !R.Swept(1));
+
+    // On the last seal the exit can be used before the rush subsides.
+    R.Enter(false,{});
+    R.Seal=2;
+    R.Populate();
+    R.Jack.At=R.Valve(false);
+    R.Cat.At=R.Arch;
+    Near.At={623,585};
+    Far.At={614,627};
+    R.Play(.05,{}, {},true,true,false,Bag);
+    assert(R.Cleared && R.Swept(1) && !R.FromRight && R.Progress.Badges==1);
+    for (int I=0; I<12; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    auto A=R.Carried(1), B=R.Carried(2);
+    assert(A.Feet.X>623 && B.Feet.X>614 && B.Feet.Y-B.Height>A.Feet.Y-A.Height+40);
+    R.Play(.05,{}, {},true,false,true,Bag);
+    assert(R.Zone==R.Nursery && !R.Spray && !R.Swept(1));
+}
+
 static void TestUnderworksRun()
 {
     using G=PumpGallery;
@@ -509,6 +566,7 @@ void TestSpillway()
     TestHammerContact();
     TestCrowding();
     TestGallery();
+    TestIntakeJet();
     TestUnderworksRun();
     // Practice damage persists across a miss. The last hit clears the
     // charging lane. No other target resets when this one returns.

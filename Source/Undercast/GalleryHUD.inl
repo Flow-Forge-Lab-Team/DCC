@@ -27,7 +27,7 @@
             {
                 const TCHAR* Which=G.Seal==0 ? TEXT("either") : G.Seal==1 ? TEXT("the right") : TEXT("the left");
                 Hint=FString::Printf(TEXT("Seal %d / 3    ·    %d in lane    ·    Use %s valve or fight"),G.Seal+1,G.Caught(),Which);
-                if (G.Spray) Hint=TEXT("Jet refilling    /    Keep the pack in the lane");
+                if (G.Spray) Hint=TEXT("Jet refilling    /    Wait for two blue rings");
                 else if (G.Caught()>=2) Goal=TEXT("Jet ready    /    Reach a glowing valve");
             }
             if (G.Zone==Room::Scales && G.Rush==G.Aiming) Hint=TEXT("Line up the charge with the seal, then dodge");
@@ -42,6 +42,8 @@
             {
                 Goal=G.Clever ? TEXT("Seal broken    /    Tideglass secured on room clear") :
                     TEXT("Seal broken    /    The next pack is closing in");
+                if (G.SweptMask)
+                    Goal=FString::Printf(TEXT("%d hunters caught    /    Tideglass on room clear"),std::popcount(unsigned(G.SweptMask)));
                 Hint=FString::Printf(TEXT("Seal %d / 3 complete    /    Guard replenished"),G.Seal+1);
             }
             if (G.Cleared)

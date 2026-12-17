@@ -7,6 +7,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 
@@ -37,6 +38,19 @@ void ASnowWalker::StartMachinery()
 
 bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Keys)
 {
+    // A partner can take the stairs while water is still running.
+    ON_SCOPE_EXIT
+    {
+        if (IsValid(JetAudio))
+        {
+            if (!InDrill || !Drill.Spray)
+            {
+                JetAudio->Stop();
+                JetAudio=nullptr;
+            }
+            else JetAudio->SetPaused(Menu || Drill.Kit);
+        }
+    };
     auto Press=[&](FKey K){ return PC.WasInputKeyJustPressed(K); };
     if (Press(EKeys::Gamepad_Special_Right) || Press(EKeys::Gamepad_FaceButton_Right) ||
         Press(EKeys::Gamepad_LeftShoulder)) Pad=true;

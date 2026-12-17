@@ -16,6 +16,80 @@
                     Soft(P.X+52*cos(G.Time*3+J*2.4),P.Y-12+27*sin(G.Time*3+J*2.4),16,8,{.41,1,1,.6});
             }
         }
+        // The last jet and the open doorway share the same frame.
+        if (G.Zone==G.Intake && G.Spray)
+        {
+            const bool Full=G.SweptMask!=0;
+            const float T=G.Refill-G.Spray, D=G.FromRight ? -1 : 1;
+            const float Length=G.RunLength, Head=G.Crest();
+            // The floor stays dry until the falling water hits it.
+            if (Head>0)
+            {
+                // Each layer follows the actual lane. Taper and fade the two ends
+                // with vertex colours so the wake never cuts across the brass.
+                FCanvasTriangleItem Wave(FCanvasUVTri{},DrillArt[19]->GetResource());
+                Wave.BlendMode=SE_BLEND_Translucent;
+                Wave.TriangleList.Reset(24);
+                struct Vertex { FVector2D At,UV; FLinearColor Tint; };
+                auto Triangle=[&](Vertex A,Vertex B,Vertex C) {
+                    auto& Face=Wave.TriangleList.Emplace_GetRef();
+                    Face.V0_Pos=A.At; Face.V0_UV=A.UV; Face.V0_Color=A.Tint;
+                    Face.V1_Pos=B.At; Face.V1_UV=B.UV; Face.V1_Color=B.Tint;
+                    Face.V2_Pos=C.At; Face.V2_UV=C.UV; Face.V2_Color=C.Tint;
+                };
+                auto WaterTile=[&](float Start,float End,float Rise,float U,float V,float Height,float Alpha) {
+                    if (Alpha<=0) return;
+                    auto Corner=[&](float Along,float Down) {
+                        float X=836+D*(Along-Length/2);
+                        float Fade=FMath::Min(1.f,(24+FMath::Min(Along,Length-Along))/96);
+                        float H=(Height*(Down-.5f)-Rise)*(.58f+.42f*Fade)*(Full ? 1.f : .42f);
+                        return Vertex{{X0+K*X,Y0+K*(G.Jet(X)+H)},
+                            {(U+Along-Start)/2048,(V+Down*Height)/3680},{1,1,1,Alpha*Fade*(Full ? 1.f : .62f)}};
+                    };
+                    float A=FMath::Max(-24.f,Start);
+                    for (float Limit:{72.f,Length-72,Length+24})
+                    {
+                        float B=FMath::Min(Limit,End);
+                        if (B<=A) continue;
+                        Triangle(Corner(A,0),Corner(A,1),Corner(B,1));
+                        Triangle(Corner(A,0),Corner(B,1),Corner(B,0));
+                        A=B;
+                    }
+                };
+                float Wet=FMath::Min(1.f,Head/126);
+                WaterTile(-32,Head,0,0,0,192,FMath::Min(Wet,float(G.Spray)*2.3f));
+                for (int Layer:{1,2})
+                {
+                    float Speed=Layer==1 ? 642 : 1120;
+                    float U=756+(Length-Head)/G.JetSpeed*Speed;
+                    float Strength=FMath::Clamp((1.25f-T)*2.6f,0.f,Wet);
+                    WaterTile(-24,Head,0,U-24,Layer*192,192,Strength);
+                }
+                float Beyond=(Head-Length)/G.JetSpeed;
+                if (Beyond<.17f)
+                {
+                    int Frame=FMath::Min(23,int(36*(T-G.Flight)));
+                    float Fade=FMath::Min(Wet,(.17f-Beyond)*6), X=FMath::Min(Head,Length);
+                    WaterTile(X-208,X+128,16,336*(Frame%6),576+224*(Frame/6),224,Fade);
+                }
+                Canvas->DrawItem(Wave);
+            }
+            // The horn faces away. Its brass rim masks the start of the arc.
+            int Frame=int(30*T);
+            if (Frame<(Full ? 24 : 18))
+            {
+                int Cell=Frame+(Full ? 0 : 24);
+                float X=G.FromRight ? 1272 : 64;
+                DrawTexture(DrillArt[19],X0+X*K,Y0+420*K,336*K,288*K,
+                    (Cell%6+int(G.FromRight))*336.f/2048,(1664+Cell/6*288.f)/3680,D*336/2048,288.f/3680);
+            }
+            if (T<.48f)
+            {
+                float X=G.FromRight ? 1459 : 213;
+                Ring(X,701,45+60*T,5,{.35,1,1,1-T/.48f});
+                Soft(X,701,125,79,{.18,.85,1,.64f*(1-T/.48f)});
+            }
+        }
         if (G.Cleared)
         {
             Soft(836,260,212,229,{1,.68,.16,.7f});
@@ -27,13 +101,13 @@
                     Line(836,Y,836+D*25,Y+11,5,Gold);
                 }
         }
-        else if (G.Zone==G.Intake)
+        else if (G.Zone==G.Intake && !G.Interval)
         {
             bool Ready=!G.Spray && G.Caught()>=2;
             auto C=Ready ? Ice : Gold;
             // Moving water runs between the two brass lips even before a release.
             // Follow the actual sloped lane on seals two and three.
-            if (!G.Interval)
+            if (!G.Spray)
                 for (int J=0;J<32;++J)
                 {
                     double X=fmod(87*J+G.Time*118,1100.);
@@ -51,10 +125,10 @@
                 }
             for (bool Right:{false,true})
             {
-                if (G.Interval || G.Spray || G.Seal==(Right ? 2 : 1)) continue;
-                float X=Right ? 1478 : 194;
-                Soft(X,708,160,98,{C.R,C.G,C.B,.62f});
-                Ring(X,708,57+5*sin(G.Time*4),4,C);
+                if (G.Spray || G.Seal==(Right ? 2 : 1)) continue;
+                float X=Right ? 1459 : 213;
+                Soft(X,701,160,98,{C.R,C.G,C.B,.62f});
+                Ring(X,701,57+5*sin(G.Time*4),4,C);
                 auto P=G.Valve(Right);
                 for (int Side:{-1,1})
                 {
@@ -73,15 +147,6 @@
                     Line(X,G.Jet(X)+D,X+34,G.Jet(X+34)+D,2.5f,C);
                 }
             }
-            if (G.Spray)
-                for (int J=0; J<108; ++J)
-                {
-                    float X=fmod(G.Time*915+J*237,1130.);
-                    X=G.Seal==1 ? 1398-X : 274+X;
-                    float Y=G.Jet(X)+54*sin(J*17.+G.Time*3);
-                    Soft(X,Y,192,40,{.055,.68,1,float(.49*G.Spray)});
-                    Soft(X,Y,38,7,{.83,1,1,float(.6*G.Spray)});
-                }
         }
         else if (G.Zone==G.Nursery && G.Mobs[5].Life)
         {
