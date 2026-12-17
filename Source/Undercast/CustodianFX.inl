@@ -26,7 +26,8 @@
                         double U=G.LockedOn ? 1-G.UntilStamp/G.Lead() : 1-G.Shock/.36;
                         Ring(P.X,P.Y,R,8,Ink);
                         Ring(P.X,P.Y,R,4,Hot);
-                        Ring(P.X,P.Y,R*(G.LockedOn ? U : 1+.45*U),3,White);
+                        bool Timed=G.LockedOn && G.UntilStamp<=G.Timely;
+                        Ring(P.X,P.Y,R*(G.LockedOn ? U : 1+.45*U),Timed ? 7 : 3,Timed ? Gold : White);
                         if (G.LockedOn)
                         {
                             for (int J=0;J<11;++J)
@@ -36,7 +37,16 @@
                                 Soft(Start.X+(P.X-Start.X)*F,Start.Y-137+(P.Y-Start.Y+137)*F,10,10,Hot);
                             }
                         }
-                        else Soft(P.X,P.Y,2*R,1.2*R,{1,.23,.05,float(1-U)});
+                        else
+                        {
+                            Soft(P.X,P.Y,2*R,1.2*R,{1,.23,.05,float(1-U)});
+                            for (int J=0;J<14;++J)
+                            {
+                                double A=J*2*PI/14, D=R*(.21+.88*U);
+                                float H=R*(.3+.16*(J%3))*4*U*(1-U);
+                                Soft(P.X+D*cos(A),P.Y+.588*D*sin(A)-H,10,20,{1,.61,.22,float(1-U)});
+                            }
+                        }
                     };
                     Warn(G.Locked,G.Blast());
                     if (G.StampPhase>=1) Warn(G.Stations[G.StampPhase],160);

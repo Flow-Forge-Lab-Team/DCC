@@ -2,6 +2,43 @@
 static void TestRecovery()
 {
     using S=Spillway;
+    // Keep the same foot forward through a turn, including the seam at zero.
+    S Run;
+    auto& Jack=Run.Jack;
+    for (int I=0; I<=48; ++I)
+    {
+        double A=I*3.141592653589793/24;
+        Jack.Look={.37*std::sin(A),.37*std::cos(A)};
+        int Start=I%48*S::TravelPoses;
+        assert(S::JackPose(Jack,0)==Start);
+        assert(S::JackPose(Jack,32)==48*S::TravelPoses+44*S::Bearing(Jack.Look)+12);
+        assert(S::JackPose(Jack,63)<S::Poses);
+    }
+    auto Move=[&](double Speed,bool Sprint=false) {
+        Run.Act(Jack,{{Speed,0},false,false,false,Sprint},0,.05,false);
+        return S::JackPose(Jack,0)-S::JackIdle(Jack.Look);
+    };
+    int Walk=Move(.4);
+    assert(Walk>=6 && Walk<6+S::StrideFrames);
+    double Phase=Jack.Stride;
+    int Jog=Move(1);
+    assert(Jog>=6+S::StrideFrames && Jog<6+2*S::StrideFrames);
+    assert(std::abs(Jack.Stride-Phase-.05*S::WalkSpeed/154)<1.e-8);
+    Phase=Jack.Stride;
+    int Sprint=Move(1,true);
+    assert(Sprint>=6+2*S::StrideFrames && Sprint<S::TravelPoses);
+    assert(std::abs(Jack.Stride-std::fmod(Phase+.075*S::WalkSpeed/194,1.))<1.e-8);
+    // A lightly tilted stick can still walk with the sprint toggle on.
+    assert(Move(.24,true)<6+S::StrideFrames && Jack.Pace==S::Gait::Walk);
+    // The same speed near the boundary should hold the last stable gait.
+    Move(.53);
+    assert(Jack.Pace==S::Gait::Walk);
+    Move(.61);
+    Move(.53);
+    assert(Jack.Pace==S::Gait::Jog);
+    assert(Move(0)==0);
+    Jack.At={1156,500};
+    assert(Move(1,true)==0 && !Jack.Running);
     assert(PumpRoom::RollTravel(.2*PumpRoom::DodgeTime)>.99);
     for (int Gear=0;Gear<4;++Gear)
     {
@@ -106,8 +143,86 @@ static void TestFieldKit()
     assert(R.Mobs[2].Life==4 && R.Connected);
 }
 
+static void TestStampTiming()
+{
+    using G=PumpGallery;
+    Equipment Bag;
+    auto Ready=[&](bool Pair) {
+        G R;
+        R.Enter(true,{Drainage::Running,Drainage::Missing,false,4});
+        R.Jack.At=G::Plate;
+        R.Play(.02,{},{},Pair,true,false,Bag);
+        (Pair ? R.Cat : R.Jack).At={665,441};
+        while (!R.LockedOn && R.Time<4) R.Play(.02,{},{},Pair,false,false,Bag);
+        assert(R.LockedOn && R.Locked.X==665);
+        return R;
+    };
+    // A press on the first gold frame must count even when the impact
+    // falls between two ticks. Neither seat should need to wait a frame.
+    for (bool Pair:{false,true}) for (double Dt:{1./30,1./60,.08})
+    {
+        auto R=Ready(Pair);
+        while (R.UntilStamp>G::Timely) R.Play(Dt,{},{},Pair,false,false,Bag);
+        G::Input Dodge{{1,0},false,true};
+        R.Play(Dt,Pair ? G::Input{} : Dodge,Pair ? Dodge : G::Input{},Pair,false,false,Bag);
+        while (R.LockedOn) R.Play(Dt,{},{},Pair,false,false,Bag);
+        assert(R.Counter && !R.Damage);
+    }
+    // A companion following Jack should clear his stamp without earning a
+    // human counter. A player joining mid-leap gets immediate steering.
+    for (double Dt:{1./120,1./60,1./30,.08})
+    {
+        auto R=Ready(false);
+        R.Cat.At=R.Locked;
+        while (R.LockedOn && !R.Cat.Dodge) R.Play(Dt,{},{},false,false,false,Bag);
+        assert(R.Cat.Dodge);
+        auto Join=R;
+        double X=Join.Cat.At.X;
+        Join.Play(Dt,{},{{1,0}},true,false,false,Bag);
+        assert(Join.Cat.At.X>X && !Join.Cat.Dodge && !Join.Cat.Rest);
+        while (R.LockedOn) R.Play(Dt,{},{},false,false,false,Bag);
+        assert(R.Shock && !R.Counter && !R.Cat.Hurt && R.Damage==1);
+    }
+    for (bool Pair:{false,true})
+    {
+        G R=Ready(Pair);
+        auto Step=[&](G::Input Move){
+            R.Play(.02,Pair ? G::Input{} : Move,Pair ? Move : G::Input{},Pair,false,false,Bag);
+        };
+        while (R.UntilStamp>.21) Step({});
+        Step({{1,0},false,true});
+        for (int I=0;I<24;++I) Step({});
+        assert(R.Counter>0 && !R.Damage);
+        auto Missed=R;
+        for (int I=0;I<95;++I) Missed.Play(.02,{},{},Pair,false,false,Bag);
+        assert(!Missed.Counter);
+        const int Initial=R.Mobs[1].Life;
+        Step({{1,0},true});
+        for (int I=0;I<28;++I) Step({});
+        assert(!R.Counter && R.CounterHit && R.Mobs[1].Life==Initial-4);
+        Step({{1,0},true});
+        for (int I=0;I<10;++I) Step({});
+        assert(R.Mobs[1].Life==Initial-5);
+    }
+    for (int Scenario=0;Scenario<3;++Scenario)
+    {
+        auto R=Ready(false);
+        // Stand still, leave the blast before dodging, or roll early enough
+        // to escape but too soon to get the bonus.
+        bool Rolled=false;
+        for (int I=0;I<70 && R.LockedOn;++I)
+        {
+            bool Dodge=Scenario && !Rolled && R.UntilStamp<(Scenario==1 ? .2 : .4);
+            Rolled|=Dodge;
+            R.Play(.02,{{double(Scenario!=0),0},false,Dodge},{},false,false,false,Bag);
+        }
+        assert(R.Shock && !R.Counter && R.Damage==int(Scenario==0));
+    }
+}
+
 static void TestCustodian()
 {
+    TestStampTiming();
     using G=PumpGallery;
     using D=Drainage;
     using CP=ChapterCheckpoint;
@@ -139,7 +254,7 @@ static void TestCustodian()
     for (int Strategy:{0,1,2})
     {
         auto Fight=R;
-        int Phases=0;
+        int Phases=0,Leaps=0;
         for (int I=0; I<2700 && !Fight.Page; ++I)
         {
             Phases|=1<<Fight.PhaseIndex;
@@ -165,10 +280,16 @@ static void TestCustodian()
                 else A.Attack=true;
             }
             Fight.Play(.02,A,B,Strategy==1,Use,false,Bag);
+            if (Strategy==0)
+            {
+                if (Fight.Cat.Dodge && Fight.LockedOn) Leaps|=1<<Fight.PhaseIndex;
+                assert(!Fight.Cat.Hurt && !Fight.Counter);
+            }
             assert(!Fight.Defeated);
         }
         auto End=Strategy==2 ? D::Broken : D::Diverted;
         assert(Phases==7 && Fight.Page==1 && Fight.Progress.Result==End);
+        if (Strategy==0) assert(Leaps==7);
         if (Strategy==2) assert(Fight.Damage>=3 && Fight.Mobs[1].At.X>1100);
         N.Drain=Fight.Progress;
         auto Save=CP::Snapshot(N).value();

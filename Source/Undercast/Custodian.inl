@@ -5,7 +5,7 @@
     int PhaseIndex=0, StampPhase=0, Vents=0, Page=0;
     double UntilStamp=0, Shock=0, Transfer=0;
     Point Locked{}, SecondStamp{};
-    bool LockedOn=false;
+    bool LockedOn=false, CompanionLeap=false;
 
     Point Cover() const
     {
@@ -14,6 +14,11 @@
     }
     double Lead() const { return 1.25-.13*PhaseIndex; }
     double Blast() const { return 125+13*StampPhase; }
+    bool InStamp(Point P) const
+    {
+        return Gap(P,Locked)<=Blast() || (StampPhase>=1 && Gap(P,Mobs[1].At)<=160) ||
+               (StampPhase==2 && Gap(P,SecondStamp)<=115);
+    }
     void Summon()
     {
         for (auto& E:Mobs) E={Stations[0],0,0,0,-1,0};
@@ -57,10 +62,18 @@
         int Stop=(2-PhaseIndex)*PerPhase;
         if (UntilStamp<=0)
         {
+            // One shared opportunity, even when both seats time the same stamp.
+            // Test the takeoff point so rolling across the rim still counts.
             for (Player* P:{&Jack,&Cat})
-                if (!P->Dodge && (Gap(P->At,Locked)<=Blast() ||
-                    (PhaseIndex>=1 && Gap(P->At,Core.At)<=160) ||
-                    (PhaseIndex==2 && Gap(P->At,SecondStamp)<=115))) Hurt(*P,Pair);
+            {
+                double Duration=P==&Jack ? PumpRoom::DodgeTime : DodgeTime;
+                if (!P->Dodge && InStamp(P->At)) Hurt(*P,Pair);
+                // Both timers advanced by Dt. Restore the fraction of this
+                // tick after impact so the first gold frame always counts.
+                double LeftAtImpact=P->Dodge-UntilStamp;
+                if ((P==&Jack || Pair) && P->Dodge && LeftAtImpact+1.e-9>=Duration-Timely && InStamp(P->RollFrom))
+                    Counter=CounterWindow;
+            }
             Shock=.36;
             LockedOn=false;
             UntilStamp=3.8-.4*PhaseIndex;
@@ -73,6 +86,7 @@
         }
         if (Core.Life>Stop) return;
         Core.Life=Stop;
+        Counter=0;
         LockedOn=PursuingOrder=false;
         if (Stop)
         {

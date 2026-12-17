@@ -204,6 +204,24 @@ struct PumpGallery : Spillway
             return;
         }
         if (Pair) PursuingOrder=false;
+        if (Pair && CompanionLeap)
+        {
+            CompanionLeap=false;
+            Cat.Dodge=Cat.Rest=0;
+        }
+        if (Hearing)
+        {
+            Counter=std::max(0.,Counter-Dt);
+            CounterHit=std::max(0.,CounterHit-Dt);
+            // Whether following Jack or baiting a vent, wait until the target is fixed.
+            if (!Pair && LockedOn && UntilStamp<=.30 && !Cat.Rest && InStamp(Cat.At))
+            {
+                double Side=Cat.At.X<Locked.X ? -1. : 1.;
+                if (std::abs(Cat.At.X-Locked.X)<8) Side=Cat.At.X<950 ? -1. : 1.;
+                BeginRoll(Cat,{Side,0},true);
+                CompanionLeap=true;
+            }
+        }
         Notice=std::max(0.,Notice-Dt);
         Spray=std::max(0.,Spray-Dt);
         if (!Defeated) for (auto& E:Mobs) E.Fading=std::max(0.,E.Fading-Dt);

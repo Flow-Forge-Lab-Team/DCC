@@ -13,8 +13,12 @@
                 int Id=I ? G.Browse : G.Gear;
                 float X=590+I*492;
                 Text(I ? TEXT("COMPARE") : TEXT("IN HAND"),X,315,24,I ? Ice : White);
-                Soft(X,479,245,62,Ink);
-                PoseSprite(Id,64*(I ? 21 : 3)+2,X,485,2.20f);
+                // The kit has its own close renders of Jack's guard. Anchor
+                // both boots and shadow to the panel even as the camera widens.
+                float Feet=X+(I ? 20 : -20);
+                DrawTexture(Art[4],L+(Feet-90)*S,Top+460*S,180*S,46*S,0,0,1,1,Ink);
+                DrawTexture(DrillArt[18],L+(X-150)*S,Top+329*S,300*S,180*S,
+                    Id*.25f,((Coat ? 2 : 0)+I)*.25f,.25f,.25f);
                 auto Take=G.Takes[Id];
                 Text(Names[Id],X,523,35,White);
                 Text(FString::Printf(TEXT("%.1f hits/s    ·    Reach %.0f    ·    Stun %.1fs"),1/Take.End,

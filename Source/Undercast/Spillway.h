@@ -7,6 +7,7 @@ struct Spillway
 {
     using Point=PumpRoom::Point;
     struct Input { Point Stick{}; bool Attack=false, Dodge=false, Power=false, Sprint=false; };
+    enum class Gait { Walk, Jog, Sprint };
     struct Player
     {
         Point At, Look;
@@ -14,8 +15,10 @@ struct Spillway
         int Streak=0;
         double Grace=0;
         bool Running=false, Power=false, QueuedPower=false;
-        Point RollAim{};
+        Point RollAim{}, RollFrom{};
         bool RollQueued=false;
+        Gait Pace=Gait::Walk;
+        double Stride=0;
     };
     static constexpr int PracticeLife=6;
     struct Mob
@@ -67,10 +70,23 @@ struct Spillway
     bool Infused() const { return Socket==Gear; }
     double Time=0, Together=0, Elapsed=0;
     bool Hidden=false, Contact=false, Connected=false, Landed=false;
+    double Counter=0, CounterHit=0;
+    static constexpr double CounterWindow=1.8, Timely=.28;
+    static constexpr int StrideFrames=20, TravelPoses=6+3*StrideFrames;
+    static constexpr int Poses=48*TravelPoses+24*44;
 
-    static int Bearing(Point V)
+    static int Bearing(Point V,int Views=24)
     {
-        return (int(std::round(12*std::atan2(V.X,V.Y)/3.141592653589793))+24)%24;
+        return (int(std::round(.5*Views*std::atan2(V.X,V.Y)/3.141592653589793))+Views)%Views;
+    }
+    static int JackIdle(Point V) { return Bearing(V,48)*TravelPoses; }
+    static int JackPose(const Player& P,int Frame)
+    {
+        // The last 24 views hold just the strike and roll (frames 20–63).
+        if (Frame>=20) return 48*TravelPoses+44*Bearing(P.Look)+Frame-20;
+        if (P.Running)
+            Frame=6+int(P.Pace)*StrideFrames+int(P.Stride*StrideFrames+.5)%StrideFrames;
+        return JackIdle(P.Look)+Frame;
     }
     static Point To(Point A,Point B) { return {B.X-A.X,(B.Y-A.Y)/Depth}; }
     static double Gap(Point A,Point B) { return PumpRoom::Length(To(A,B)); }
@@ -278,6 +294,15 @@ struct Spillway
         if (Companion && (&E==&Mobs[0] || &E==&Mobs[6])) return false;
         return &E!=&Mobs[0] || Rush!=Down;
     }
+    static void BeginRoll(Player& P,Point Dir,bool Feline)
+    {
+        P.RollFrom=P.At;
+        P.Look=Dir;
+        P.Strike=P.Buffer=0;
+        P.Rest=.85;
+        P.Power=P.QueuedPower=P.RollQueued=false;
+        P.Dodge=Feline ? DodgeTime : PumpRoom::DodgeTime;
+    }
     void Act(Player& P,Input I,int Kind,double Dt,bool Coop)
     {
         const auto Current=Swing(Kind,P.Power);
@@ -292,6 +317,7 @@ struct Spillway
         if (!Feline && I.Power && !P.Dodge) P.QueuedPower=true;
         if (I.Attack) P.Buffer=.12;
         else if (P.Strike || P.Dodge) P.Buffer=std::max(0.,P.Buffer-Dt);
+        const bool Moving=P.Running;
         P.Running=false;
         // Store the direction at the press. Don't steal contact from a swing
         // and don't turn an early dodge or an expired cooldown into a repeat.
@@ -303,13 +329,7 @@ struct Spillway
         }
         if ((I.Dodge || P.RollQueued) && !P.Rest && (!P.Strike || P.Strike>=Current.Contact))
         {
-            P.Strike=P.Buffer=0;
-            P.Rest=.85;
-            P.Power=P.QueuedPower=false;
-            P.Dodge=Feline ? DodgeTime : PumpRoom::DodgeTime;
-            if (!I.Dodge) P.Look=P.RollAim;
-            else if (Speed>0) P.Look=Dir;
-            P.RollQueued=false;
+            BeginRoll(P,!I.Dodge ? P.RollAim : Speed>0 ? Dir : P.Look,Feline);
         }
         if (P.Dodge)
         {
@@ -330,6 +350,21 @@ struct Spillway
             double Step=Gap(P.At,Next);
             P.Distance+=Step;
             P.Running=Step>.001;
+            if (P.Running && !Feline && Dt>0)
+            {
+                // Start as the boots pass, nearest the staggered guard.
+                // Keep the same leading foot when changing pace mid-step.
+                if (!Moving) { P.Stride=.76; P.Pace=Gait::Walk; }
+                // Use actual ground speed. A little hysteresis keeps stick
+                // noise near either threshold from alternating between gaits.
+                const double Rate=Step/Dt;
+                if (Rate>(P.Pace==Gait::Sprint ? 298 : 326)) P.Pace=Gait::Sprint;
+                else if (Rate<(P.Pace==Gait::Walk ? 154 : 132)) P.Pace=Gait::Walk;
+                else P.Pace=Gait::Jog;
+                // Ground units per left-to-left cycle of the baked boots.
+                constexpr double Cycle[]={100,154,194};
+                P.Stride=std::fmod(P.Stride+Step/Cycle[int(P.Pace)],1.);
+            }
             P.At=Next;
             return;
         }
@@ -395,7 +430,14 @@ struct Spillway
                     if (Rush==Charging) Rush=Returning;
                 }
                 bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
-                E.Life=std::max(0,E.Life-(P.Power ? 2 : 1)-int(Bonus));
+                int DamageDealt=(P.Power ? 2 : 1)+int(Bonus);
+                if (Hearing && Counter>0)
+                {
+                    Counter=0;
+                    CounterHit=.48;
+                    DamageDealt+=3;
+                }
+                E.Life=std::max(0,E.Life-DamageDealt);
                 if (!E.Life)
                 {
                     E.Fading=.32;

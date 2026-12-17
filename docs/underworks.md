@@ -49,8 +49,8 @@ The keeper needs the lower houses drained. **Tab → G** at the title starts an 
 
 | Room | What to watch | A clever win |
 | --- | --- | --- |
-| Intake | The striped lane changes angle. Its lines turn blue when two hunters are in range. | Use a glowing valve while they’re still in the lane for **Undertow**. |
-| Bell Gardens | The violet ring shows how far spores travel. | Draw a hunter into the pulse and stay nearby as it bursts for **Spore Sport**. |
+| Intake | Blue rings count hunters in the water. The lane turns blue at two. | Follow the arrows to either valve, then the right one, then the left. Release the jet while at least two are in the lane for **Undertow**. |
+| Bell Gardens | The violet ring shows how far spores travel. Hunters inside glow violet at their feet. | Draw a hunter into the pulse and stay nearby as it bursts for **Spore Sport**. |
 | Counterweights | A large Cindermaw aims at the closer player and locks in the orange lane. | Line the charge up with the brass seal, then dodge aside for **Heavy Hitter**. |
 | Confluence | Sluices divide the lower floor. A full blue ring latches each plate. | Split up for **Perfect Balance**. In solo, stand on a plate and press **E / A / ✕** to send Duchess to the other. You can still hold them in sequence. |
 | Pump Gallery | The pumping line wakes ten creatures. | Give the plate a substitute for **Borrowed Weight**. |
@@ -87,7 +87,9 @@ The [five original studies](pump-gallery/README.md) set the visual target. The p
 
 ### The Custodian
 
-Once water flows, interact at the brass plate. The Custodian moves to a new station for each phase. A red ring stops following you once the machine commits. The white ring counts down to impact. Roll out as it closes. The second phase adds a blast around the machine. The third adds another target and shortens the warning.
+Once water flows, interact at the brass plate. The Custodian moves to a new station for each phase. When it rises, the red target stays put. The white ring expands and turns gold for the last 0.28 seconds before the slam. The second phase adds a blast around the machine. The third adds another target and shortens the warning.
+
+**Counter together.** You can always leave early to avoid damage. For a counter, start a roll or leap inside the blast when the ring turns gold. If the machine stays at that station, its furnace turns blue for 1.8 seconds. The first hit by either player deals three extra damage. A miss leaves the chance open. The computer can leap clear on its own, but only a player can earn the counter.
 
 * **Turn the machine against itself.** Lure the stamp to the gold vent marked with an arrow, then move clear. Either player can draw it. In solo, stand on the blue plate and interact before the red warning to send Duchess to the vent. Call her again when the vent moves. Three opened vents leave the pumps running unattended.
 * **Break the drive.** Attack the Custodian between stamps. You can change tactics in any phase. If even one phase ends by damage, the lower houses stay dry but the neighbors must turn the crank overnight.
@@ -118,7 +120,7 @@ Run `scripts/check` to drive both lifts through the desk, lose and retry with th
   Look in each run’s `Saved/Screenshots/Mac` for `NightBridge`, `NightRequest`, `NightQuestion` and `NightBuckets` at the bridge, and `NightInspect`, `NightStillWheel` and `NightBearing` at the machine. `NightClueResume` shows the remaining objective on restart. `NightGrate` shows where both leads converge.
 
   `NightChoose` shows the controls. Follow `NightScout`, `NightRing`, `NightReturn` and `NightChain` or `NightWinch`, `NightWind` and `NightBrake`. Compare `NightRising`, `NightOpen` and `NightCross` with `NightGallery` and the separate process’s `NightGalleryResume`.
-* `-GalleryTest` with `-SaveTest` drives both saved approaches in isolated slots. Check `GalleryEntry`, `GalleryPair`, `RunIntake`, `RunNursery`, `RunScales`, `RunConfluence`, `GalleryLane`, `GalleryEcho` (wheel route) and `GalleryRestart` in the run’s screenshots. The wheel route also captures `FieldKit` and `CustodianStrike`. Compare `CustodianStamp`, `Settlement`, `Viewers` and `Crown` on both routes. The Mac tests use writable controller snapshots. They cannot establish Bluetooth reliability or input latency.
+* `-GalleryTest` with `-SaveTest` drives both saved approaches in isolated slots. Check `GalleryEntry`, `GalleryPair`, `RunIntake`, `RunNursery`, `RunScales`, `RunConfluence`, `GalleryLane`, `GalleryEcho` (wheel route) and `GalleryRestart` in the run’s screenshots. The wheel route also captures `FieldKit`, `CustodianStrike`, `CounterOpen` and `CounterStrike`. Compare `CustodianStamp`, `Settlement`, `Viewers` and `Crown` on both routes. The Mac tests use writable controller snapshots. They cannot establish Bluetooth reliability or input latency.
 * `-PumpTest` starts while Jack is asleep, enters practice through the menu, loses, retries, clears all six waves, opens the chest and wakes Jack on return. It checks the final 35 scrap, the paused chapter clock and the untouched registration and story encounter.
 
 These frames show packaged Mac gameplay. The first fight ended with zero scrap. The independent run finished with 35 scrap at 2:26. The tests use scripted input and do not check a physical controller.
