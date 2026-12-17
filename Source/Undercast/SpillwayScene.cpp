@@ -310,13 +310,14 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         DrawTexture(Atlas,X0+X*K-(PivotX-F[6])*Scale,Y0+Y*K-(PivotY-F[7])*Scale,
             F[4]*Scale,F[5]*Scale,(F[0]+256*F[1])*DX,(F[2]+256*F[3])*DY,F[4]*DX,F[5]*DY,Tint);
     };
-    // Save only the bodies and inlay, in painter's order. The press can
-    // obscure a player without hiding the telegraph on its other arm.
+    // Save only the bodies and inlay. Never repeat the weapon trail, the
+    // Echo decoy or the shading behind a player when they are obscured.
     struct Layer { int Sheet, Pose; float X,Y,Size; FLinearColor Tint; };
-    TArray<Layer,TInlineAllocator<3>> BehindPress;
+    TArray<Layer,TInlineAllocator<3>> Bodies;
+    Spillway::Sightlines View(G);
     auto Body=[&](int Sheet,int Pose,float X,float Y,float Size,FLinearColor Tint) {
         PoseSprite(Sheet,Pose,X,Y,Size,Tint);
-        if (G.Hearing) BehindPress.Add(Layer{Sheet,Pose,X,Y,Size,Tint});
+        Bodies.Add(Layer{Sheet,Pose,X,Y,Size,Tint});
     };
     auto Hero=[&](const Spillway::Player& P,int Kind) {
         bool Cat=Kind==4;
@@ -364,9 +365,8 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             Body(10,Kind*Poses+Pose,X,Y,1.54f,FLinearColor::White);
     };
     auto Marker=[&](const Spillway::Player& P,bool Cat,FLinearColor C) {
-        float X=P.At.X,Y=P.At.Y;
-        float H=Y-(Cat ? 66 : 139)-(P.Dodge ? 13 : 0);
-        if (G.StoryRoom) H=std::max(H,28.f);
+        float X=P.At.X;
+        float H=View.MarkerY(Cat);
         for (int Width : {7,3})
             for (int D : {-1,1})
                 for (int B : {-1,1})
@@ -471,7 +471,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     {
         const auto& E=G.Mobs[I];
         if (Flow && !G.Hearing) continue;
-        if (E.Recoil && !G.Hearing)
+        if (E.Recoil && !G.Hearing && !(G.Gear==3 && E.Last==0))
         {
             double U=1-E.Recoil/.105;
             float X=E.HitAt.X,Y=E.HitAt.Y-34;
@@ -535,6 +535,45 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             else { C.A=.48; Soft(X,Y,2*R,1.2f*R,C); }
         }
     }
+    const double Age=G.Jack.Strike-G.Swing(G.Gear,G.Jack.Power).Contact;
+    constexpr double Hold[]={.115,.15,.19,.23};
+    const bool Striking=Age>=0 && Age<Hold[G.Gear] && !G.Page;
+    const bool Hammer=G.Gear==3 && Striking;
+    if (Hammer && G.Infused() && G.Jack.Power)
+    {
+        // Only Echo hits in every direction. Keep the wave on the deck.
+        float U=Age/Hold[3];
+        Ring(G.Hammer.Origin.X,G.Hammer.Origin.Y,224*sqrt(U),8*(1-U),Gold);
+    }
+    const bool Away=G.Hammer.Aim.Y<-.01;
+    auto HammerChips=[&]() {
+        if (!Hammer || !G.Landed) return;
+        float U=Age/(G.Jack.Power ? .23f : .175f);
+        if (U>=1) return;
+        auto Face=G.Hammer.At();
+        float Heat=std::max(0.f,1-2*U), Size=G.Jack.Power ? 1.32f : 1.f;
+        Soft(Face.X,Face.Y,128*Size,57*Size,{1,.29,.014,.96f*Heat});
+        Soft(Face.X,Face.Y-2,68*Size,30*Size,{1,.76,.28,Heat});
+        Soft(Face.X,Face.Y-2,32*Size,14*Size,{1,.98,.78,Heat});
+        // Short chips leave the striking face in a forward fan. Their tails
+        // follow the ballistic arc instead of radiating through the wrist.
+        for (int J=0;J<(G.Jack.Power ? 12 : 8);++J)
+        {
+            float T=U*(1+.11f*(J%4));
+            if (T>=1) continue;
+            float Angle=1.36f*sin(2.4f*J+.43f), Reach=Size*(39+8*(J%5));
+            auto Chip=[&](float V) {
+                float D=Reach*V*(1.68f-.68f*V);
+                auto P=G.Hammer.At(D*cos(Angle),(D+10)*sin(Angle));
+                P.Y-=Size*(3+(11+7*(J%3))*4*V*(1-V));
+                return P;
+            };
+            auto P=Chip(T), Q=Chip(std::max(0.f,T-.115f));
+            Soft(P.X,P.Y,28,24,{1,.31,.02,.84f*(1-T)});
+            Line(Q.X,Q.Y,P.X,P.Y,4.5f-2*T,{1,.48,.06,1-T*T});
+            Soft(P.X,P.Y,13,12,{1,.98,.8,1-T*T});
+        }
+    };
     for (int I : {0,1})
     {
         auto P=Actors[I].At;
@@ -547,7 +586,12 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     for (int Index=0; Index<Count; ++Index)
     {
         auto A=Actors[Index];
-        if (A.Index==-2) { Hero(G.Jack,G.Gear); continue; }
+        if (A.Index==-2)
+        {
+            if (Away) HammerChips();
+            Hero(G.Jack,G.Gear);
+            continue;
+        }
         if (A.Index==-1) { Hero(G.Cat,4); continue; }
         const auto& E=G.Mobs[A.Index];
         if (G.Hearing)
@@ -595,7 +639,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             }
             // Restore the occluded silhouette without repeating trails,
             // status effects or the ground markers through the machine.
-            for (auto P:BehindPress)
+            for (auto P:Bodies)
             {
                 if (std::abs(P.X-X)>255 || P.Y<Y-Lift-202) continue;
                 P.Tint.A=.7f;
@@ -618,27 +662,21 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             return A.At.Y>=P.Y && A.At.Y-P.Y<63 && std::abs(A.At.X-P.X)<61;
         };
         bool Overlap=Cap && (G.Rush==G.Charging || G.Rush==G.Down) && Covers(G.Mobs[0].At);
-        float Alpha=Covers(G.Jack.At) || Covers(G.Cat.At) || Overlap ? .31f : 1.f;
         bool Stunned=!A.Index && G.Rush==G.Down;
         double Lift=Stunned ? 24*sin(PI*std::min(1.,G.Elapsed/.24)) : 0;
         bool Fast=G.StoryRoom && A.Index>=7;
         float Scale=Stunned ? 1.04f : !G.StoryRoom || Cap ? 1.16f :
             !A.Index ? 1.42f : Fast ? .86f : 1.09f;
+        float Cover=View.Enemy(A.At,Scale,Lift);
+        float Alpha=Overlap ? .31f : 1-.27f*Cover;
         auto Tint=Stunned ? FLinearColor(.9,.62,1,Alpha) :
             Fast ? FLinearColor(.57,.84,1,Alpha) : FLinearColor(1,1,1,Alpha);
         Sprite(Cap ? 6 : 5,Cap ? Frame : 16*Facing(G.To(A.At,Target))+Frame,Cap ? 1 : 8,
             A.At.X,A.At.Y-Lift,Scale,Tint);
         if (G.Live && !G.Hidden && E.MaxLife>0)
         {
-            float Bar=A.At.Y-70*Scale-Lift;
-            auto ClearPlayer=[&](Spillway::Point At,float Height){
-                if (std::abs(A.At.X-At.X)<65 && Bar>At.Y-Height && Bar<At.Y+8)
-                    Bar=At.Y-Height;
-            };
-            // Keep the bar above the marker as well as the character.
-            ClearPlayer(G.Jack.At,G.Jack.Dodge ? 176 : 163);
-            ClearPlayer(G.Cat.At,G.Cat.Dodge ? 103 : 90);
-            const float X=X0+(A.At.X-31)*K, Y=Y0+Bar*K;
+            auto Bar=View.Bar(A.At.X,A.At.Y-70*Scale-Lift);
+            const float X=X0+(Bar.X-31)*K, Y=Y0+Bar.Y*K;
             DrawRect(Ink,X-2*K,Y-2*K,66*K,11*K);
             DrawRect({.14,.03,.037},X,Y,62*K,7*K);
             DrawRect({.96,.035,.06},X,Y,62*K*E.Life/E.MaxLife,7*K);
@@ -662,10 +700,28 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             }
         }
     }
+    // Restore each silhouette once through the entire pack. If Jack
+    // rolls over Duchess, her smaller silhouette stays visible through him.
+    if (!G.Hearing && (View.ShowJack || View.ShowCat))
+    {
+        for (bool Cat:{false,true})
+        {
+            double Show=Cat ? View.ShowCat : View.ShowJack;
+            if (Cat && View.ShowJack)
+                Show=std::max(Show,View.ShowJack*View.Coverage(G.Jack.At,G.Cat.At,62,65));
+            if (!Show) continue;
+            for (auto P:Bodies)
+                if (Cat==(P.Sheet==4))
+                {
+                    P.Tint.A=(Cat ? .86f : .81f)*Show;
+                    PoseSprite(P.Sheet,P.Pose,P.X,P.Y,P.Size,P.Tint);
+                }
+        }
+    }
+    // A blow toward the camera throws the chips in front of the target.
+    if (!Away) HammerChips();
     // Anchor the trail to Jack's pose, even on a miss or a shared hit.
-    const double Age=G.Jack.Strike-G.Swing(G.Gear,G.Jack.Power).Contact;
-    constexpr double Hold[]={.115,.15,.19,.23};
-    if (Age>=0 && Age<Hold[G.Gear] && !G.Page)
+    if (Striking && !Hammer)
     {
         double U=Age/Hold[G.Gear], A=atan2(G.Jack.Look.X,G.Jack.Look.Y);
         auto Tip=[&](double R,double Turn,double Lift) {
@@ -723,19 +779,6 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
                 Glint(P,Q,1+8*sin(PI*J/32),{1,.42,.055});
             }
             for (int J=6; J<32; ++J) Glint(Sweep(J/32.),Sweep((J+1)/32.),1+3*sin(PI*J/32),White);
-        }
-        else if (G.Gear==3 && G.Landed)
-        {
-            auto P=Tip(86,0,6);
-            Soft(P.X,P.Y,137,69,{1,.39,.07,float(.72*(1-U))});
-            for (int J=0; J<8; ++J)
-            {
-                double B=PI*J/4, R=43+36*U+9*(J%2);
-                auto Q=G.Along(P,{sin(B),cos(B)},R*.56);
-                auto Edge=G.Along(P,{sin(B+.18),cos(B+.18)},R);
-                Glint(G.Along(P,{sin(B+.3),cos(B+.3)},R*.21),Q,4,Gold);
-                Glint(Q,Edge,2,White);
-            }
         }
     }
     if (G.Hidden && !G.Defeated && !G.Kit && !G.Page) return;

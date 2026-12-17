@@ -113,12 +113,15 @@
                 Ring(X,Y,R-10,2,C);
                 Soft(X,Y,170,98,{C.R,C.G,C.B,G.Load[I]>=1 ? .93f : .28f});
                 if (!G.Interval && G.Load[I]<1)
+                {
+                    float H=Y-57+5*sin(G.Time*4);
+                    View.Seals[I]={X,H-5};
                     for (int D : {-1,1})
                     {
-                        float H=Y-57+5*sin(G.Time*4);
                         Line(X+D*13,H-11,X,H,9,Ink);
                         Line(X+D*13,H-11,X,H,4,C);
                     }
+                }
                 for (int J=0; J<G.Load[I]*48; ++J)
                 {
                     double A=PI*J/24, B=A+PI/24;

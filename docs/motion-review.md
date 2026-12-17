@@ -38,6 +38,8 @@ These are uncropped, 1920 × 1080 packaged Mac frames with scripted inputs. The 
 
 | Freight lift | Underworks |
 | --- | --- |
+| ![Lift mechanism and lit gate](night/Lift.png) | ![Jack rolls past Duchess in the orange charge lane at the first seal](underworks/CounterweightsRoll.jpg) |
+| ![Lift mechanism and lit gate](night/Lift.png) | ![The same roll with player markers and health bars hidden in the preview](underworks/CounterweightsHidden.jpg) |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![Jack compares a sword with a warhammer at the workshop](underworks/FieldKit.jpg) |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![Duchess draws a stamp onto the marked vent](underworks/Custodian.jpg) |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![Both rams land as Jack clears the target](underworks/CustodianImpact.jpg) |
@@ -47,11 +49,15 @@ These are uncropped, 1920 × 1080 packaged Mac frames with scripted inputs. The 
 
 In the previous capture the whole machine floated up and the arms stayed still. The hit flash then hid the upper body. Compare the boots and the piston faces as the target locks. The space under each arm opens up while the feet stay planted. The rims turn gold with the ground ring, then the arms drive down in the last 150 ms. The shadow separates from the boots only when the machine travels between stations.
 
-Jack’s successful roll exposes a blue opening. The cross folds away and stays open until the first hit or the end of the 1.8-second window. The closing cross and outward sparks now appear together. The contact spark still overlaps the hammer grip, but leaves the furnace visible. In a lighting comparison the brighter metal rim looked almost white at this distance. Keeping the bronze rim gave the moving shutters the clearest outline.
+Jack’s successful roll exposes a blue opening. The cross folds away and stays open until the first hit or the end of the 1.8-second window. On a counter the shutters snap shut and blue sparks mark the bonus. The bronze rim keeps the moving shutters legible against the flash.
+
+Watch the gold sparks separately. Eight long streaks used to cross Jack’s back and follow him into the next step. The new sparks come off the lower edge of the hammer and fall forward. A miss gives no contact flash. A power strike with Echo also sends a ring across the floor from Jack’s position at impact. Step away during recovery to check that both effects stay where the blow landed.
 
 The machine’s bronze shoulders stand out against blue stone. In the first overlap test, Jack walked behind one arm and the whole machine faded. The second pass shows his silhouette through the metal. The other arm and the furnace stay solid. A player marker can still cross one raised rim. Both rims and the circle on the floor carry the timing cue.
 
-The field kit uses two close renders of the same guard so the sword edge, hammer head and boots stay sharp. The planters and sluices explain where feet must turn. In the Bell Gardens a pack can still cover Duchess’s body. Her chevrons are easier to find than her silhouette. The two brass circles looked too alike in the first pass, so the active vent now carries a moving arrow.
+The field kit uses two close renders of the same guard so the sword edge, hammer head and boots stay sharp. The planters and sluices explain where feet must turn. The two brass circles looked too alike in the first pass, so the active vent now carries a moving arrow.
+
+At the first Counterweights seal, follow Duchess’s silver tail as Jack rolls. His shadow used to leave only her chevrons visible. Now each player shows through the pack once, even with the HUD off. Enemy health bars move clear of the players, their markers and the brass arrows. A hunter standing directly on the seal can still hide part of the arrow. Check that the orange lane and the edge of the seal are enough to line up a charge from the couch.
 
 ### Capture notes
 

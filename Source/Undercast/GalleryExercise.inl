@@ -170,6 +170,20 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
         Keys.X=Move.Stick.X;
         Keys.Y=Move.Stick.Y;
         if (Move.Dodge || PC.IsInputKeyDown(EKeys::SpaceBar)) Button(EKeys::SpaceBar,Move.Dodge);
+        if (!Film && Drill.Zone==G::Scales && !Drill.Seal)
+        {
+            // Press and release once on either side of the roll. The
+            // non-film exercise advances these rooms in 80 ms steps.
+            int Tick=FMath::RoundToInt(Drill.Time/.08);
+            if (Quick && (Tick==41 || Tick==42 || Tick==52 || Tick==53))
+                Button(EKeys::H,Tick==41 || Tick==52);
+            if (Tick==47)
+            {
+                if (Drill.Hidden!=Quick || !Drill.Jack.Dodge || Drill.Rush!=G::Aiming) return Fail();
+                Shot(Quick ? TEXT("CounterweightsHidden") : TEXT("CounterweightsRoll"));
+            }
+            if (Tick==55 && Drill.Hidden) return Fail();
+        }
         double Sample=Drill.Zone==G::Scales ? 4.02 : 3.36;
         if (!Film && Drill.Seal==0 && Drill.Time>=Sample && Drill.Time<Sample+.08)
         {
