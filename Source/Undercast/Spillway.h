@@ -70,6 +70,8 @@ struct Spillway
     bool Infused() const { return Socket==Gear; }
     double Time=0, Together=0, Elapsed=0;
     bool Hidden=false, Contact=false, Connected=false, Landed=false;
+    enum class PawSound { Tap, Swipe, Accent, Silent };
+    PawSound Paw=PawSound::Silent;
     double Counter=0, CounterHit=0;
     static constexpr double CounterWindow=1.8, Timely=.28;
     static constexpr int StrideFrames=20, TravelPoses=6+3*StrideFrames;
@@ -523,6 +525,7 @@ struct Spillway
                 Hammer={P.At,{std::sin(A),std::cos(A)}};
             }
             bool Hit=false;
+            const bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
             for (auto& E : Mobs)
             {
                 if (!CanTarget(E,Feline && !Coop)) continue;
@@ -549,7 +552,6 @@ struct Spillway
                     if (Rush==Aiming) Rush=Idle;
                     if (Rush==Charging) Rush=Returning;
                 }
-                bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
                 int DamageDealt=(P.Power ? 2 : 1)+int(Bonus);
                 if (Hearing && Counter>0)
                 {
@@ -576,12 +578,16 @@ struct Spillway
                 E.Pulse=std::max(E.Pulse,T.Stun);
             }
             if (Live) P.Streak=Hit ? P.Streak+1 : 0;
+            // One cue per swing. Taking damage later in this step can reset the streak.
+            if (Feline && Hit)
+                Paw=Bonus ? PawSound::Accent : P.Streak%2 ? PawSound::Tap : PawSound::Swipe;
             if (!Feline) { Contact=true; Landed=Connected=Hit; }
         }
         if (P.Strike>=T.End) P.Strike=0;
     }
     void Advance(double Dt,Input One,Input Two,bool Coop)
     {
+        Paw=PawSound::Silent;
         Time+=Dt;
         for (auto& E:Mobs) E.Recoil=std::max(0.,E.Recoil-Dt);
         if (!StoryRoom)

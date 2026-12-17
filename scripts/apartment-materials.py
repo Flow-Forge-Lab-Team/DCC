@@ -476,7 +476,7 @@ snow_cue("SnowStep", False)
 snow_cue("SnowLand", True)
 
 
-def chapter_cue(name, seconds, voice, loop=False):
+def chapter_cue(name, seconds, voice, loop=False, retain=False):
     rng = random.Random(218)
     samples = array("h")
     wind = 0.
@@ -490,6 +490,9 @@ def chapter_cue(name, seconds, voice, loop=False):
         stream.setparams((1, 2, 24000, 0, "NONE", "PCM"))
         stream.writeframes(samples.tobytes())
     sound = import_source(path)
+    if retain:
+        # Load the opening transient with the room, before the first contact.
+        sound.set_editor_property("loading_behavior", ue.SoundWaveLoadingBehavior.RETAIN_ON_LOAD)
     if loop:
         sound.set_editor_property("looping", True)
     if not ue.EditorAssetLibrary.save_loaded_asset(sound):
@@ -557,7 +560,7 @@ def intake_jet():
         splash = (.18*sin(tau*82*age) + low + .47*wind) * min(1, age*95) * exp(-13*age)
         return release + splash + (low*1.65 + wind*(.55+.13*cos(37*t)))*swell + spray[round(t*24000)]
 
-    chapter_cue("Undertow", 1.2, flow)
+    chapter_cue("Undertow", 1.2, flow, retain=True)
 
 
 intake_jet()
@@ -579,3 +582,26 @@ chapter_cue("Peal", .89, lambda t,w: (1.55*w + .37*sin(tau*(107-126*t)*t))*exp(-
 chapter_cue("Spores", .86, lambda t,w: (w + .23*sin(tau*(173-240*t)*t))*exp(-14*t)
             + sum(.18*sin(tau*hz*(t-d))*exp(-8*(t-d)) for d,hz in
                   ((0,587.33),(.071,880),(.145,1174.66),(.196,1760)) if t>=d))
+
+
+# Duchess lands on a soft pad, with two quick claw tips catching on hide.
+def paw(name, duration, weight, spacing, scrape, seed):
+    noise = random.Random(seed)
+
+    def impact(t, wind):
+        u = t / weight
+        pad = .5*sin(tau*(113*u + .92*(1-exp(-170*u)))) * exp(-38*u)
+        knock = (.21*sin(tau*346*u) + .12*sin(tau*742*u)) * exp(-82*u)
+        grit = noise.uniform(-1, 1)
+        body = wind*(1.08 + .48*sin(543*u))*exp(-27*u)
+        brush = scrape*(.21*grit + .52*wind)*exp(-((t-spacing)*44)**2)
+        tips = sum((.15*sin(tau*hz*u) + .245*grit)*exp(-283*(t-d))
+                   for d, hz in ((.005, 1258), (spacing, 1982)) if t >= d)
+        return pad + knock + body + brush + tips
+
+    chapter_cue(name, duration, impact, retain=True)
+
+
+paw("PawTap", .14, .95, .013, .38, 614)
+paw("PawSwipe", .16, .78, .041, .92, 1978)
+paw("PawAccent", .19, 1.42, .026, .77, 913)

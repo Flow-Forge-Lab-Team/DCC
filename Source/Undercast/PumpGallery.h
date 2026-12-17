@@ -224,6 +224,7 @@ struct PumpGallery : Spillway
 #include "Custodian.inl"
     void Play(double Dt,Input One,Input Two,bool Pair,bool Use,bool Assist,Equipment& GearBag)
     {
+        Paw=PawSound::Silent; // A paused or defeated room can skip Advance.
         if (Kit) return;
         if (Page)
         {
