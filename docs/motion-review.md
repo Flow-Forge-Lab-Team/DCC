@@ -40,16 +40,28 @@ These are uncropped, 1920 × 1080 packaged Mac frames with scripted inputs. The 
 | --- | --- |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![Jack compares a sword with a warhammer at the workshop](underworks/FieldKit.jpg) |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![Duchess draws a stamp onto the marked vent](underworks/Custodian.jpg) |
+| ![Lift mechanism and lit gate](night/Lift.png) | ![Both rams land as Jack clears the target](underworks/CustodianImpact.jpg) |
 | ![Lift mechanism and lit gate](night/Lift.png) | ![The furnace turns blue after Jack dodges a committed stamp](underworks/CounterOpen.jpg) |
-| ![Lift mechanism and lit gate](night/Lift.png) | ![The hammer connects before the opening closes](underworks/CounterStrike.jpg) |
+| ![Lift mechanism and lit gate](night/Lift.png) | ![The shutters close as Jack lands the counter](underworks/CounterStrike.jpg) |
+| ![Lift mechanism and lit gate](night/Lift.png) | ![Jack is visible behind the raised arm with both player markers hidden](underworks/CustodianBehind.jpg) |
 
-In the two counter frames Jack lands with his boots under him and braces for the hit. The change in stance is clearest on the way down. At contact the bright spark hides part of the grip, and the machine’s flash washes out the blue opening. Keep the wide camera for the pair. Check the hand placement in the close view.
+In the previous capture the whole machine floated up and the arms stayed still. The hit flash then hid the upper body. Compare the boots and the piston faces as the target locks. The space under each arm opens up while the feet stay planted. The rims turn gold with the ground ring, then the arms drive down in the last 150 ms. The shadow separates from the boots only when the machine travels between stations.
 
-The machine’s bronze shoulders stand out against blue stone. The field kit uses two close renders of the same guard so the sword edge, hammer head and boots stay sharp. The planters and sluices explain where feet must turn. In the Bell Gardens a pack can still cover Duchess’s body. Her chevrons are easier to find than her silhouette. The two brass circles looked too alike in the first pass, so the active vent now carries a moving arrow.
+Jack’s successful roll exposes a blue opening. The cross folds away and stays open until the first hit or the end of the 1.8-second window. The closing cross and outward sparks now appear together. The contact spark still overlaps the hammer grip, but leaves the furnace visible. In a lighting comparison the brighter metal rim looked almost white at this distance. Keeping the bronze rim gave the moving shutters the clearest outline.
+
+The machine’s bronze shoulders stand out against blue stone. In the first overlap test, Jack walked behind one arm and the whole machine faded. The second pass shows his silhouette through the metal. The other arm and the furnace stay solid. A player marker can still cross one raised rim. Both rims and the circle on the floor carry the timing cue.
+
+The field kit uses two close renders of the same guard so the sword edge, hammer head and boots stay sharp. The planters and sluices explain where feet must turn. In the Bell Gardens a pack can still cover Duchess’s body. Her chevrons are easier to find than her silhouette. The two brass circles looked too alike in the first pass, so the active vent now carries a moving arrow.
+
+### Capture notes
+
+The Custodian captures use the Development Mac build at 1920 × 1080 on an M5 Max with 36 GB of unified memory. The 3,072 × 2,304 texture needs 27 MiB of RGBA8 pixels. The old painting loaded at 512 × 512 and needed 1 MiB.
+
+For a timing check, run the saved wheel route from `scripts/mac --test` with `-RenderOffscreen -NoSound -NoVSync -benchmark -csvCaptureFrames=3000 -csvCompression=0`. In Unreal’s CSV, compare frames 2300–2998 of the same fight. The median was 8.24 ms before and 8.27 ms after. The 95th percentile was 11.83 ms before and 10.84 ms after. Each frame over 33 ms coincided with an automated screenshot, seven in the earlier run and fourteen in the new one. The longest frame without a capture was 13.7 ms before and 13.0 ms after. These two runs check for a large slowdown. They cannot establish a speed gain or controller latency.
 
 ## Checks on the couch
 
 1. Walk toward the camera with a light stick tilt and away at full tilt. Press L3 to sprint and ease back to a walk in a slow circle. Look for the knees swinging out, the boots sliding or the leading leg changing abruptly. Jack has 48 views during travel and 24 for strikes and rolls. A keyboard still gives eight directions.
 2. Take one light step toward the camera, swing and keep walking. Repeat with a power strike and release the stick as it lands. Watch for a pause or a sideways hop. Roll across a charging hunter, then reverse direction. Check the hand on the haft at takeoff and landing. Repeat in both the jacket and the oilskin.
-3. Have player two draw a stamp onto a vent. Repeat after handing Duchess back to the computer. The Custodian rises, hangs and slams down, but its arms remain in one painted pose. Try a late dodge under a red ring away from the vent with the HUD hidden. Can your partner spot the blue furnace and get the bonus hit?
+3. Have player two draw a stamp onto a vent. Repeat after handing Duchess back to the computer. Walk behind a raised arm with the HUD off. Can you still find Jack and see the other arm turn gold? Roll late inside a target away from the vent. Can your partner recognize the blue furnace and land the bonus hit before the shutters close?
 4. Time a first attempt. A scripted fighter who tracks the machine and absorbs hits can win in roughly 16–23 seconds. Check whether a new player can discover the vent route before that happens.

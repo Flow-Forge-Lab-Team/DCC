@@ -88,7 +88,24 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
             if (!Drill.Hearing) Keys.Use=Go(G::Plate);
             else
             {
-                if (Drill.Scout) Keys.Use=!Drill.PursuingOrder && !Drill.LockedOn;
+                constexpr G::Point BehindArm{940,402};
+                const bool Sightline=Quick && Drill.Scout && !Drill.PhaseIndex;
+                if (Drill.Scout)
+                {
+                    Keys.Use=!Drill.PursuingOrder && !Drill.LockedOn;
+                    // In the menu preview, look through the raised arm without
+                    // the player marker. Walk back to call Duchess again.
+                    if (Quick && !Film)
+                    {
+                        // One down/up pair to hide the HUD, another to show it.
+                        if (Journey<(Sightline ? 42 : 44))
+                        {
+                            Button(EKeys::H,Journey%2==0);
+                            ++Journey;
+                        }
+                        Go(Sightline ? BehindArm : G::Plate);
+                    }
+                }
                 else if (Journey==40 && Drill.LockedOn && Drill.UntilStamp<.74)
                 {
                     Keys.Y=Drill.UntilStamp<.23;
@@ -109,6 +126,17 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
                 }
                 if (!Film && Drill.LockedOn && Drill.UntilStamp>.54 && Drill.UntilStamp<.557)
                     Shot(TEXT("CustodianStamp"));
+                if (!Film && Drill.GoldStamp() && Drill.UntilStamp>.24 && Drill.UntilStamp<.257)
+                {
+                    if (Sightline)
+                    {
+                        if (!Drill.Hidden || G::Gap(Drill.Jack.At,BehindArm)>=5) return Fail();
+                        Shot(TEXT("CustodianBehind"));
+                    }
+                    else Shot(TEXT("CustodianGold"));
+                }
+                if (!Film && Drill.Shock==G::ShockTime) Shot(TEXT("CustodianImpact"));
+                if (!Film && Drill.Transfer>.46 && Drill.Transfer<.477) Shot(TEXT("CustodianTransfer"));
                 if (!Film && !Drill.Scout && Drill.Jack.Streak==2 && Drill.Jack.Strike>.21 && Drill.Jack.Strike<.227)
                     Shot(TEXT("CustodianStrike"));
             }

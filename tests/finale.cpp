@@ -188,11 +188,30 @@ static void TestStampTiming()
     for (bool Pair:{false,true}) for (double Dt:{1./30,1./60,.08})
     {
         auto R=Ready(Pair);
+        assert(R.CustodianPose()>=8 && R.CustodianPose()<24);
         while (R.UntilStamp>G::Timely) R.Play(Dt,{},{},Pair,false,false,Bag);
+        assert(R.CustodianPose()==24);
         G::Input Dodge{{1,0},false,true};
         R.Play(Dt,Pair ? G::Input{} : Dodge,Pair ? Dodge : G::Input{},Pair,false,false,Bag);
-        while (R.LockedOn) R.Play(Dt,{},{},Pair,false,false,Bag);
-        assert(R.Counter && !R.Damage);
+        while (R.LockedOn)
+        {
+            int Frame=R.CustodianPose();
+            assert(Frame>=24 && Frame<32);
+            R.Play(Dt,{},{},Pair,false,false,Bag);
+        }
+        // Only the impact may put the stamps on the ground and expose the core.
+        assert(R.Counter && !R.Damage && R.CustodianPose()==44);
+    }
+    // One player can time the dodge on the very stamp that costs the pair
+    // their last guard. There is no playable counter after a defeat.
+    {
+        auto R=Ready(true);
+        R.Damage=R.Capacity()-1;
+        R.Jack.At=R.Locked;
+        while (R.UntilStamp>G::Timely) R.Play(.02,{},{},true,false,false,Bag);
+        R.Play(.02,{},{{1,0},false,true},true,false,false,Bag);
+        while (R.LockedOn) R.Play(.02,{},{},true,false,false,Bag);
+        assert(R.Defeated && R.CustodianPose()==32);
     }
     // A companion following Jack should clear his stamp without earning a
     // human counter. A player joining mid-leap gets immediate steering.
@@ -218,14 +237,20 @@ static void TestStampTiming()
         while (R.UntilStamp>.21) Step({});
         Step({{1,0},false,true});
         for (int I=0;I<24;++I) Step({});
-        assert(R.Counter>0 && !R.Damage);
+        assert(R.Counter>0 && !R.Damage && R.CustodianPose()>=44);
         auto Missed=R;
-        for (int I=0;I<95;++I) Missed.Play(.02,{},{},Pair,false,false,Bag);
-        assert(!Missed.Counter);
+        for (int I=0;I<95;++I)
+        {
+            Missed.Play(.02,{},{},Pair,false,false,Bag);
+            assert((Missed.CustodianPose()>=44)==(Missed.Counter>0));
+            if (!Missed.Shock && Missed.Counter>.2) assert(Missed.CustodianPose()==55);
+        }
+        assert(!Missed.Counter && Missed.CustodianPose()<8);
         const int Initial=R.Mobs[1].Life;
         Step({{1,0},true});
         for (int I=0;I<28;++I) Step({});
         assert(!R.Counter && R.CounterHit && R.Mobs[1].Life==Initial-4);
+        assert(R.CustodianPose()<8);
         Step({{1,0},true});
         for (int I=0;I<10;++I) Step({});
         assert(R.Mobs[1].Life==Initial-5);
@@ -243,6 +268,7 @@ static void TestStampTiming()
             R.Play(.02,{{double(Scenario!=0),0},false,Dodge},{},false,false,false,Bag);
         }
         assert(R.Shock && !R.Counter && R.Damage==int(Scenario==0));
+        assert(R.CustodianPose()==32);
     }
 }
 
@@ -280,10 +306,19 @@ static void TestCustodian()
     for (int Strategy:{0,1,2})
     {
         auto Fight=R;
-        int Phases=0,Leaps=0;
+        int Phases=0,Leaps=0,Held=0,Gold=0,Transfers=0;
         for (int I=0; I<2700 && !Fight.Page; ++I)
         {
             Phases|=1<<Fight.PhaseIndex;
+            int Frame=Fight.CustodianPose();
+            assert(Frame>=0 && Frame<64);
+            if (Fight.LockedOn && Frame==23) Held|=1<<Fight.PhaseIndex;
+            if (Fight.LockedOn && Fight.UntilStamp<=G::Timely && Frame==24) Gold|=1<<Fight.PhaseIndex;
+            if (Fight.Transfer && !Fight.Shock)
+            {
+                assert(Frame==0);
+                Transfers|=1<<Fight.PhaseIndex;
+            }
             G::Input A,B;
             bool Use=false;
             auto Go=[&](auto P,auto Target,G::Input& Move){
@@ -315,6 +350,8 @@ static void TestCustodian()
         }
         auto End=Strategy==2 ? D::Broken : D::Diverted;
         assert(Phases==7 && Fight.Page==1 && Fight.Progress.Result==End);
+        assert(Transfers==6);
+        if (Strategy!=2) assert(Held==7 && Gold==7);
         if (Strategy==0) assert(Leaps==7);
         if (Strategy==2) assert(Fight.Damage>=3 && Fight.Mobs[1].At.X>1100);
         N.Drain=Fight.Progress;
