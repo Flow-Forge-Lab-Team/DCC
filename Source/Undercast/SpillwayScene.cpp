@@ -28,11 +28,18 @@ void ASnowWalker::SetSecond(bool Enabled)
     for (auto& M : Drill.Mobs) M.Last=-1;
 }
 
+static int PawClip(Spillway::PawSound Hit)
+{
+    // The three paw contacts follow the four weapons, spores and water.
+    return 6+int(Hit);
+}
+
 void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Keys)
 {
     using Button=SpillwayPad;
     if (!DrillEffects.Num())
-        for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Peal"),TEXT("Spores"),TEXT("Undertow")})
+        for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Peal"),TEXT("Spores"),TEXT("Undertow"),
+            TEXT("PawTap"),TEXT("PawSwipe"),TEXT("PawAccent")})
         {
             auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
             DrillEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
@@ -118,7 +125,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.Contact && Drill.Connected) UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear],.8f,Drill.Jack.Power ? .76f : 1.f);
     if (Drill.Rush==Spillway::Charging && Was.Rush!=Drill.Rush) Sound(1,.71f);
     if (Drill.Tricks>Was.Tricks) UGameplayStatics::PlaySound2D(this,DrillEffects[4],.86f);
-    if (Drill.Cat.Streak>Was.Cat.Streak) Sound(4,1.46f);
+    if (Drill.Paw!=Spillway::PawSound::Silent)
+        UGameplayStatics::PlaySound2D(this,DrillEffects[PawClip(Drill.Paw)],Second ? .72f : .5f);
     if (Drill.Jack.Hurt>Was.Jack.Hurt || Drill.Cat.Hurt>Was.Cat.Hurt) Sound(3,.94f);
     if (Drill.Links>Was.Links) Sound(5,1.24f);
 }
@@ -151,8 +159,16 @@ void ASnowWalker::DrillTest(APlayerController& PC)
         !Pads.One.PlayStation && Pads.Two.PlayStation);
     if (!GIsDumpingMovie && (Frame==53 || Frame==604 || Frame==623 || Frame==681 || Frame==706))
         FScreenshotRequest::RequestScreenshot(TEXT("PadLayout"),false,true);
-    if (Frame==83) Require(Drill.Hidden && Drill.Jack.Streak==1 && Drill.Cat.Streak==1 &&
-        Drill.Mobs[0].Life<Drill.PracticeLife);
+    if (Frame==83)
+    {
+        Require(Drill.Hidden && Drill.Jack.Streak==1 && Drill.Cat.Streak==1 && Drill.Mobs[0].Life<Drill.PracticeLife);
+        using Paw=Spillway::PawSound;
+        for (auto Hit:{Paw::Tap,Paw::Swipe,Paw::Accent})
+        {
+            int I=PawClip(Hit);
+            Require(DrillEffects.IsValidIndex(I) && DrillEffects[I]->GetDuration()>0 && DrillEffects[I]->GetDuration()<=.2f);
+        }
+    }
     if (Frame==225) Require(Drill.Links==1 && Drill.Together>0);
     if (Frame==311) Require(Drill.Gear==3 && Drill.Jack.Streak==4 && !Drill.Mobs[0].Life &&
         Drill.Knockouts==1 && Drill.Mobs[0].Respawn>0);

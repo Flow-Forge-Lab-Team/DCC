@@ -1,5 +1,53 @@
 #include "UnderworksDriver.h"
 
+static void TestPawContact()
+{
+    using Sound=Spillway::PawSound;
+    for (bool Pair:{false,true})
+    {
+        PumpGallery G;
+        for (auto& E:G.Mobs) E.Life=0;
+        auto& A=G.Mobs[2];
+        auto& B=G.Mobs[3];
+        A={{805,444},.8};
+        B={{804,453},.8};
+        for (int Hit=1; Hit<=3; ++Hit)
+        {
+            G.Cat.At={695,444};
+            A.Pulse=B.Pulse=.8;
+            int Before=A.Life;
+            bool Bonus=Pair && Hit==3;
+            auto Expected=Bonus ? Sound::Accent : Hit==2 ? Sound::Swipe : Sound::Tap;
+            for (int I=0; I<11; ++I)
+            {
+                // A third hunter pulses behind her as she lands the last swipe.
+                if (I==3 && Hit==3) G.Mobs[4]={{642,444},.01};
+                G.Advance(.05,{},{{1,0},I==0},Pair);
+                assert(G.Paw==(I==3 ? Expected : Sound::Silent));
+                if (I==3 && Hit==3)
+                {
+                    assert(G.Cat.Hurt && !G.Cat.Streak);
+                    G.Defeated=true;
+                    Equipment Bag;
+                    G.Play(.05,{},{},Pair,false,false,Bag);
+                    assert(G.Paw==Sound::Silent);
+                    break;
+                }
+            }
+            assert(A.Life==Before-1-int(Bonus) && B.Life==A.Life);
+        }
+    }
+    Spillway Miss;
+    Miss.Cat.Streak=2;
+    for (auto& E:Miss.Mobs) E.Life=0;
+    for (int I=0; I<12; ++I)
+    {
+        Miss.Advance(.05,{},{{1,0},I==0},true);
+        assert(Miss.Paw==Sound::Silent);
+    }
+    assert(!Miss.Cat.Streak);
+}
+
 static void TestIntakeJet()
 {
     PumpGallery R;
@@ -564,6 +612,7 @@ void TestSpillway()
     WindowsPads();
     JackResponses();
     TestHammerContact();
+    TestPawContact();
     TestCrowding();
     TestGallery();
     TestIntakeJet();
