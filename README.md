@@ -42,7 +42,7 @@ Story conversations and room introductions play locally with captions. Press int
 
 ### The Pump Gallery
 
-**Try the five-room run.** In a Mac development build press **Tab → G** at the title (controller **Menu → RB**). This preview starts in the Intake with the scout route and its own equipment. Move to wake the pack. Use a lit valve with at least two hunters inside the dotted lane or defeat the whole pack. Break three seals and interact at the lit arch. **R** or **Y** returns without changing the chapter.
+**Try the five-room run.** In a Mac development build press **Tab → G** at the title (controller **Menu → RB**). This preview starts in the Intake with the scout route and its own equipment. Move to wake the pack. Use a lit valve with at least two hunters inside the dotted lane or defeat the whole pack. Break three seals and interact at the lit arch. In the Mushroom Beds, dodge out of the violet ring once the hunters’ paws glow. After the first pack, approach either glowing bed and press **E / A / ✕**. **R** or **Y** returns without changing the chapter.
 
 **Continue the story.** After crossing the service passage, dismiss the award and press **E** or **A** at the gallery checkpoint. You resume at the next uncleared room. The keeper lends Jack a sword. Clearing the first three rooms earns a mace, a greatsword and a warhammer. Compare them in the [field kit](docs/equipment.md#jacks-field-kit) with **I / RB / R1**. Use **Q / LB / L1** to cycle, **F / X / □** to strike, **G / RT / R2** for power and **Space / B / ○** to roll. After losing all guard, interact to retry the room.
 
@@ -75,7 +75,7 @@ The game shows each player's own button symbols. DualShock 4 and DualSense use P
 | Jack returns to the chapter | Tab → F | Menu → X | Options → □ |
 | Hand Duchess back to the AI | J with one pad | Menu on Duchess’s pad | Options on Duchess’s pad |
 
-**Try the trick.** From reset, move Jack down-right toward the lower Bellcap. When the arrows appear, dodge right and keep moving clear of the purple ring. The charge follows the locked path. If the pulse catches the moving Cindermaw, stars appear over it until it gets back up. This earns a separate crossfire count. Neither companion actions nor the trick itself spend Jack’s streak.
+**Try the trick.** From reset, move Jack down-right toward the lower puffball. When the arrows appear, dodge right and keep moving clear of the purple ring. The charge follows the locked path. If the pulse catches the moving Cindermaw, stars appear over it until it gets back up. This earns a separate crossfire count. Neither companion actions nor the trick itself spend Jack’s streak.
 
 **Try both strikes.** Tap for one quick hit or hold for repeat attacks. Press the trigger once for a slower strike with a gold wind-up and two points of base damage. Roll after contact to cut the recovery short. Aim with the stick before you roll. Shared guard and enemy health use continuous red bars.
 

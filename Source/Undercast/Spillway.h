@@ -31,6 +31,12 @@ struct Spillway
         int MaxLife=Life;
         Point HitAt{};
         double Recoil=0;
+        Point Landing{};
+        void Interrupt(double Delay)
+        {
+            Pulse=std::max(Pulse,Delay);
+            Landing={};
+        }
         Point DrawAt() const
         {
             double U=Recoil/.105;
@@ -59,7 +65,11 @@ struct Spillway
     double Decoy=0;
     static bool Cap(int I) { return I==5 || I==6; }
     enum Chamber { Intake, Nursery, Scales, Confluence, Gallery } Zone=Gallery;
-    int Damage=0, BloomHits=0, Knockouts=0;
+    int Damage=0, Knockouts=0;
+    enum Pack { Mixed, Brutes, Runners } Hunters=Mixed;
+    int Baited=0, Scattered=0;
+    static constexpr double SporeTime=.65, Pounce=.24;
+    double Spores=0;
     enum Phase { Idle, Aiming, Charging, Down, Returning };
     Phase Rush=Idle;
     Point Lane, End, Impact;
@@ -92,7 +102,25 @@ struct Spillway
     }
     static Point To(Point A,Point B) { return {B.X-A.X,(B.Y-A.Y)/Depth}; }
     static double Gap(Point A,Point B) { return PumpRoom::Length(To(A,B)); }
-    static double Radius(int I) { return Cap(I) ? 169 : 132; }
+    double Radius(int I) const { return Cap(I) ? 169 : Hunters==Brutes ? 156 : Hunters==Runners ? 93 : 132; }
+    double Tell(int I) const { return Cap(I) ? Warning : Hunters==Brutes ? 1.32 : Hunters==Runners ? .76 : Warning; }
+    int HunterMask(bool InRange) const
+    {
+        int Mask=0;
+        for (int I=1; I<10; ++I)
+            if (!Cap(I) && Mobs[I].Life && (!InRange || Gap(Mobs[I].At,Mobs[5].At)<=Radius(5))) Mask|=1<<I;
+        return Mask;
+    }
+    // Remember the lure only for this windup. A human can roll clear,
+    // but the same living hunter still has to be there on release.
+    void TrackLure(bool Coop)
+    {
+        const auto& Fungus=Mobs[5];
+        if (!Fungus.Life || Fungus.Pulse>Warning) { Baited=0; return; }
+        bool Inside=Gap(Jack.At,Fungus.At)<=Radius(5) || (Coop && Gap(Cat.At,Fungus.At)<=Radius(5));
+        int InsideNow=HunterMask(true);
+        Baited=Inside ? InsideNow : Baited&InsideNow;
+    }
     static Point Walk(Point P,Point V,double D)
     {
         auto Start=P;
@@ -247,9 +275,8 @@ struct Spillway
         return Zone==Nursery ? Point{836.+Side*440,505} : Point{836.+Side*322,656};
     }
     double IslandRadius() const { return Zone==Nursery ? 83 : Zone==Confluence ? 105 : 0; }
-    // A handoff can leave Duchess on the far side of a raised sluice.
-    // Follow the nearer tangent until the straight route to her plate clears.
-    Point ToPlate(Point From,Point Target) const
+    // Follow the nearer tangent around a raised bed or sluice.
+    Point AroundIsland(Point From,Point Target) const
     {
         auto V=To(From,Target);
         auto Dir=PumpRoom::Unit(V);
@@ -310,11 +337,15 @@ struct Spillway
         for (int I=1; I<10; ++I)
         {
             auto& E=Mobs[I];
-            E.Heading={};
-            if (!E.Life || Cap(I) || E.Flash || E.Burst || E.Pulse<=Warning) continue;
+            if (!E.Landing.X) E.Heading={};
+            if (!E.Life || Cap(I) || E.Pulse<=Tell(I)) continue;
+            const auto& Mark=(I==2 || I==4 || I==8) ? Cat : Jack;
+            if ((Hunters==Brutes && std::min(Gap(E.At,Jack.At),Gap(E.At,Cat.At))>Radius(I)-10) ||
+                (Hunters==Runners && Gap(E.At,Mark.At)>225))
+                E.Pulse=std::max(E.Pulse,Tell(I)+Dt+.001);
+            if (E.Flash || E.Burst) continue;
             // Pursuers draw the pair forward. The second rank cuts across
             // their path, then commits to a fixed, interruptible windup.
-            const auto& Mark=(I==2 || I==4 || I==8) ? Cat : Jack;
             bool Bait=Decoy && Gap(E.At,EchoAt)<360;
             Point Goal=Bait ? EchoAt : Mark.At;
             if (!Bait && (I==3 || I==4 || I==9) && Gap(E.At,Goal)>153)
@@ -322,7 +353,8 @@ struct Spillway
                 Goal=Along(Goal,Mark.Look,64);
                 Goal=Along(Goal,{-Mark.Look.Y,Mark.Look.X},I==4 ? -105 : 105);
             }
-            Point V=Gap(E.At,Goal)>84 ? PumpRoom::Unit(To(E.At,Goal)) : Point{};
+            Point V=Zone==Nursery ? AroundIsland(E.At,Goal) : PumpRoom::Unit(To(E.At,Goal));
+            if (Gap(E.At,Goal)<=(Hunters==Runners ? 136 : 84)) V={};
             for (const auto& Other:Mobs)
             {
                 if (!Other.Life || &Other==&E) continue;
@@ -334,7 +366,8 @@ struct Spillway
             }
             if (PumpRoom::Length(V)<.16) continue;
             auto Dir=PumpRoom::Unit(V);
-            Point Next=Travel(E.At,Dir,Dt*(I>=7 ? 184 : 156));
+            double Speed=Hunters==Brutes ? 134 : Hunters==Runners ? 217 : I>=7 ? 184 : 156;
+            Point Next=Travel(E.At,Dir,Dt*Speed);
             if (Gap(E.At,Next)>.01) E.Heading=Dir;
             E.At=Next;
         }
@@ -545,7 +578,7 @@ struct Spillway
                 {
                     ++Links;
                     Together=.68;
-                    for (auto& Other : Mobs) Other.Pulse=std::max(Other.Pulse,2.);
+                    for (auto& Other : Mobs) Other.Interrupt(2.);
                 }
                 if (Team || &E==Mobs)
                 {
@@ -569,13 +602,13 @@ struct Spillway
                 if (StoryRoom && !Hearing && E.Life && &E!=Mobs && !Cap(int(&E-Mobs)))
                 {
                     // A third hit pushes the pack out of its surround. The
-                    // same shove can set up a jet or a Bellcap crossfire.
+                    // same shove can set up a jet or a puffball crossfire.
                     double Shove=Quake ? 170 : Bonus ? 120 : P.Power ? 86 : 38;
                     E.At=Travel(E.At,PumpRoom::Unit(V),Shove);
                 }
                 E.Last=Feline;
                 E.Flash=.46;
-                E.Pulse=std::max(E.Pulse,T.Stun);
+                E.Interrupt(T.Stun);
             }
             if (Live) P.Streak=Hit ? P.Streak+1 : 0;
             // One cue per swing. Taking damage later in this step can reset the streak.
@@ -589,6 +622,7 @@ struct Spillway
     {
         Paw=PawSound::Silent;
         Time+=Dt;
+        Spores=std::max(0.,Spores-Dt);
         for (auto& E:Mobs) E.Recoil=std::max(0.,E.Recoil-Dt);
         if (!StoryRoom)
             for (auto& E:Mobs)
@@ -609,7 +643,7 @@ struct Spillway
         if (!Coop && StoryRoom)
         {
             // Follow the same stair as Jack. Never volunteer to spend the
-            // charge or either Bellcap that the players may need for the plate.
+            // charge or either puffball that the players may need for the plate.
             Point Target=PursuingOrder ? Order : Jack.At;
             auto Above=[](Point P){return P.Y<274 || (P.X>1280 && P.Y<417);};
             if (Zone==Gallery && (Above(Cat.At) || Above(Target)))
@@ -640,7 +674,7 @@ struct Spillway
                 Two.Attack=Nearest<120;
             }
             if (Gap(Cat.At,Target)>((!PursuingOrder && Target.X==Jack.At.X && Target.Y==Jack.At.Y) ? 100 : 9))
-                Two.Stick=PursuingOrder && Zone==Confluence ? ToPlate(Cat.At,Target) : PumpRoom::Unit(To(Cat.At,Target));
+                Two.Stick=Zone==Nursery || (PursuingOrder && Zone==Confluence) ? AroundIsland(Cat.At,Target) : PumpRoom::Unit(To(Cat.At,Target));
         }
         else if (!Coop)
         {
@@ -658,6 +692,7 @@ struct Spillway
         Act(Cat,Two,4,Dt,Coop);
         if (!Live || Hearing) return;
         if (StoryRoom) Pursue(Dt);
+        if (Zone==Nursery) TrackLure(Coop);
         // Resolve the moving target at the instant each pulse lands, even
         // when both the charge and the pulse start in one long frame.
         while (Dt>0)
@@ -671,14 +706,37 @@ struct Spillway
                 if (!E.Life) continue;
                 E.Flash=std::max(0.,E.Flash-Step);
                 E.Burst=std::max(0.,E.Burst-Step);
+                if (Hunters==Runners && !Cap(I) && E.Pulse<=Tell(I)+Step)
+                {
+                    // Commit to one patch of ground. Never home in on a dodge
+                    // or cut through the stone bed to reach a target.
+                    if (!E.Landing.X)
+                    {
+                        Point Goal=(I%2 ? Jack : Cat).At;
+                        E.Heading=PumpRoom::Unit(To(E.At,Goal));
+                        E.Landing=E.At;
+                        for (double D=3; D<=std::min(180.,Gap(E.At,Goal)-55); D+=3)
+                        {
+                            Point Next=Along(E.At,E.Heading,D);
+                            if (!Floor(Next)) break;
+                            E.Landing=Next;
+                        }
+                    }
+                    if (E.Pulse<=Step) E.At=E.Landing;
+                    else if (E.Pulse-Step<Pounce)
+                        E.At=Along(E.At,To(E.At,E.Landing),1-(E.Pulse-Step)/std::min(E.Pulse,Pounce));
+                }
                 if (!I || (E.Pulse-=Step)>0) continue;
+                E.Landing={};
                 for (Player* P : {&Jack,&Cat})
                     if (!P->Dodge && Gap(P->At,E.At)<=Radius(I)) Hurt(*P,Coop);
-                if (Zone==Nursery && Cap(I) &&
-                    (Gap(Jack.At,E.At)<236 || (Coop && Gap(Cat.At,E.At)<236)))
+                if (Zone==Nursery && I==5)
                 {
-                    for (int J=1; J<10; ++J)
-                        if (!Cap(J) && Mobs[J].Life && Gap(E.At,Mobs[J].At)<=Radius(I)) ++BloomHits;
+                    bool Close=Gap(Jack.At,E.At)<236 || (Coop && Gap(Cat.At,E.At)<236);
+                    Scattered=HunterMask(true);
+                    if (!Close) Scattered&=Baited;
+                    Baited=0;
+                    Spores=SporeTime;
                 }
                 if (Cap(I) && Rush==Charging && Gap(Mobs[0].At,E.At)<=Radius(I))
                 {

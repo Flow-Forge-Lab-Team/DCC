@@ -13,13 +13,13 @@
         if (G.Notice && G.Last==Room::Finish) Hint=G.Preview ? TEXT("Pumps running   /   Return to the brass plate") : TEXT("Jack   +40 XP        Duchess   +40 XP");
         else if (G.Notice && (G.Last==Room::Wind || G.Last==Room::Pull)) Hint=TEXT("Line primed   /   The mechanism is latched");
         else if (G.Rush==G.Down) Hint=TEXT("Crossfire!");
-        const TCHAR* Rooms[]={TEXT("THE INTAKE"),TEXT("BELL GARDENS"),TEXT("COUNTERWEIGHTS"),
+        const TCHAR* Rooms[]={TEXT("THE INTAKE"),TEXT("MUSHROOM BEDS"),TEXT("COUNTERWEIGHTS"),
             TEXT("CONFLUENCE"),TEXT("PUMP GALLERY")};
         Text(Rooms[G.Zone],191,48,26,Gold);
         if (Approach)
         {
             const TCHAR* Tasks[]={TEXT("Draw two hunters into the water lane"),
-                TEXT("Catch hunters in the violet pulse"),TEXT("Lure a charge across the brass seal"),
+                TEXT("Lure hunters into the violet ring"),TEXT("Lure a charge across the brass seal"),
                 TEXT("Stand on both plates until they turn blue")};
             Goal=FString::Printf(TEXT("%d / 5     %s"),int(G.Zone)+1,Tasks[G.Zone]);
             Hint=FString::Printf(TEXT("Seal %d / 3     Or defeat the pack"),G.Seal+1);
@@ -31,14 +31,33 @@
                 else if (G.Caught()>=2) Goal=TEXT("Jet ready    /    Reach a glowing valve");
             }
             if (G.Zone==Room::Scales && G.Rush==G.Aiming) Hint=TEXT("Line up the charge with the seal, then dodge");
-            if (G.Zone==Room::Nursery) Hint=TEXT("Stay near the mushroom when it bursts, or fight");
             if (G.Zone==Room::Confluence && G.PursuingOrder && !Pair) Hint=TEXT("Duchess will take the blue mark    /    Hold the other plate");
-            if ((G.Zone==Room::Scales && !G.Mobs[0].Life) || (G.Zone==Room::Nursery && !G.Mobs[5].Life))
+            if (G.Zone==Room::Scales && !G.Mobs[0].Life)
             {
                 Goal=TEXT("Defeat the remaining hunters");
                 Hint=FString::Printf(TEXT("Seal %d / 3"),G.Seal+1);
             }
-            if (G.Interval)
+            if (G.Zone==Room::Nursery)
+            {
+                Hint=G.Baited ? TEXT("Get clear of the spores!") : TEXT("Dodge out when their paws glow    /    Or fight");
+                if (!G.Mobs[5].Life)
+                {
+                    Goal=TEXT("Puffball down");
+                    Hint=TEXT("Defeat the remaining hunters");
+                }
+                else if (!G.HunterMask(false))
+                {
+                    Goal=TEXT("Only the puffball remains");
+                    Hint=TEXT("Strike between bursts");
+                }
+                if (G.Interval || G.Choosing())
+                {
+                    Goal=G.Choosing() ? TEXT("Choose one mushroom bed") :
+                        G.Scattered ? TEXT("Hunters caught in the spores!") : TEXT("First pack defeated");
+                    Hint=TEXT("Left    3 brutes stomp      /      Right    4 runners leap");
+                }
+            }
+            else if (G.Interval)
             {
                 Goal=G.Clever ? TEXT("Seal broken    /    Tideglass secured on room clear") :
                     TEXT("Seal broken    /    The next pack is closing in");
@@ -54,7 +73,7 @@
         }
         else if (G.Live && (G.Mobs[5].Life || G.Mobs[6].Life))
         {
-            Goal=TEXT("5 / 5     Break the Bellcaps to unlock the plate");
+            Goal=TEXT("5 / 5     Break the puffballs to unlock the plate");
             Hint=G.Progress.Active(Bag) ? TEXT("Or dodge off the plate to leave a double") :
                 TEXT("Or let the violet pulse stun a charging beast on the plate");
         }
@@ -104,7 +123,8 @@
                 TEXT("Workshop   /   Recover crystal"),TEXT(""),TEXT("Release jet"),
                 TEXT("Continue together"),TEXT("Retry this room"),
                 G.Hearing ? TEXT("Send Duchess to the gold vent") : TEXT("Send Duchess to the other plate"),
-                TEXT("Face the Custodian"),TEXT("Replay audience report")};
+                TEXT("Face the Custodian"),TEXT("Replay audience report"),
+                TEXT("Stir the left bed    /    3 brutes"),TEXT("Stir the right bed    /    4 runners")};
             Hint=FString::Printf(TEXT("%s%s   %s"),Assist ? TEXT("Duchess   ") : TEXT(""),
                 Assist ? CatPad.A : Pad ? JackPad.A : TEXT("E"),Actions[Action]);
         }

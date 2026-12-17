@@ -49,7 +49,7 @@ struct PumpExercise
             if (E.Action==R::Warn && E.Timer<.20 && !N.DodgeWait)
             {
                 R::Point V=R::Unit(R::Delta(E.Pos,E.Target));
-                if (E.Type==R::Bellcap && R::Gap(N.Jack,E.Target)<R::Splash)
+                if (E.Type==R::Puffball && R::Gap(N.Jack,E.Target)<R::Splash)
                 {
                     HeadFor(E.Pos);
                     I.Dodge=true;

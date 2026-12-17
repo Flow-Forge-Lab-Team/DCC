@@ -24,7 +24,7 @@ During a [service passage](underworks.md#service-passage) attempt, the saved che
 
 ### The Underworks run
 
-Enter from the gallery checkpoint. Each completed approach room advances `gallery.rooms` (1–4). The next visit starts in the next room even if you left before walking to the arch. The five low bits of `gallery.badges` belong to the Intake, Bell Gardens, Counterweights, Confluence and Pump Gallery in order. A set bit awards one Tideglass and one extra point of maximum team guard. Zero values are omitted. The reader rejects awards ahead of your last clear and final-room facts in unfinished approaches.
+Enter from the gallery checkpoint. Each completed approach room advances `gallery.rooms` (1–4). The next visit starts in the next room even if you left before walking to the arch. The five low bits of `gallery.badges` belong to the Intake, Mushroom Beds, Counterweights, Confluence and Pump Gallery in order. A set bit awards one Tideglass and one extra point of maximum team guard. Zero values are omitted. The reader rejects awards ahead of your last clear and final-room facts in unfinished approaches.
 
 Room clears determine the available weapons. The optional `gallery.weapon` defaults to the sword. The reader rejects a selected or socketed weapon the player has yet to earn. Only the final room can add `gallery.pump` (primed or running), `gallery.echo` (loose, jacket, oilskin or a weapon name) and `gallery.discovery=pressure`. The optional `gallery.outcome` requires running pumps. It records `diverted` for three opened vents or `broken` for a damaged drive. With no outcome the Custodian still awaits. A completed report can be reopened at the brass plate.
 

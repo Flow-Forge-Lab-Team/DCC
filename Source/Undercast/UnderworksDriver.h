@@ -7,15 +7,23 @@ inline Spillway::Input DriveUnderworks(const PumpGallery& R,bool& Use,bool Comba
 {
     Spillway::Input I;
     Use=false;
+    auto Steer=[&](Spillway::Point P) {
+        return R.Zone==R.Nursery ? R.AroundIsland(R.Jack.At,P) : PumpRoom::Unit(R.To(R.Jack.At,P));
+    };
     auto Go=[&](Spillway::Point P,double Stop=20.) {
-        if (R.Gap(R.Jack.At,P)>Stop) I.Stick=PumpRoom::Unit(R.To(R.Jack.At,P));
+        if (R.Gap(R.Jack.At,P)>Stop) I.Stick=Steer(P);
     };
     if (R.Cleared)
     {
         Go(R.Arch);
         Use=R.Available(R.Jack.At,false)==R.Cross;
     }
-    else if (Combat)
+    else if (R.Choosing())
+    {
+        Go(R.Bed(R.Scout));
+        Use=R.Available(R.Jack.At,false)!=R.None;
+    }
+    else if (Combat || (R.Zone==R.Nursery && (!R.Mobs[5].Life || !R.HunterMask(false))))
     {
         double Near=2000;
         for (auto& E:R.Mobs)
@@ -24,7 +32,7 @@ inline Spillway::Input DriveUnderworks(const PumpGallery& R,bool& Use,bool Comba
             if (!R.CanTarget(E,false) && (R.Live || !E.Life)) continue;
             if (D>=Near) continue;
             Near=D;
-            I.Stick=PumpRoom::Unit(R.To(R.Jack.At,E.At));
+            I.Stick=Steer(E.At);
             I.Attack=D<116;
         }
     }

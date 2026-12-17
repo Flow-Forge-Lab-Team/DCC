@@ -1,20 +1,12 @@
         // World-space cues stay on the ground through zoom and HUD toggles.
-        if (G.IslandRadius()) for (int D:{-1,1})
+        if (G.Zone==G.Confluence) for (int D:{-1,1})
         {
             auto P=G.Island(D);
             float R=G.IslandRadius();
             Soft(P.X,P.Y+15,R*3,R*1.83f,Ink);
-            if (G.Zone==G.Nursery)
-            {
-                Detail(0,0,P.X,P.Y-23,R*2.22f,R*2);
-                Soft(P.X-17,P.Y-45,72,46,{.97,.15,.84,float(.34+.22*sin(G.Time*3))});
-            }
-            else
-            {
-                Detail(1,0,P.X,P.Y-8,R*2.1f,R*1.76f);
-                for(int J=0;J<10;++J)
-                    Soft(P.X+52*cos(G.Time*3+J*2.4),P.Y-12+27*sin(G.Time*3+J*2.4),16,8,{.41,1,1,.6});
-            }
+            Detail(1,0,P.X,P.Y-8,R*2.1f,R*1.76f);
+            for(int J=0;J<10;++J)
+                Soft(P.X+52*cos(G.Time*3+J*2.4),P.Y-12+27*sin(G.Time*3+J*2.4),16,8,{.41,1,1,.6});
         }
         // The last jet and the open doorway share the same frame.
         if (G.Zone==G.Intake && G.Spray)
@@ -90,6 +82,13 @@
                 Soft(X,701,125,79,{.18,.85,1,.64f*(1-T/.48f)});
             }
         }
+        if (G.Spores)
+        {
+            auto P=G.Mobs[5].At;
+            int F=std::min(23,int(24*(1-G.Spores/G.SporeTime)));
+            DrawTexture(DrillArt[20],X0+(P.X-224)*K,Y0+(P.Y-172)*K,448*K,304*K,
+                (F%6)/6.f,(F/6)/4.f,1.f/6,.25f);
+        }
         if (G.Cleared)
         {
             Soft(836,260,212,229,{1,.68,.16,.7f});
@@ -154,8 +153,11 @@
             for (int I=1;I<10;++I)
             {
                 auto& M=G.Mobs[I];
-                if (M.Life && !G.Cap(I) && G.Gap(M.At,P)<=G.Radius(5))
-                    Soft(M.At.X,M.At.Y,103,57,{.84,.31,1,.66f});
+                if (G.Baited&(1<<I))
+                {
+                    Soft(M.At.X,M.At.Y,123,80,{1,.31,.9,.97f});
+                    Ring(M.At.X,M.At.Y,39,4,{1,.79,1});
+                }
             }
             Ring(P.X,P.Y,G.Radius(5),3,{.84,.31,1,.8});
             for (int J=0; J<16; ++J)

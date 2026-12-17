@@ -45,35 +45,42 @@ The grate rises and the footbridge extends. The keeper calls out how you did it.
 
 ### Five rooms
 
-The keeper needs the lower houses drained. **Tab → G** at the title starts an isolated five-room preview. For the story, enter from the saved checkpoint after crossing the service passage. Each of the first four rooms has three seals. Move when ready. You can break each seal by defeating the pack or by using the room itself. The lit steps at the back open after the third seal. Either player can press **E** or **A** there to take both through.
+The keeper needs the lower houses drained. **Tab → G** at the title starts an isolated five-room preview. For the story, enter from the saved checkpoint after crossing the service passage. Move when ready. Fight the pack or use the room against it. The Intake, Counterweights and Confluence have three seals each. The Mushroom Beds have an opening fight and a choice of one last pack. Look for the lit steps at the back when the room is clear. Either player can press **E** or **A** there to take both through.
 
 | Room | What to watch | A clever win |
 | --- | --- | --- |
 | Intake | Blue rings count hunters in the water. The lane turns blue at two. | Follow the arrows to either valve, then the right one, then the left. Release the jet while at least two are in the lane for **Undertow**. |
-| Bell Gardens | The violet ring shows how far spores travel. Hunters inside glow violet at their feet. | Draw a hunter into the pulse and stay nearby as it bursts for **Spore Sport**. |
+| Mushroom Beds | Stand with a hunter inside the violet ring. Watch the puffball swell and the hunter’s paws light up. | Dodge out and leave the hunter inside for **Spore Sport**. After the first pack, either player can approach a glowing bed and press **E / A / ✕**. The left bed wakes three brutes with a wide stomp. On the right, four runners leap at fixed landing spots. Sidestep the orange circles. |
 | Counterweights | A large Cindermaw aims at the closer player and locks in the orange lane. | Line the charge up with the brass seal, then dodge aside for **Heavy Hitter**. |
 | Confluence | Sluices divide the lower floor. A full blue ring latches each plate. | Split up for **Perfect Balance**. In solo, stand on a plate and press **E / A / ✕** to send Duchess to the other. You can still hold them in sequence. |
 | Pump Gallery | The pumping line wakes ten creatures. | Give the plate a substitute for **Borrowed Weight**. |
 
-Use at least one room trick before finishing the third seal to earn that room’s achievement, an audience response and a Tideglass shard. Each shard adds one to the pair’s maximum guard. Damage to a human costs one point of guard. Computer-controlled Duchess cannot spend it or break Jack’s streak. Each seal restores up to two, and entering a room refills guard. At zero, **E** or **A** restarts only the current room.
+Use a trick at least once in a room to earn that room’s achievement, an audience response and a Tideglass shard. Each shard adds one to the pair’s maximum guard. Damage to a human costs one point of guard. Computer-controlled Duchess cannot spend it or break Jack’s streak. Clearing a pack restores up to two, and entering a room refills guard. At zero, **E** or **A** restarts only the current room.
 
 The smaller blue hunters close quickly while others cut across the pair’s path. Watch where the orange circles stop moving. Dodge out, interrupt the windup or have both players tag the same enemy for a team stun. Every third consecutive hit by either human does extra damage and pushes ordinary hunters further. Use that shove to put one in a jet.
 
-**First-visit playtest.** Time a mixed-skill pair from the Intake until water flows. The target is ten to fifteen minutes including exploration and retries. Record where each player discovers the trick, who calls the dodge, when someone loses sight of Duchess and any room that feels repetitive. At 60 Hz the scripted solo routes reach the fifth room in about 66 seconds using the tricks or 95 seconds using direct combat. Those runs know every solution and cannot validate the first-visit target.
+**First-visit playtest.** Start the preview with one experienced player and one newcomer on the same screen. Let the newcomer choose a character. Time from the first movement in the Intake until water flows. The target is ten to fifteen minutes including exploration and retries. Let the pair work out the tricks before offering hints.
+
+Record who notices the violet warning, whether they can tell which hunters it caught, who picks the next bed and how they expect those creatures to attack. Note lost sight of a character, repeated fights and time spent looking for the next objective separately. After the run, ask each player which decision turned a fight around. Swap roles and take the other bed on the second visit.
+
+If the pair continues to the Custodian, watch who draws the stamp to the vent. After two misses, note whether they swap roles on their own. If they get stuck, suggest that the other player draw the stamp and record that they needed a hint.
+
+**Scripted check.** With both players following known routes at 60 Hz, the pair restored water in about one minute. In a separate test with slower movement and delayed inputs for Duchess, all 112 runs reached the Custodian. Eight runs with a 550 ms delay stalled there. When Jack took over after two misses, all 112 finished. A first visit by two people is still needed to judge pace and discovery.
 
 #### Gameplay-scale review
 
-The left column is the [illustrated opening benchmark](art-direction.md#opening-visual-benchmark). All views are full-frame Mac gameplay captured with scripted input. The Intake shows both seats. The following rooms show Jack with the computer companion.
+The left column is the [illustrated opening benchmark](art-direction.md#opening-visual-benchmark). All views are full-frame Mac gameplay captured with scripted input. The Intake and the spore burst show both seats. The other captures show Jack with the computer companion.
 
 | Freight lift | Underworks |
 | --- | --- |
 | ![Opening gate and winch](night/Lift.png) | ![Intake with both players, valves and the first pack](underworks/RunIntake.jpg) |
 | ![Opening gate and winch](night/Lift.png) | ![Water clears the left horn and sweeps the nearer hunter first](underworks/IntakeJet.jpg) |
-| ![Opening gate and winch](night/Lift.png) | ![Bell Gardens with a Bellcap warning](underworks/RunNursery.jpg) |
+| ![Opening gate and winch](night/Lift.png) | ![A puffball warning in the Mushroom Beds](underworks/RunNursery.jpg) |
+| ![Opening gate and winch](night/Lift.png) | ![A puffball throws the hunters outward as the pair split up](underworks/SporeBurst.jpg) |
 | ![Opening gate and winch](night/Lift.png) | ![Counterweights with the Cindermaw lane locked](underworks/RunScales.jpg) |
 | ![Opening gate and winch](night/Lift.png) | ![Confluence with one plate latched](underworks/RunConfluence.jpg) |
 
-Keep the shared angle and the warmer doorway for the first playtest. The lit gate, machinery at the edges and cool floor carry over from the lift. There is more room for the pair to split here. The straight-on entrances and similarly shaped arenas make the rooms feel more alike than the original gallery. Compare the [first roll with and without player markers](motion-review.md#gameplay-scale-comparison). Check that a second player can call Duchess’s direction at couch distance. The [room-clear frame](underworks/RunCrossing.jpg) shows the audience response, achievement, guard increase and exit.
+Keep the shared angle and the warmer doorway for the first playtest. The lit gate, machinery at the edges and cool floor carry over from the lift. There is more room for the pair to split here. The straight-on entrances and similarly shaped arenas make the rooms feel more alike than the original gallery. Compare the [first roll with and without player markers](motion-review.md#gameplay-scale-comparison). Check that a second player can call Duchess’s direction at couch distance. The [room-clear frame](underworks/RunCrossing.jpg) shows the weapon, achievement, guard increase and exit.
 
 #### Intake jet
 
@@ -83,13 +90,19 @@ At the button press, the game counts the hunters with blue rings. With two or mo
 
 In the packaged Mac replay the bright foam leaves the bronze rim and the amber exit readable together. Keep the arc and the separate paths for hunters caught side by side. With markers hidden, pale fur can blend briefly with white spray. Check whether a second player can follow Duchess through the splash from the couch. The captures use scripted input and a fixed camera angle. They cannot establish controller latency or what a first-time player will notice.
 
+#### Mushroom Beds
+
+Let the source of each hazard give the room its sound and movement. Here the machinery recedes as the pair enter. The cap swells, pops and scatters seeds. The [spores](../Art/Rescue/SporePuff.png) spread from the cap. Hunters in reach lift as the wave reaches them. Survivors outside the burst flee on foot.
+
+Both player markers remain visible in the packaged warning. When several hunters close in, their health bars can cross the warning circles. Check whether the pair can still tell which way to roll without reading the hint. In the second capture the players split in opposite directions and the burst leaves both in view.
+
 ### Final room
 
 At the checkpoint you can change coats with **I** or **B**. Press **E** or **A** to resume in the next room. **R** or **Y** returns to the checkpoint. You keep the primed line, crystal, coat choice, discovery and completed repair. Each visit resets enemy positions and partial pressure.
 
 * **Read the floor.** Look for the brass pipe between the stalled drive and the big plate. If Duchess scouted, pull the chain from the upper walkway or the marked catch below. If you used the winch, turn the red wheel on the left. The first mechanism latches and ten creatures wake up.
 * **Take a detour.** Climb the stairs on the right. Either player can collect one echo crystal at the workshop. Choose a [weapon in the field kit](equipment.md#jacks-field-kit) for wider cuts or a radial power attack. For a double instead, interact as Jack away from the controls to fit it to his current coat. Dodge to leave the double. Only Jack can recover the crystal at the bench.
-* **Start the pumps.** Defeat both Bellcaps and stand on the brass plate until the blue ring fills. Either human can supply the weight. A hit interrupts your footing. Alternatively, draw the orange charge across the plate as the violet pulse lands and stand clear, or dodge off the plate with the crystal fitted. A double can attract the charge and hold the plate. Restoring drainage pays 40 XP to each contestant once, even with creatures still standing.
+* **Start the pumps.** Defeat both puffballs and stand on the brass plate until the blue ring fills. Either human can supply the weight. A hit interrupts your footing. Alternatively, draw the orange charge across the plate as the violet pulse lands and stand clear, or dodge off the plate with the crystal fitted. A double can attract the charge and hold the plate. Restoring drainage pays 40 XP to each contestant once, even with creatures still standing.
 * **Share the room.** Press **J** to switch one connected controller between Jack and Duchess. Jack stays on the keyboard when player two takes over. With two pads, press **Menu** on the second to join or leave. Disconnecting it returns Duchess to the computer. Both players move, strike and dodge independently in the same 36° view. The [controls](../README.md#the-pump-gallery) follow the connected device.
 
 The [five original studies](pump-gallery/README.md) set the visual target. The playable room uses the same paintings, smaller Duchess, articulated pose sheets and a shared camera. A first visit with a mixed-skill pair is still needed to measure pace, recognition of the charge and legibility at couch distance.

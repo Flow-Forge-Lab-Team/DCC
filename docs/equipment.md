@@ -39,7 +39,7 @@ The keeper lends Jack a sword on the way into the Intake. Clearing each of the f
 | --- | --- | --- |
 | Sword | Meeting the keeper | A longer, wider cut with a short recovery |
 | Mace | Intake | Power hits all around Jack and shoves ordinary hunters away |
-| Greatsword | Bell Gardens | The longest cut, with a wider arc |
+| Greatsword | Mushroom Beds | The longest cut, with a wider arc |
 | Warhammer | Counterweights | The same radial power hit with a longer stun |
 
 Find the crystal upstairs in the Pump Gallery. With a loose crystal, **G / RT / R2** in the kit fits it to the weapon on the right and equips it. For a coat instead, close the kit, step away from the machinery and interact. Roll to leave a double that can draw a charge or weigh down a plate. Jack puts on his jacket if he has no coat on.

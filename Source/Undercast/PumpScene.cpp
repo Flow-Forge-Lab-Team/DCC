@@ -38,9 +38,14 @@ void ASnowWalker::StartMachinery()
 
 bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Keys)
 {
-    // A partner can take the stairs while water is still running.
+    // Check both exits and menu shortcuts. Keep the pump in the distance
+    // among the mushrooms so the puffball is audible through a roll.
+    auto InBeds=[&]{ return InDrill && Drill.Zone==Spillway::Nursery; };
+    const bool WasInBeds=InBeds();
     ON_SCOPE_EXIT
     {
+        if (Machinery && InBeds()!=WasInBeds) Machinery->AdjustVolume(.38f,InBeds() ? .36f : 1.f);
+        // A partner can take the stairs while water is still running.
         if (IsValid(JetAudio))
         {
             if (!InDrill || !Drill.Spray)
