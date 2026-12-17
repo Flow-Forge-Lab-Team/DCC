@@ -39,6 +39,32 @@ static void TestRecovery()
     assert(Move(0)==0);
     Jack.At={1156,500};
     assert(Move(1,true)==0 && !Jack.Running);
+    // On the last recovery step the stick can already be moving Jack.
+    // A fresh attack in the buffer should go straight through guard.
+    auto Finish=[](double X, double Stick, bool Repeat, int Weapon=0, bool Power=false, double Dt=.016) {
+        S Room;
+        auto& P=Room.Jack;
+        P.At={X,500};
+        Room.Act(P,{{1,0},!Power,false,Power},Weapon,Dt,false);
+        for (int I=0; I<90 && P.Strike; ++I)
+            Room.Act(P,{{Stick,0},Repeat},Weapon,Dt,false);
+        assert(!P.Strike);
+        return Room;
+    };
+    S Forward=Finish(578,1,false);
+    auto& Out=Forward.Jack;
+    assert(Out.At.X>578 && S::JackPose(Out,0)-S::JackIdle(Out.Look)>=6);
+    auto Last=Out.Stride;
+    Forward.Act(Out,{{1,0}},0,.016,false);
+    assert(Out.Running && std::abs(Out.Stride-Last-.016*S::WalkSpeed/154)<1.e-8);
+    assert(!Finish(578,0,false).Jack.Running);
+    assert(!Finish(1156,1,false).Jack.Running);
+    assert(!Finish(578,1,true).Jack.Running);
+    // The power mace ends on a 30 Hz boundary, within floating point error.
+    auto Heavy=Finish(578,1,false,1,true,1./30);
+    auto T=S::Swing(1,true);
+    assert(Heavy.Jack.Running && !Finish(1156,1,false,1,true,1./30).Jack.Running);
+    assert(std::abs(Heavy.Jack.At.X-578-.70*S::WalkSpeed*.64*(T.End-T.Contact))<1.e-8);
     assert(PumpRoom::RollTravel(.2*PumpRoom::DodgeTime)>.99);
     for (int Gear=0;Gear<4;++Gear)
     {
