@@ -14,6 +14,8 @@ struct Spillway
         int Streak=0;
         double Grace=0;
         bool Running=false, Power=false, QueuedPower=false;
+        Point RollAim{};
+        bool RollQueued=false;
     };
     static constexpr int PracticeLife=6;
     struct Mob
@@ -24,6 +26,13 @@ struct Spillway
         Point Heading{};
         double Fading=0, Respawn=0;
         int MaxLife=Life;
+        Point HitAt{};
+        double Recoil=0;
+        Point DrawAt() const
+        {
+            double U=Recoil/.105;
+            return {At.X+(HitAt.X-At.X)*U*U,At.Y+(HitAt.Y-At.Y)*U*U};
+        }
     };
     struct Take { double Contact, End, Reach, Cone, Stun; };
     // Atlas order is sword, mace, greatsword, warhammer, Duchess.
@@ -52,8 +61,12 @@ struct Spillway
     Phase Rush=Idle;
     Point Lane, End, Impact;
     int Gear=0, Pending=0, Links=0, Tricks=0;
+    int Unlocked=4, Socket=-1;
+    bool PursuingOrder=false, Hearing=false;
+    Point Order{};
+    bool Infused() const { return Socket==Gear; }
     double Time=0, Together=0, Elapsed=0;
-    bool Hidden=false, Contact=false, Connected=false;
+    bool Hidden=false, Contact=false, Connected=false, Landed=false;
 
     static int Bearing(Point V)
     {
@@ -108,9 +121,38 @@ struct Spillway
             X<510 ? 497.+(510-X)*.39 : X<608 ? 467. : X<706 ? 397. : 0.);
         return X>=268 && X<=1448 && Y>=Back && Y<=std::min({750.,546+.36*X,1470-.685*X});
     }
+    // Raised mushroom beds and the mouths of two sluices split the flanks.
+    Point Island(int Side) const
+    {
+        return Zone==Nursery ? Point{836.+Side*440,505} : Point{836.+Side*322,656};
+    }
+    double IslandRadius() const { return Zone==Nursery ? 83 : Zone==Confluence ? 105 : 0; }
+    // A handoff can leave Duchess on the far side of a raised sluice.
+    // Follow the nearer tangent until the straight route to her plate clears.
+    Point ToPlate(Point From,Point Target) const
+    {
+        auto V=To(From,Target);
+        auto Dir=PumpRoom::Unit(V);
+        for (int Side:{-1,1})
+        {
+            auto C=To(From,Island(Side));
+            double D=PumpRoom::Length(C), R=IslandRadius()+2;
+            double Ahead=PumpRoom::Dot(C,Dir);
+            if (Ahead<=0 || Ahead>=PumpRoom::Length(V) || D*D-Ahead*Ahead>=R*R) continue;
+            auto N=PumpRoom::Unit(C);
+            Point T{-N.Y,N.X};
+            double Across=std::min(1.,R/D);
+            double In=D<R ? -.12 : std::sqrt(1-Across*Across);
+            if (PumpRoom::Dot(T,V)<0) Across=-Across;
+            return PumpRoom::Unit({In*N.X+Across*T.X,In*N.Y+Across*T.Y});
+        }
+        return Dir;
+    }
     bool Floor(Point P) const
     {
         if (Zone==Gallery) return Deck(P);
+        if (IslandRadius())
+            for (int D:{-1,1}) if (Gap(P,Island(D))<IslandRadius()) return false;
         double Side=std::abs(P.X-836);
         return Side<=565 && P.Y>=std::max(304.,191+.39*Side) && P.Y<=std::min(778.,976-.53*Side);
     }
@@ -226,6 +268,7 @@ struct Spillway
     bool CanTarget(const Mob& E,bool Companion) const
     {
         if (!Live || E.Life==0) return false;
+        if (Hearing) return !Companion;
         // Keep the leader's finishing blow for a player. Otherwise the
         // companion can clear a whole intake wave while the human idles.
         if (Companion && Zone!=Gallery && &E==&Mobs[1] && E.Life==1) return false;
@@ -250,13 +293,23 @@ struct Spillway
         if (I.Attack) P.Buffer=.12;
         else if (P.Strike || P.Dodge) P.Buffer=std::max(0.,P.Buffer-Dt);
         P.Running=false;
-        if (I.Dodge && !P.Rest && (!P.Strike || P.Strike>=Current.Contact))
+        // Store the direction at the press. Don't steal contact from a swing
+        // and don't turn an early dodge or an expired cooldown into a repeat.
+        if (!Feline && I.Dodge && !P.Rest && P.Strike && P.Strike<Current.Contact &&
+            Current.Contact-P.Strike<=.09)
+        {
+            P.RollQueued=true;
+            P.RollAim=Speed>0 ? Dir : P.Look;
+        }
+        if ((I.Dodge || P.RollQueued) && !P.Rest && (!P.Strike || P.Strike>=Current.Contact))
         {
             P.Strike=P.Buffer=0;
             P.Rest=.85;
             P.Power=P.QueuedPower=false;
             P.Dodge=Feline ? DodgeTime : PumpRoom::DodgeTime;
-            if (Speed>0) P.Look=Dir;
+            if (!I.Dodge) P.Look=P.RollAim;
+            else if (Speed>0) P.Look=Dir;
+            P.RollQueued=false;
         }
         if (P.Dodge)
         {
@@ -289,6 +342,17 @@ struct Spillway
             P.Buffer=0;
         }
         const auto T=Swing(Kind,P.Power);
+        if (!Feline && Speed && !P.RollQueued)
+        {
+            double Release=T.Contact+.36*(T.End-T.Contact);
+            double Slide=std::min(T.End,P.Strike)-std::max(Release,Was);
+            if (Slide>0)
+            {
+                auto Next=Travel(P.At,Dir,Speed*Slide*WalkSpeed*.70);
+                P.Distance+=Gap(P.At,Next);
+                P.At=Next;
+            }
+        }
         if (Feline && Was<T.Contact)
         {
             double Travel=315*std::min(Dt,T.Contact-Was);
@@ -309,8 +373,14 @@ struct Spillway
                 if (!CanTarget(E,Feline && !Coop)) continue;
                 auto V=To(P.At,E.At);
                 double D=PumpRoom::Length(V);
-                if (D>T.Reach || (D>40 && PumpRoom::Dot(V,P.Look)<D*T.Cone)) continue;
+                bool Edge=!Feline && Infused() && !(Kind%2);
+                bool Quake=!Feline && Infused() && Kind%2 && P.Power;
+                double Reach=Quake ? 224 : T.Reach+(Edge ? 60 : 0);
+                double Cone=Quake ? -1.01 : Edge ? -.22 : T.Cone;
+                if (D>Reach || (D>40 && PumpRoom::Dot(V,P.Look)<D*Cone)) continue;
                 Hit=true;
+                E.HitAt=E.At;
+                E.Recoil=.105;
                 // Two humans tagging the same target earn an interrupt together.
                 bool Team=Coop && E.Flash>0 && E.Last==int(!Feline);
                 if (Team)
@@ -332,11 +402,11 @@ struct Spillway
                     if (&E==Mobs) Rush=Idle;
                     if (!StoryRoom) { E.Respawn=2.8; ++Knockouts; }
                 }
-                if (StoryRoom && E.Life && &E!=Mobs && !Cap(int(&E-Mobs)))
+                if (StoryRoom && !Hearing && E.Life && &E!=Mobs && !Cap(int(&E-Mobs)))
                 {
                     // A third hit pushes the pack out of its surround. The
                     // same shove can set up a jet or a Bellcap crossfire.
-                    double Shove=Bonus ? 120 : P.Power ? 86 : 38;
+                    double Shove=Quake ? 170 : Bonus ? 120 : P.Power ? 86 : 38;
                     E.At=Travel(E.At,PumpRoom::Unit(V),Shove);
                 }
                 E.Last=Feline;
@@ -344,13 +414,14 @@ struct Spillway
                 E.Pulse=std::max(E.Pulse,T.Stun);
             }
             if (Live) P.Streak=Hit ? P.Streak+1 : 0;
-            if (!Feline) { Contact=true; Connected=Hit; }
+            if (!Feline) { Contact=true; Landed=Connected=Hit; }
         }
         if (P.Strike>=T.End) P.Strike=0;
     }
     void Advance(double Dt,Input One,Input Two,bool Coop)
     {
         Time+=Dt;
+        for (auto& E:Mobs) E.Recoil=std::max(0.,E.Recoil-Dt);
         if (!StoryRoom)
             for (auto& E:Mobs)
             {
@@ -362,17 +433,18 @@ struct Spillway
         Together=std::max(0.,Together-Dt);
         if (!Jack.Strike && !Jack.Dodge)
         {
-            Gear=(Gear+Pending+4)%4;
+            Gear=(Gear+Pending+Unlocked)%Unlocked;
             Pending=0;
         }
         Act(Jack,One,Gear,Dt,Coop);
+        if (!Coop) Two={};
         if (!Coop && StoryRoom)
         {
             // Follow the same stair as Jack. Never volunteer to spend the
             // charge or either Bellcap that the players may need for the plate.
-            Point Target=Jack.At;
+            Point Target=PursuingOrder ? Order : Jack.At;
             auto Above=[](Point P){return P.Y<274 || (P.X>1280 && P.Y<417);};
-            if (Zone==Gallery && (Above(Cat.At) || Above(Jack.At)))
+            if (Zone==Gallery && (Above(Cat.At) || Above(Target)))
             {
                 // A direct line across the water would strand her at the rail.
                 auto Clear=[&](Point B) {
@@ -381,14 +453,14 @@ struct Spillway
                         if (!Deck(Along(Cat.At,V,D))) return false;
                     return true;
                 };
-                if (!Clear(Jack.At))
+                if (!Clear(Target))
                 {
                     Point Bottom{1357,439}, Top{1450,228};
-                    if (Jack.At.Y<Cat.At.Y) Target=Clear(Top) ? Top : Bottom;
+                    if (Target.Y<Cat.At.Y) Target=Clear(Top) ? Top : Bottom;
                     else Target=Clear(Bottom) ? Bottom : Top;
                 }
             }
-            else if (Live)
+            else if (Live && !PursuingOrder)
             {
                 double Nearest=225;
                 for (auto& E:Mobs)
@@ -399,8 +471,8 @@ struct Spillway
                     }
                 Two.Attack=Nearest<120;
             }
-            if (Gap(Cat.At,Target)>((Target.X==Jack.At.X && Target.Y==Jack.At.Y) ? 100 : 8))
-                Two.Stick=PumpRoom::Unit(To(Cat.At,Target));
+            if (Gap(Cat.At,Target)>((!PursuingOrder && Target.X==Jack.At.X && Target.Y==Jack.At.Y) ? 100 : 9))
+                Two.Stick=PursuingOrder && Zone==Confluence ? ToPlate(Cat.At,Target) : PumpRoom::Unit(To(Cat.At,Target));
         }
         else if (!Coop)
         {
@@ -416,7 +488,7 @@ struct Spillway
             }
         }
         Act(Cat,Two,4,Dt,Coop);
-        if (!Live) return;
+        if (!Live || Hearing) return;
         if (StoryRoom) Pursue(Dt);
         // Resolve the moving target at the instant each pulse lands, even
         // when both the charge and the pulse start in one long frame.

@@ -159,6 +159,12 @@ if [[ ${1:-} == --test ]]; then
           grep -Fx 'gallery.pump=running' "$slot"
           grep -Fx 'gallery.rooms=4' "$slot"
           grep -Fx 'gallery.badges=31' "$slot"
+          if [[ $stop == landing ]]; then
+            grep -Fx 'gallery.outcome=diverted' "$slot"
+          else
+            grep -Fx 'gallery.outcome=broken' "$slot"
+            grep -Fx 'gallery.echo=warhammer' "$slot"
+          fi
         fi
       done
     fi

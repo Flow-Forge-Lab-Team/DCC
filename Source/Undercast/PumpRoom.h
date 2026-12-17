@@ -26,10 +26,12 @@ struct PumpRoom
     // feet for recovery. Integrate the difference to handle uneven frames.
     static double RollTravel(double Left)
     {
-        double U=std::clamp(1-Left/DodgeTime,0.,.95);
-        if (U<.15) return U*U/.225;
-        if (U<.70) return (U-.075)/.75;
-        return 1-(.95-U)*(.95-U)/.375;
+        // The rig plants on pose 16. Ease out into that pose rather than
+        // sliding forward through the last three frames of recovery.
+        double U=std::clamp(1-Left/DodgeTime,0.,.82);
+        if (U<.15) return U*U/(.30*.675);
+        if (U<.68) return (U-.075)/.675;
+        return 1-(.82-U)*(.82-U)/(.28*.675);
     }
     static int RollFrame(double Left) { return std::clamp(int(20*(1-Left/DodgeTime)),0,19); }
     // Presentation only. Nothing in the rules reads these timers.

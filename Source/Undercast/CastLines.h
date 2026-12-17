@@ -10,6 +10,13 @@ struct CastLine
 // A spoken line and its subtitle always travel together.
 namespace NightCast
 {
+    inline constexpr CastLine Gifts{"VCGifts","Here. Take my sword. Anything else you find down there, you keep.","Keeper"};
+    inline constexpr CastLine Bailiff{"VCBailiff","Unauthorized repairs detected. The Custodian will now remove the obstruction.","Service"};
+    inline constexpr CastLine Cistern{"VCCistern","Jack! Those brass covers. Make him stamp his own machinery.","Duchess"};
+    inline constexpr CastLine Flow{"VCFlow","Hear that? Water in the pipes, and not a bucket on the stairs.","Keeper"};
+    inline constexpr CastLine Crank{"VCCrank","The houses are dry. We'll take turns on the hand crank till morning.","Keeper"};
+    inline constexpr CastLine Viewers{"VCViewers","Forty-eight thousand people watched me do that?","Jack"};
+    inline constexpr CastLine Crown{"VCCrown","Fourteen million? Oh, good. Someone must have told my groomer.","Duchess"};
     inline constexpr CastLine Wake{"VCWake",
         "Duchess? What did you knock over this time?","Jack"};
     inline constexpr CastLine Lift{"VCLift",

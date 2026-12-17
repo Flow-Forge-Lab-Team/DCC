@@ -88,7 +88,7 @@ struct ChapterCheckpoint
             || (PassageBy!=Q::Scouted && PassageBy!=Q::Bypassed))) return false;
         if ((Reward!=Oilskin::Pending && PassageBy==Q::Blocked)
             || (Reward==Oilskin::Worn && Jacket)) return false;
-        if (Drain.Rooms<0 || Drain.Rooms>4 ||
+        if (Drain.Rooms<0 || Drain.Rooms>4 || !Drain.ValidKit() ||
             (Drain.Rooms<4 && (Drain.Stage!=Drainage::Cold || Drain.Gem!=Drainage::Missing)) ||
             Drain.Badges<0 || Drain.Badges>=(1<<(Drain.Rooms+(Drain.Stage==Drainage::Running))) ||
             (PassageBy==Q::Blocked && Drain!=Drainage{}) ||
@@ -157,14 +157,18 @@ struct ChapterCheckpoint
         }
         if (Drain.Rooms) Out += "\ngallery.rooms="+std::to_string(Drain.Rooms);
         if (Drain.Badges) Out += "\ngallery.badges="+std::to_string(Drain.Badges);
+        if (Drain.Weapon) Out += std::string("\ngallery.weapon=")+Drainage::Weapons[Drain.Weapon];
         if (Drain.Stage!=Drainage::Cold)
             Out += Drain.Stage==Drainage::Primed ? "\ngallery.pump=primed" : "\ngallery.pump=running";
         if (Drain.Gem!=Drainage::Missing)
         {
             Out += "\ngallery.echo=";
-            Out += Drain.Gem==Drainage::Loose ? "loose" : Drain.Gem==Drainage::Jacket ? "jacket" : "oilskin";
+            Out += Drain.Mounted()>=0 ? Drainage::Weapons[Drain.Mounted()] :
+                Drain.Gem==Drainage::Loose ? "loose" : Drain.Gem==Drainage::Jacket ? "jacket" : "oilskin";
         }
         if (Drain.Learned) Out += "\ngallery.discovery=pressure";
+        if (Drain.Result!=Drainage::Pending)
+            Out += Drain.Result==Drainage::Diverted ? "\ngallery.outcome=diverted" : "\ngallery.outcome=broken";
         Out += "\nend\n";
         return Out;
     }
@@ -194,7 +198,8 @@ struct ChapterCheckpoint
                           KRescue = KPlace << 1, KRoute = KRescue << 1, KClues = KRoute << 1, KPassage = KClues << 1,
                           KOilskin = KPassage << 1, KPump = KOilskin << 1,
                           KGem = KPump << 1, KDiscovery = KGem << 1,
-                          KRooms = KDiscovery << 1, KBadges = KRooms << 1 };
+                          KRooms = KDiscovery << 1, KBadges = KRooms << 1,
+                          KWeapon = KBadges << 1, KOutcome = KWeapon << 1 };
         constexpr unsigned All = KChapter | KPlace | KRescue | KRoute | ((1u << std::size(Flags)) - 1);
         unsigned Keys = 0;
         std::string_view Body = Text.substr(HeadEnd + 1, Text.size() - HeadEnd - Trailer.size());
@@ -261,10 +266,25 @@ struct ChapterCheckpoint
                 else if (Value=="running") C.Drain.Stage=Drainage::Running;
                 else Bad=E::OutOfRange;
             }
-            else if (Key == "gallery.echo")
+            else if (Key=="gallery.outcome")
             {
-                Bit = KGem;
-                if (Value=="loose") C.Drain.Gem=Drainage::Loose;
+                Bit=KOutcome;
+                if (Value=="diverted") C.Drain.Result=Drainage::Diverted;
+                else if (Value=="broken") C.Drain.Result=Drainage::Broken;
+                else Bad=E::OutOfRange;
+            }
+            else if (Key == "gallery.echo" || Key == "gallery.weapon")
+            {
+                Bit = Key=="gallery.echo" ? KGem : KWeapon;
+                int W=0;
+                while (W<4 && Value!=Drainage::Weapons[W]) ++W;
+                if (Bit==KWeapon)
+                {
+                    if (W==4) Bad=E::OutOfRange;
+                    else C.Drain.Weapon=W;
+                }
+                else if (W<4) C.Drain.Gem=Drainage::Crystal(Drainage::Sword+W);
+                else if (Value=="loose") C.Drain.Gem=Drainage::Loose;
                 else if (Value=="jacket") C.Drain.Gem=Drainage::Jacket;
                 else if (Value=="oilskin") C.Drain.Gem=Drainage::Oilskin;
                 else Bad=E::OutOfRange;
@@ -296,6 +316,7 @@ struct ChapterCheckpoint
             Keys |= Bit;
         }
         if ((Keys & All) != All) return E::Malformed;
+        if ((Keys & KWeapon) && C.PassageBy==Q::Blocked) return E::Inconsistent;
         // Earlier v2 saves reached the gallery directly. A pump or workshop
         // fact is proof they got there, even without an approach record.
         if (!(Keys & (KRooms|KBadges)) && (Keys & (KPump|KGem))) C.Drain.Rooms=4;

@@ -26,7 +26,9 @@ During a [service passage](underworks.md#service-passage) attempt, the saved che
 
 Enter from the gallery checkpoint. Each completed approach room advances `gallery.rooms` (1–4). The next visit starts in the next room even if you left before walking to the arch. The five low bits of `gallery.badges` belong to the Intake, Bell Gardens, Counterweights, Confluence and Pump Gallery in order. A set bit awards one Tideglass and one extra point of maximum team guard. Zero values are omitted. The reader rejects awards ahead of your last clear and final-room facts in unfinished approaches.
 
-Only the finale can add `gallery.pump` (primed or running), `gallery.echo` (loose, jacket or oilskin) and `gallery.discovery=pressure`. Earlier version 2 records with a pump or crystal and no room record resume in the final room. Older unprimed visits with no crystal have no way to distinguish them from a new arrival and begin at the Intake. XP comes from the saved pump state once. Enemy positions, guard damage, partial seals, charge direction, temporary doubles, player assignments and streaks reset on entry. **Tab → G** uses separate progress and equipment.
+Room clears determine the available weapons. The optional `gallery.weapon` defaults to the sword. The reader rejects a selected or socketed weapon the player has yet to earn. Only the final room can add `gallery.pump` (primed or running), `gallery.echo` (loose, jacket, oilskin or a weapon name) and `gallery.discovery=pressure`. The optional `gallery.outcome` requires running pumps. It records `diverted` for three opened vents or `broken` for a damaged drive. With no outcome the Custodian still awaits. A completed report can be reopened at the brass plate.
+
+Earlier version 2 records with a pump or crystal and no room record resume in the final room. Older unprimed visits with no crystal begin at the Intake. XP comes from the saved pump state once. Boss phases, enemy positions, guard damage, partial seals, charge direction, temporary doubles, player assignments and streaks reset on entry. **Tab → G** uses separate progress and equipment.
 
 ## Recover a save
 

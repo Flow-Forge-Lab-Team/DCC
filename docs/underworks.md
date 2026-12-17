@@ -52,14 +52,14 @@ The keeper needs the lower houses drained. **Tab → G** at the title starts an 
 | Intake | The striped lane changes angle. Its lines turn blue when two hunters are in range. | Use a glowing valve while they’re still in the lane for **Undertow**. |
 | Bell Gardens | The violet ring shows how far spores travel. | Draw a hunter into the pulse and stay nearby as it bursts for **Spore Sport**. |
 | Counterweights | A large Cindermaw aims at the closer player and locks in the orange lane. | Line the charge up with the brass seal, then dodge aside for **Heavy Hitter**. |
-| Confluence | A full blue ring latches each plate. | Split up or hold the plates one after the other for **Perfect Balance**. |
+| Confluence | Sluices divide the lower floor. A full blue ring latches each plate. | Split up for **Perfect Balance**. In solo, stand on a plate and press **E / A / ✕** to send Duchess to the other. You can still hold them in sequence. |
 | Pump Gallery | The pumping line wakes ten creatures. | Give the plate a substitute for **Borrowed Weight**. |
 
 Use at least one room trick before finishing the third seal to earn that room’s achievement, an audience response and a Tideglass shard. Each shard adds one to the pair’s maximum guard. Damage to a human costs one point of guard. Computer-controlled Duchess cannot spend it or break Jack’s streak. Each seal restores up to two, and entering a room refills guard. At zero, **E** or **A** restarts only the current room.
 
 The smaller blue hunters close quickly while others cut across the pair’s path. Watch where the orange circles stop moving. Dodge out, interrupt the windup or have both players tag the same enemy for a team stun. Every third consecutive hit by either human does extra damage and pushes ordinary hunters further. Use that shove to put one in a jet.
 
-**First-visit playtest.** Time a mixed-skill pair from the Intake until water flows. The target is ten to fifteen minutes including exploration and retries. Record where each player discovers the trick, who calls the dodge, when someone loses sight of Duchess and any room that feels repetitive. At 60 Hz the scripted solo routes reach the fifth room in about 75 seconds using the tricks or 122 seconds using direct combat. Those runs know every solution and cannot validate the first-visit target.
+**First-visit playtest.** Time a mixed-skill pair from the Intake until water flows. The target is ten to fifteen minutes including exploration and retries. Record where each player discovers the trick, who calls the dodge, when someone loses sight of Duchess and any room that feels repetitive. At 60 Hz the scripted solo routes reach the fifth room in about 66 seconds using the tricks or 95 seconds using direct combat. Those runs know every solution and cannot validate the first-visit target.
 
 #### Gameplay-scale review
 
@@ -79,11 +79,22 @@ Keep the shared angle and the warmer doorway for the first playtest. The lit gat
 At the checkpoint you can change coats with **I** or **B**. Press **E** or **A** to resume in the next room. **R** or **Y** returns to the checkpoint. You keep the primed line, crystal, coat choice, discovery and completed repair. Each visit resets enemy positions and partial pressure.
 
 * **Read the floor.** Look for the brass pipe between the stalled drive and the big plate. If Duchess scouted, pull the chain from the upper walkway or the marked catch below. If you used the winch, turn the red wheel on the left. The first mechanism latches and ten creatures wake up.
-* **Take a detour.** Climb the stairs on the right. Either player can collect one echo crystal at the workshop. With Jack, press **E** or **A** away from other controls to fit it to his current coat. He puts on the winter jacket if necessary. Dodge to leave a double. The crystal stays with that coat until Jack recovers it at the bench. The coat never wears out.
+* **Take a detour.** Climb the stairs on the right. Either player can collect one echo crystal at the workshop. Choose a [weapon in the field kit](equipment.md#jacks-field-kit) for wider cuts or a radial power attack. For a double instead, interact as Jack away from the controls to fit it to his current coat. Dodge to leave the double. Only Jack can recover the crystal at the bench.
 * **Start the pumps.** Defeat both Bellcaps and stand on the brass plate until the blue ring fills. Either human can supply the weight. A hit interrupts your footing. Alternatively, draw the orange charge across the plate as the violet pulse lands and stand clear, or dodge off the plate with the crystal fitted. A double can attract the charge and hold the plate. Restoring drainage pays 40 XP to each contestant once, even with creatures still standing.
 * **Share the room.** Press **J** to switch one connected controller between Jack and Duchess. Jack stays on the keyboard when player two takes over. With two pads, press **Menu** on the second to join or leave. Disconnecting it returns Duchess to the computer. Both players move, strike and dodge independently in the same 36° view. The [controls](../README.md#the-pump-gallery) follow the connected device.
 
 The [five original studies](pump-gallery/README.md) set the visual target. The playable room uses the same paintings, smaller Duchess, articulated pose sheets and a shared camera. A first visit with a mixed-skill pair is still needed to measure pace, recognition of the charge and legibility at couch distance.
+
+### The Custodian
+
+Once water flows, interact at the brass plate. The Custodian moves to a new station for each phase. A red ring stops following you once the machine commits. The white ring counts down to impact. Roll out as it closes. The second phase adds a blast around the machine. The third adds another target and shortens the warning.
+
+* **Turn the machine against itself.** Lure the stamp to the gold vent marked with an arrow, then move clear. Either player can draw it. In solo, stand on the blue plate and interact before the red warning to send Duchess to the vent. Call her again when the vent moves. Three opened vents leave the pumps running unattended.
+* **Break the drive.** Attack the Custodian between stamps. You can change tactics in any phase. If even one phase ends by damage, the lower houses stay dry but the neighbors must turn the crank overnight.
+
+On defeat, interact to restart the fight with the repaired pumps and your equipment. After victory, advance the keeper’s message and both audience pages with **E / A / ✕**. Interact at the plate again to replay the report. Sponsor offers are a story tease. The preview leaves the story save untouched.
+
+The [Custodian](../Art/Rescue/Custodian.png), [floor props](../Art/Rescue/GalleryDetails.png) and [report frame](../Art/Rescue/Broadcast.png) are original transparent ImageGen assets. The game layers the warnings and text over the paintings. Seven new lines use the existing local Qwen cast with captions from [CastLines.h](../Source/Undercast/CastLines.h). See the [movement and visual review](motion-review.md) for packaged frames.
 
 ### From the packaged game
 
@@ -107,7 +118,7 @@ Run `scripts/check` to drive both lifts through the desk, lose and retry with th
   Look in each run’s `Saved/Screenshots/Mac` for `NightBridge`, `NightRequest`, `NightQuestion` and `NightBuckets` at the bridge, and `NightInspect`, `NightStillWheel` and `NightBearing` at the machine. `NightClueResume` shows the remaining objective on restart. `NightGrate` shows where both leads converge.
 
   `NightChoose` shows the controls. Follow `NightScout`, `NightRing`, `NightReturn` and `NightChain` or `NightWinch`, `NightWind` and `NightBrake`. Compare `NightRising`, `NightOpen` and `NightCross` with `NightGallery` and the separate process’s `NightGalleryResume`.
-* `-GalleryTest` with `-SaveTest` drives both saved approaches in isolated slots. Check `GalleryEntry`, `GalleryPair`, `RunIntake`, `RunNursery`, `RunScales`, `RunConfluence`, `GalleryLane`, `GalleryEcho` (wheel route) and `GalleryRestart` in the run’s screenshots. The Mac tests use writable controller snapshots. They cannot establish Bluetooth reliability or input latency.
+* `-GalleryTest` with `-SaveTest` drives both saved approaches in isolated slots. Check `GalleryEntry`, `GalleryPair`, `RunIntake`, `RunNursery`, `RunScales`, `RunConfluence`, `GalleryLane`, `GalleryEcho` (wheel route) and `GalleryRestart` in the run’s screenshots. The wheel route also captures `FieldKit` and `CustodianStrike`. Compare `CustodianStamp`, `Settlement`, `Viewers` and `Crown` on both routes. The Mac tests use writable controller snapshots. They cannot establish Bluetooth reliability or input latency.
 * `-PumpTest` starts while Jack is asleep, enters practice through the menu, loses, retries, clears all six waves, opens the chest and wakes Jack on return. It checks the final 35 scrap, the paused chapter clock and the untouched registration and story encounter.
 
 These frames show packaged Mac gameplay. The first fight ended with zero scrap. The independent run finished with 35 scrap at 2:26. The tests use scripted input and do not check a physical controller.

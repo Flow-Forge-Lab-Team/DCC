@@ -66,14 +66,21 @@ void ASnowWalker::BeginPlay()
 
 void ASnowWalker::UpdateVoice(double Dt)
 {
-    bool Pause=Menu || Night.Screen==FNight::Inventory;
+    bool Pause=Menu || Night.Screen==FNight::Inventory || (InDrill && Drill.Kit);
     if (Pause!=VoicePaused && IsValid(SpeechAudio)) SpeechAudio->SetPaused(Pause);
     VoicePaused=Pause;
     if (Pause) return;
 
     // Dialogue waits for Next. Room introductions run over gameplay, and
     // expire with the clip even during silent automated playthroughs.
-    if (RoomLine && Speaking==RoomLine && (CaptionTime-=Dt)<=0) RoomLine=nullptr;
+    if (InDrill && !Drill.Preview && !Drill.Time && RoomLine==&NightCast::Intake)
+        RoomLine=&NightCast::Gifts;
+    if (RoomLine && Speaking==RoomLine && (CaptionTime-=Dt)<=0)
+    {
+        if (RoomLine==&NightCast::Bailiff && Drill.Hearing) RoomLine=&NightCast::Cistern;
+        else if (RoomLine==&NightCast::Gifts && Drill.Zone==Spillway::Intake) RoomLine=&NightCast::Intake;
+        else RoomLine=nullptr;
+    }
     const CastLine* Next=InRoom || InDrill ? RoomLine :
         Night.Dialogue(Story);
     if (Next==Speaking) return;
@@ -583,7 +590,7 @@ void ASnowHUD::DrawHUD()
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
     if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
-    if (P->RoomLine && !P->Menu && !(P->InDrill && P->Drill.Hidden))
+    if (P->RoomLine && !P->Menu && !(P->InDrill && (P->Drill.Hidden || P->Drill.Kit)))
     {
         // Draw after the room, above the playfield and clear of both HUDs.
         if (P->InDrill) DrawDrill(*P); else DrawPump(*P);
@@ -1380,7 +1387,8 @@ void ASnowHUD::DrawHUD()
             Hint(UTF8_TO_TCHAR(N.Objective()),350,67);
             if (Inside && !N.ShowGain)
                 Hint(FString::Printf(TEXT("%s    %s"),Use,N.Drain.Stage==Drainage::Running ?
-                    TEXT("Revisit pump gallery") : N.Drain.Rooms==4 ? TEXT("Enter pump gallery") :
+                    (N.Drain.Result==Drainage::Pending ? TEXT("Face the Custodian in the gallery") : TEXT("Revisit the gallery and audience report")) :
+                    N.Drain.Rooms==4 ? TEXT("Enter pump gallery") :
                     N.Drain.Rooms ? TEXT("Continue the Underworks") : TEXT("Enter the Intake")),836,868);
             if (N.Time<5) Hint(FString::Printf(TEXT("%s   Walk      %s   Retry"),P->Pad ? TEXT("Stick") : TEXT("WASD"),RetryKey),1445,67);
             auto Here=N.Nearby(R);
