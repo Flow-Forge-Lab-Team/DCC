@@ -499,14 +499,6 @@ def chapter_cue(name, seconds, voice, loop=False, retain=False):
         raise RuntimeError("Cannot save " + name)
 
 
-def collapse(t, wind):
-    # The far skyline, elevated line and local impact arrive separately.
-    level = sum(exp(-(t-d)*.66) for d in (0, 2.4, 5.8, 8.9) if t >= d)
-    rumble = .2*sin(tau*(47*t + .5*sin(11*t))) + .14*sin(tau*65*t)
-    ring = .065*sin(tau*1820*t)*exp(-.87*(t-9)) if t > 9 else 0
-    return (wind*1.45 + rumble)*level + ring
-
-
 def call(t, wind):
     phase = tau*(460*t + 88*t*t + 22*sin(t*4))
     return (.28*sin(phase) + .14*sin(2*phase) + .06*wind)*sin(t*3.7)**2
@@ -518,7 +510,7 @@ chapter_cue("TapLow", .6, lambda t, w: (.42*sin(tau*314*t)+w)*exp(-9*t))
 chapter_cue("TapHigh", .6, lambda t, w: (.42*sin(tau*628*t)+w)*exp(-9*t))
 chapter_cue("Miss", .5, lambda t, w: .25*sin(tau*(270-110*t)*t)*exp(-5*t))
 chapter_cue("Answer", 2., lambda t, w: sum(.18*sin(tau*hz*t)*exp(-2*t) for hz in (330,494,659)))
-chapter_cue("CityFall", 14.5, collapse)
+import_source(folder / "CityFall.wav")
 
 # A piston stroke and its exhaust, a distant water return, and metal transients.
 def pump(t, wind):

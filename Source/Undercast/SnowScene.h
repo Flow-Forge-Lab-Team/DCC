@@ -88,7 +88,11 @@ public:
 private:
     void DrawPump(const ASnowWalker& Walker);
     void DrawDrill(const ASnowWalker& Walker);
-    TArray<uint8> TurnFrames;
+    TArray<uint8> TurnFrames, HeavyFrames;
+    UTexture2D* CityImage(int Frame);
+    TArray<uint8> CityData;
+    int CityIndex=-1;
+    UPROPERTY() TObjectPtr<UTexture2D> CityTexture;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> DrillArt;
     bool CoatArt=false;
     void LoadIllustration(const TCHAR* Name,int Size=0);

@@ -31,6 +31,9 @@ Add a row when selecting a source. Include approved concept references, audio an
 | Underworks · Spillway practice room | Project Pump Gallery painting and portrait studies from built-in ImageGen, hybrid SVG interface, original articulated cast and creatures, [KinemIQ / Quaternius motion](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0) | Project illustrations and models with CC0 base motion | Art/Rescue/Spillway.png, Drill*.png and Turns.bin | Cast/Rescue, loaded on entering practice | Local development study | Restore the baked images from Git and run `scripts/mac --test` |
 | Underworks · Custodian | Original 3D press modeled from the project's painted concept in Blender 5.2.1 LTS | Project meshes, shaders and poses, no imported motion | [Custodian.png](../Art/Rescue/Custodian.png), Cycles CPU, 44 samples, 800 px square per view at 36° | Cast/Rescue/Custodian.png, 27 MiB decoded RGBA8 | [Packaged movement review](motion-review.md#gameplay-scale-comparison), $0 additional | Restore the texture and frame selection from the same revision. See [pose order](#the-custodian). |
 | Opening and room voices | Original Qwen cast, mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit, revision f90d617, MLX Audio 0.6.11 | Original script and locally synthesized performances | Art/Voices/VC*.wav and CastLines.h, 24 kHz mono PCM | Apartment/Surfaces, one spoken line at a time | $0, offline | Restore the 118 WAVs from Git and run scripts/mac --test. The 17 earlier takes are unchanged. For the 101 additions, local Qwen3-TTS-12Hz-1.7B-Base-8bit (mlx-community, e7dd058) used original synthetic cast references and four new VoiceDesign supporting roles. No runtime model or network access. The short rescue prompts can cut off as the player advances. Menus, objectives and item descriptions remain text only. |
+| Opening · skyline and rail collapse | Local Blender rigid bodies with projected opening paintings, procedural dust and locally synthesized stereo sound | Project work | Art/Rescue/CityFall.bin and Art/Apartment/CityFall.wav | Cast/Rescue and Apartment/Surfaces | Offline | Restore both files from Git and package normally. |
+| Warhammer · power strike | [Kimodo SOMA RP 1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) motion with hand and foot constraints, retargeted locally with two-hand grip and ground correction | Project character and equipment, NVIDIA model used offline | Art/Rescue/Heavy.bin, HeavyJacket.png and HeavyOilskin.png | Cast/Rescue | Existing Colab credits | Keep the index and both sheets together. |
+| Mushroom Beds · planter spores | Buoyancy and drifting particles simulated with CuPy and composited locally | Project work | Art/Rescue/BedSpores.png | Cast/Rescue | Existing Colab credits | Restore the sheet from Git. The separate puffball effect below signals damage. |
 | Mushroom Beds · spore cloud | Original procedural particles and curling dust, projected at 36° | Project work | [SporePuff.png](../Art/Rescue/SporePuff.png), 24 cells of 448 × 304, six per row, feet at (224, 172) | UnderworksFX.inl, 0.65 s from release | Local render | Restore the baked sheet from Git. The front travels from 12 to 169 floor units in 155 ms. |
 | Spillway · trails and contact cues | Project effects drawn at runtime and original synthesized audio | Project work | SpillwayScene.cpp and scripts/apartment-materials.py | Silver, Knock, Bronze, Hammer and Spores in Apartment/Surfaces | Local development study | Rebuild with `scripts/mac --test` |
 | Underworks props · barrel, crate and lantern v1 | Original [Blender 5.2.1 recipe](../Art/Underworks/Props/props.py), [study](underworks-props.md) | Project work, no third-party meshes, textures or images | Art/Underworks/Props: recipe, renderer, restore check and manifest. GLBs are regenerated, not stored | Not imported. Candidate static props | $0, review open | `restore.sh` against [manifest.json](../Art/Underworks/Props/manifest.json) |
@@ -64,6 +67,30 @@ The [field kit](underworks/FieldKit.jpg) uses a separate close render of the thi
 Each of Jack’s 24 action views has 24 poses for a single swing, with contact at pose 13. The next 20 poses show push-off, inversion and landing. Both takes begin and end at the third idle pose of the matching travel view. Jack steps into a wider brace under load, then brings his boots back under his hips. A separate weapon transform keeps the grip on the handle through inversion. The second hand returns to the heavier weapons on landing. Tumble.png and ThermalTumble.png hold the high-camera roll at 50° in 24 rows of 20 cells. Duchess retains six idle, fourteen stride, sixteen pounce and twelve dodge poses per direction. The seventh pounce pose marks contact.
 
 On entry the game decodes the four equipped-outfit sheets alongside the room and creates their textures on the game thread. It releases the references on exit. Run `scripts/mac --test` and compare the five `Spillway` and four `Crossfire` captures in the desk exercise with `NightLift`. The three `Controllers` captures show one pad, zero pads and two pads in that order. The exercise uses writable Apple controller snapshots with sound disabled. Pairing, latency and audio balance on the couch still need a physical playtest.
+
+## Charged hammer, planters and skyline
+
+The charged warhammer uses the same 0.36 s contact and 0.70 s finish in training and story combat. The quick attack still uses the original sheet. Each outfit has one extra sheet with two banks, body first and crystal inlay second. Each bank has 24 bearings × 24 poses. The first recovery pose lands the blow. `Heavy.bin` uses the same eight-byte records and pivots as `Turns.bin`, ordered by outfit (jacket first), bank, bearing and pose. Keep the equipment tint, crowd outline and occlusion redraw on the same pose.
+
+The two beds release spores 1.7 and 5.8 seconds into a ten-second cycle. `BedSpores.png` has eight columns and eight rows of 320 × 240 cells at 16 fps. The game draws these below warnings and silhouettes and hides them when the route choice appears.
+
+The opening reads 274 independent 1152 × 648 JPEG frames at 24 fps from `CityFall.bin`. The first 275 little-endian 32-bit values give byte offsets from the end of the directory, including the final end offset. The score starts with the first image. At 11.4 seconds the original aftermath scene takes over. Restoring the packaged source files requires no model, network or Blender simulation.
+
+### Gameplay comparison
+
+Both columns show packaged Mac gameplay at 1920 × 1080. Open any frame to inspect the full view. The test runs with sound disabled.
+
+| Illustrated opening | Motion in play |
+| --- | --- |
+| ![Freight lift and winch](night/Lift.png) | ![Jack holding the hammer overhead in the Spillway](underworks/HeavyHammer.jpg) |
+| ![Cool light from the lift gate](night/Lift.png) | ![Spores above the left planter during a puffball warning](underworks/RunNursery.jpg) |
+| ![Snowy railway above the street](night/Street.png) | ![Dust covers the skyline behind the train](night/Rail.jpg) |
+
+**Warhammer.** Keep the longer hold. The head clears the wall and the [contact flash](underworks/HammerContact.jpg) lands beside the target. The handle is harder to see against the masonry, but the change in height reads at room scale.
+
+**Mushroom Beds.** Keep the spores near the planters. The plume above the left bed is faint against the windows, especially in a thumbnail. The violet warning ring and both players remain visible in the crowded center.
+
+**Collapse.** Keep the delay between the skyline and railway falling. The warm windows in the [intact skyline](night/Skyline.jpg) go dark behind the still-lit train. The dust softens the background, and the skip prompt stays clear. The moving image is softer than the street painting at full screen.
 
 ## The Custodian
 

@@ -91,6 +91,16 @@ struct Spillway
     {
         return (int(std::round(.5*Views*std::atan2(V.X,V.Y)/3.141592653589793))+Views)%Views;
     }
+    static constexpr int HeavyPoses=24*24;
+    int HeavyPose() const
+    {
+        if (Gear!=3 || !Jack.Power || !Jack.Strike || Jack.Dodge) return -1;
+        const auto T=Swing(Gear,true);
+        // Keep the faster downswing in the artwork. Pose 12 lands exactly on the damage tick.
+        const bool Rising=Jack.Strike<T.Contact;
+        const double Beat=Rising ? Jack.Strike/T.Contact : (Jack.Strike-T.Contact)/(T.End-T.Contact);
+        return Bearing(Jack.Look)*24+(Rising ? 0 : 12)+std::min(11,int(Beat*12));
+    }
     static int JackIdle(Point V) { return Bearing(V,48)*TravelPoses; }
     static int JackPose(const Player& P,int Frame)
     {
