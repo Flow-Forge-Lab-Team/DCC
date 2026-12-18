@@ -70,7 +70,7 @@ struct Spillway
     int Baited=0, Scattered=0;
     static constexpr double SporeTime=.65, Pounce=.24;
     double Spores=0;
-    enum Phase { Idle, Aiming, Charging, Down, Returning };
+    enum Phase { Idle, Aiming, Charging, Down, Returning, OnSeal };
     Phase Rush=Idle;
     Point Lane, End, Impact;
     int Gear=0, Pending=0, Links=0, Tricks=0;
@@ -325,9 +325,19 @@ struct Spillway
         }
         return P;
     }
+    bool DrawnByCat(bool Coop) const
+    {
+        return Coop && Gap(Origin,Cat.At)<Gap(Origin,Jack.At);
+    }
+    static constexpr double SealRadius=76;
+    bool ReachesSeal(Point SealAt,Point Until) const
+    {
+        double D=std::clamp(PumpRoom::Dot(To(Origin,SealAt),Lane),0.,Gap(Origin,Until));
+        return Gap(Along(Origin,Lane,D),SealAt)<SealRadius;
+    }
     void Aim(bool Coop)
     {
-        auto Goal=Coop && Gap(Origin,Cat.At)<Gap(Origin,Jack.At) ? Cat.At : Jack.At;
+        auto Goal=DrawnByCat(Coop) ? Cat.At : Jack.At;
         if (Decoy>0 && Gap(Origin,EchoAt)<360) Goal=EchoAt;
         Lane=Gap(Origin,Goal)<.01 ? Point{0,1} : PumpRoom::Unit(To(Origin,Goal));
         // The preview and charge share a straight path. Stop at the first
@@ -393,7 +403,7 @@ struct Spillway
         P.Hurt=.43;
         P.Streak=0;
     }
-    void MoveMaw(double Dt,bool Coop)
+    void MoveMaw(double Dt,bool Coop,Point SealAt)
     {
         auto& M=Mobs[0];
         if (!M.Life) return;
@@ -412,7 +422,10 @@ struct Spillway
             M.At=Along(Origin,Lane,Gap(Origin,End)*std::min(1.,Elapsed/ChargeTime));
             for (auto* P : {&Jack,&Cat})
                 if (!P->Dodge && !P->Hurt && Gap(P->At,M.At)<=LaneRadius) Hurt(*P,Coop);
-            if (Elapsed>=ChargeTime) Rush=Returning;
+            // Check the swept segment before turning around. Even the last
+            // fraction of the charge can catch the lip of the seal.
+            if (Zone==Scales && ReachesSeal(SealAt,M.At)) Rush=OnSeal;
+            else if (Elapsed>=ChargeTime) Rush=Returning;
         }
         else if (Rush==Down)
         {
@@ -628,7 +641,7 @@ struct Spillway
         }
         if (P.Strike>=T.End) P.Strike=0;
     }
-    void Advance(double Dt,Input One,Input Two,bool Coop)
+    void Advance(double Dt,Input One,Input Two,bool Coop,Point SealAt={})
     {
         Paw=PawSound::Silent;
         Time+=Dt;
@@ -709,7 +722,8 @@ struct Spillway
         {
             double Step=std::min(Dt,1./60);
             for (int I : {5,6}) if (Mobs[I].Life) Step=std::min(Step,Mobs[I].Pulse);
-            MoveMaw(Step,Coop);
+            MoveMaw(Step,Coop,SealAt);
+            if (Rush==OnSeal) return;
             for (int I=0; I<(StoryRoom ? 10 : 7); ++I)
             {
                 auto& E=Mobs[I];

@@ -48,7 +48,7 @@ struct PumpGallery : Spillway
     }
     static constexpr Point Arch{836,310};
     int Seal=0, Clever=0, Plates=0;
-    double Interval=0, Spray=0, Load[2]={}, Waking=0;
+    double Interval=0, Spray=0, Load[2]={}, Waking=0, RailTime=0;
     bool Cleared=false, Defeated=false;
     bool Choosing() const { return Zone==Nursery && Seal==1 && Hunters==Mixed; }
     int SporeFrame(int Side) const
@@ -126,6 +126,7 @@ struct PumpGallery : Spillway
     }
     Point Mark(int I=0) const
     {
+        if (Zone==Scales && Seal==2) return {836-154*std::cos(RailTime*1.22),649};
         constexpr Point Targets[][2]={{{562,492},{1108,492}},{{1110,492},{572,551}},{{700,649},{836,368}}};
         return Targets[Seal][I];
     }
@@ -170,6 +171,20 @@ struct PumpGallery : Spillway
         {
             Origin=At[0];
             Mobs[0]={Origin,4.25,0,0,-1,7};
+            // First show the whole lane. Then cross between heavy stomps.
+            // Leave room to follow the travelling seal on the last pass.
+            for (int I=1; I<10; ++I) Mobs[I].Life=0;
+            Hunters=Seal==1 ? Brutes : Mixed;
+            if (Seal==1)
+            {
+                Mobs[1]={{747,350},2.5,0,0,-1,6};
+                Mobs[2]={{935,656},3.6,0,0,-1,6};
+            }
+            if (Seal==2)
+            {
+                Mobs[1]={{387,438},3.8,0,0,-1,5};
+                Mobs[2]={{1285,438},4.6,0,0,-1,5};
+            }
         }
         Rush=Idle;
         Pressure=0;
@@ -243,8 +258,7 @@ struct PumpGallery : Spillway
     }
     void Resolve(double Dt,bool Pair,bool Flushed)
     {
-        bool Solved=Flushed || Scattered;
-        if (Zone==Scales && Rush==Charging && Gap(Mobs[0].At,Mark())<76) Solved=true;
+        bool Solved=Flushed || Scattered || Rush==OnSeal;
         if (Zone==Confluence)
         {
             // One pair of latching plates. A solo player can take both in
@@ -406,7 +420,10 @@ struct PumpGallery : Spillway
             Point Nest{Hunters==Runners ? 1114. : 558.,638};
             P=Along(P,PumpRoom::Unit(To(P,Nest)),std::min(245*Dt,Gap(P,Nest)));
         }
-        Advance(Dt,One,Two,Pair);
+        // The carriage brakes at lock and stays put until the beast returns.
+        if (Zone==Scales && Seal==2 && Live && Mobs[0].Life && Rush==Idle)
+            RailTime+=std::clamp(Mobs[0].Pulse-Warning,0.,Dt);
+        Advance(Dt,One,Two,Pair,Zone==Scales ? Mark() : Point{});
         Progress.Weapon=Gear;
         if (!Rolling && Jack.Dodge && Progress.Active(GearBag))
         {

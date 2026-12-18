@@ -30,7 +30,28 @@
                 if (G.Spray) Hint=TEXT("Jet refilling    /    Wait for two blue rings");
                 else if (G.Caught()>=2) Goal=TEXT("Jet ready    /    Reach a glowing valve");
             }
-            if (G.Zone==Room::Scales && G.Rush==G.Aiming) Hint=TEXT("Line up the charge with the seal, then dodge");
+            if (G.Zone==Room::Scales && G.Mobs[0].Life)
+            {
+                const TCHAR* Plans[]={TEXT("Line up the charge with the brass seal"),
+                    TEXT("Slip past the brutes to the far seal"),TEXT("Follow the moving seal until it stops")};
+                Goal=FString::Printf(TEXT("Seal %d / 3    ·    %s"),G.Seal+1,Plans[G.Seal]);
+                Hint=Pair ? FString::Printf(TEXT("Closest draws the charge    /    Tracking %s"),
+                    G.DrawnByCat(Pair) ? TEXT("Duchess") : TEXT("Jack")) : TEXT("Tracking Jack    /    Or defeat the pack");
+                if (G.Rush==G.Aiming || G.Rush==G.Charging)
+                {
+                    Goal=G.ReachesSeal(G.Mark(),G.End) ? TEXT("On target!    /    Dodge clear") : TEXT("Off target    /    Dodge clear");
+                    Hint=TEXT("Orange lane locked");
+                }
+                else if (G.Rush==G.Returning)
+                {
+                    Goal=TEXT("The seal is still intact");
+                    Hint=TEXT("Try again    /    Or defeat the pack");
+                    if (Pair && G.Gap(G.Jack.At,G.Mark())<G.SealRadius && G.DrawnByCat(true))
+                        Hint=TEXT("Duchess, step back so Jack can draw it");
+                    if (Pair && G.Gap(G.Cat.At,G.Mark())<G.SealRadius && !G.DrawnByCat(true))
+                        Hint=TEXT("Jack, step back so Duchess can draw it");
+                }
+            }
             if (G.Zone==Room::Confluence && G.PursuingOrder && !Pair) Hint=TEXT("Duchess will take the blue mark    /    Hold the other plate");
             if (G.Zone==Room::Scales && !G.Mobs[0].Life)
             {

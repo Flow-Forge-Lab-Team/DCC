@@ -188,8 +188,91 @@ static void TestPuffball()
     assert(R.Links && !Runner.Landing.X && Runner.Pulse>1.7);
 }
 
+static void TestCounterweights()
+{
+    using G=PumpGallery;
+    Equipment Bag;
+    Drainage Start;
+    Start.Rooms=2;
+    // The last two units of a short charge used to count only at high FPS.
+    // The lane stops short in the other case, even though its bearing is good.
+    for (double Dt:{1./120,1./60,1./30,.08,.51}) for (int X:{728,732})
+    {
+        G R;
+        R.Enter(false,Start,true);
+        R.Live=true;
+        R.Jack.At={double(X),491};
+        R.Mobs[0].Pulse=.01;
+        R.Aim(false);
+        for (double T=0; T<1; T+=Dt) R.Play(Dt,{},{},false,false,false,Bag);
+        assert(R.Clever==(X==728) && bool(R.Interval)==(X==728));
+    }
+
+    G Switch;
+    Switch.Enter(false,Start,true);
+    assert(!Switch.DrawnByCat(true)); // Equal distance.
+    Switch.Play(.18,{},{{0,-1}},true,false,false,Bag);
+    assert(Switch.DrawnByCat(true) && !Switch.DrawnByCat(false));
+    for (int I=0; I<80 && Switch.Rush==G::Idle; ++I) Switch.Play(.05,{},{},true,false,false,Bag);
+    auto Fixed=Switch.End;
+    assert(Switch.Lane.X>0 && Switch.Mobs[0].Pulse>.94);
+    for (int I=0; I<9; ++I) Switch.Play(.05,{{0,-1}},{},false,false,false,Bag);
+    assert(Switch.Rush==G::Aiming && Switch.Gap(Fixed,Switch.End)==0);
+
+    // Trade the bait on each seal, with either player taking the moving one.
+    for (bool CatFirst:{false,true})
+    {
+        G R;
+        R.Enter(false,Start,true);
+        int Locks=0;
+        for (int I=0; I<1500 && !R.Cleared; ++I)
+        {
+            bool Cat=CatFirst!=(R.Seal==1);
+            auto& Lead=Cat ? R.Cat : R.Jack;
+            auto& Other=Cat ? R.Jack : R.Cat;
+            auto Move=[&](const G::Player& P,G::Point To) {
+                return R.Gap(P.At,To)>15 ? PumpRoom::Unit(R.To(P.At,To)) : G::Point{};
+            };
+            G::Input Bait{Move(Lead,R.Mark())}, Back{Move(Other,{836,730})};
+            if (R.Rush==G::Aiming || R.Rush==G::Charging)
+                Bait={{R.Lane.Y,-R.Lane.X},false,R.Mobs[0].Pulse<.62 && !Lead.Rest};
+            bool Idle=R.Rush==G::Idle;
+            auto Mark=R.Mark();
+            R.Play(1./60,Cat ? Back : Bait,Cat ? Bait : Back,true,false,false,Bag);
+            if (Idle && R.Rush==G::Aiming)
+            {
+                ++Locks;
+                assert(R.DrawnByCat(true)==Cat && R.ReachesSeal(R.Mark(),R.End));
+                if (R.Seal==1) assert(R.Hunters==G::Brutes && R.HunterMask(false)==6);
+                if (R.Seal==2) assert(R.Mark().X>836);
+            }
+            if (!Idle) assert(R.Gap(Mark,R.Mark())==0);
+        }
+        assert(R.Cleared && R.Clever==3 && Locks==3);
+        assert(R.Progress.Badges==(1<<G::Scales) && R.Unlocked==4);
+    }
+    // Missing the sliding seal leaves it in play. The brake releases when
+    // the Cindermaw gets back to its post, without resetting the carriage.
+    G Miss;
+    Miss.Enter(false,Start,true);
+    Miss.Seal=2;
+    Miss.Populate();
+    Miss.Jack.At={509,430};
+    for (int I=0; I<80 && Miss.Rush==G::Idle; ++I) Miss.Play(.05,{},{},false,false,false,Bag);
+    assert(Miss.Rush==G::Aiming);
+    auto Stopped=Miss.Mark();
+    for (int I=0; I<80 && Miss.Rush!=G::Idle; ++I)
+    {
+        Miss.Play(.05,{},{},false,false,false,Bag);
+        assert(Miss.Gap(Stopped,Miss.Mark())==0);
+    }
+    Miss.Play(.05,{},{},false,false,false,Bag);
+    assert(!Miss.Clever && !Miss.Cleared && Miss.Gap(Stopped,Miss.Mark())>1);
+}
+
 static void TestUnderworksRun()
 {
+    TestCounterweights();
     using G=PumpGallery;
     using D=Drainage;
     for (int Route:{0,1,2})

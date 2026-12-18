@@ -56,7 +56,8 @@
                 TEXT("Return to the landing. Your progress is saved.") :
                 TEXT("Follow Jack and Duchess. Progress is saved."),Gold);
         Label(TEXT("EXTRAS     /     Start fresh each time. Gear and rewards stay here."),290,389,26,1091,Ice);
-        Row(435,Pad ? Buttons.RB : TEXT("G"),TEXT("Dungeon preview"),TEXT("Try the next five rooms solo or together."),Ice);
+        Row(435,Pad ? Buttons.RB : TEXT("G"),TEXT("Dungeon preview"),
+            *FString::Printf(TEXT("All five rooms      /      %s   Counterweights"),Pad ? Buttons.LB : TEXT("3")),Ice);
         Row(531,UseKey,TEXT("Sump survival"),TEXT("Survive six waves solo and open the chest."),Ice);
         Row(627,Pad ? Buttons.B : TEXT("I"),TEXT("Spillway training"),TEXT("Try four loaner weapons. Targets respawn."),Ice);
         Box(288,723,1095,1,{.15,.16,.21});
