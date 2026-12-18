@@ -136,6 +136,7 @@ void ASnowWalker::GalleryTest(APlayerController& PC,QuietNight::Input& Keys)
                     else Shot(TEXT("CustodianGold"));
                 }
                 if (!Film && Drill.Shock==G::ShockTime) Shot(TEXT("CustodianImpact"));
+                if (!Film && Drill.Shock>.16 && Drill.Shock<=.177) Shot(TEXT("CustodianSteam"));
                 if (!Film && Drill.Transfer>.46 && Drill.Transfer<.477) Shot(TEXT("CustodianTransfer"));
                 if (!Film && !Drill.Scout && Drill.Jack.Streak==2 && Drill.Jack.Strike>.21 && Drill.Jack.Strike<.227)
                     Shot(TEXT("CustodianStrike"));

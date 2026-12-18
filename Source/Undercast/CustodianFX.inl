@@ -7,6 +7,23 @@
             }
             else if (!G.Defeated)
             {
+                // Leave exhaust on the stamping deck as the machine transfers.
+                // Draw the danger rings and the cap over the debris.
+                if (int Frame=G.PressFrame(); Frame>=0)
+                {
+                    auto Deck=G.Stations[G.StampPhase];
+                    DrawTexture(DrillArt[23],X0+(Deck.X-360)*K,Y0+(Deck.Y-360)*K,720*K,540*K,
+                        (Frame%8)/8.f,Frame/8*360.f/2520,.125f,360.f/2520);
+                }
+                if (int Frame=G.DustFrame(); Frame>=0)
+                {
+                    auto Dust=[&](auto P) {
+                        DrawTexture(DrillArt[23],X0+(P.X-240)*K,Y0+(P.Y-180)*K,480*K,360*K,
+                            Frame/16.f,2160.f/2520,1.f/16,180.f/2520);
+                    };
+                    Dust(G.Locked);
+                    if (G.StampPhase==2 && G.Gap(G.SecondStamp,G.Locked)>1) Dust(G.SecondStamp);
+                }
                 auto Cap=G.Cover();
                 Soft(Cap.X,Cap.Y+7,229,143,Ink);
                 Detail(0,1,Cap.X,Cap.Y,176,120);
@@ -37,16 +54,7 @@
                                 Soft(Start.X+(P.X-Start.X)*F,Start.Y-100+(P.Y-Start.Y+100)*F,10,10,Hot);
                             }
                         }
-                        else
-                        {
-                            Soft(P.X,P.Y,2*R,1.2*R,{1,.23,.05,float(1-U)});
-                            for (int J=0;J<14;++J)
-                            {
-                                double A=J*2*PI/14, D=R*(.21+.88*U);
-                                float H=R*(.3+.16*(J%3))*4*U*(1-U);
-                                Soft(P.X+D*cos(A),P.Y+.588*D*sin(A)-H,10,20,{1,.61,.22,float(1-U)});
-                            }
-                        }
+                        else Soft(P.X,P.Y,2*R,1.2*R,{1,.23,.05,float(1-U)});
                     };
                     Warn(G.Locked,G.Blast());
                     if (G.StampPhase>=1) Warn(G.Stations[G.StampPhase],160);
@@ -61,11 +69,6 @@
                         {
                             float X=Deck.X+Side*85;
                             Soft(X,Deck.Y+17,94+38*U,36+17*U,{1,.48,.09,1-U});
-                            for (int J=0;J<5;++J)
-                            {
-                                float A=J*1.3f, R=32+(J%2 ? 38 : 27)*U;
-                                Soft(X+R*cos(A),Deck.Y+17+.588*R*sin(A)-74*U*(1-U),10,15,{1,.72,.29,1-U});
-                            }
                         }
                     }
                 }

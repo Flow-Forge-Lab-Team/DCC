@@ -94,7 +94,7 @@ struct Spillway
     static constexpr int HeavyPoses=24*24;
     int HeavyPose() const
     {
-        if (Gear!=3 || !Jack.Power || !Jack.Strike || Jack.Dodge) return -1;
+        if (Gear<0 || Gear>3 || !Jack.Power || !Jack.Strike || Jack.Dodge) return -1;
         const auto T=Swing(Gear,true);
         // Keep the faster downswing in the artwork. Pose 12 lands exactly on the damage tick.
         const bool Rising=Jack.Strike<T.Contact;

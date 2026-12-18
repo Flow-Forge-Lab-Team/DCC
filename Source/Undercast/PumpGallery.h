@@ -73,6 +73,17 @@ struct PumpGallery : Spillway
     int SweptMask=0;
     Point Pickup[10]{};
     bool Swept(int I) const { return Spray && (SweptMask&(1<<I)); }
+    // The horn and the floor share a 30 fps clock. Six frames of flight
+    // precede the two 39-frame banks of full and weak floor flow.
+    int JetFrame() const
+    {
+        return Zone==Intake && Spray ? std::min(44,int((Refill-Spray)*30+1.e-8)) : -1;
+    }
+    int CurrentFrame() const
+    {
+        int Frame=JetFrame();
+        return Frame<6 ? -1 : Frame-6+(SweptMask ? 0 : 39);
+    }
     double Crest() const { return (Refill-Spray-Flight)*JetSpeed; }
     double JetAge(double X) const
     {

@@ -32,7 +32,11 @@ Add a row when selecting a source. Include approved concept references, audio an
 | Underworks · Custodian | Original 3D press modeled from the project's painted concept in Blender 5.2.1 LTS | Project meshes, shaders and poses, no imported motion | [Custodian.png](../Art/Rescue/Custodian.png), Cycles CPU, 44 samples, 800 px square per view at 36° | Cast/Rescue/Custodian.png, 27 MiB decoded RGBA8 | [Packaged movement review](motion-review.md#gameplay-scale-comparison), $0 additional | Restore the texture and frame selection from the same revision. See [pose order](#the-custodian). |
 | Opening and room voices | Original Qwen cast, mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit, revision f90d617, MLX Audio 0.6.11 | Original script and locally synthesized performances | Art/Voices/VC*.wav and CastLines.h, 24 kHz mono PCM | Apartment/Surfaces, one spoken line at a time | $0, offline | Restore the 118 WAVs from Git and run scripts/mac --test. The 17 earlier takes are unchanged. For the 101 additions, local Qwen3-TTS-12Hz-1.7B-Base-8bit (mlx-community, e7dd058) used original synthetic cast references and four new VoiceDesign supporting roles. No runtime model or network access. The short rescue prompts can cut off as the player advances. Menus, objectives and item descriptions remain text only. |
 | Opening · skyline and rail collapse | Local Blender rigid bodies with projected opening paintings, procedural dust and locally synthesized stereo sound | Project work | Art/Rescue/CityFall.bin and Art/Apartment/CityFall.wav | Cast/Rescue and Apartment/Surfaces | Offline | Restore both files from Git and package normally. |
-| Warhammer · power strike | [Kimodo SOMA RP 1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) motion with hand and foot constraints, retargeted locally with two-hand grip and ground correction | Project character and equipment, NVIDIA model used offline | Art/Rescue/Heavy.bin, HeavyJacket.png and HeavyOilskin.png | Cast/Rescue | Existing Colab credits | Keep the index and both sheets together. |
+| Warhammer · power strike | [Kimodo SOMA RP 1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) motion with hand and foot constraints, retargeted locally with two-hand grip and ground correction | Project character and equipment, NVIDIA model used offline | Art/Rescue/Heavy.bin, HeavyJacket.png and HeavyOilskin.png | Cast/Rescue | Existing Colab credits | Restore the shared index with all eight power sheets. |
+| Sword, mace and greatsword · power strikes | Kimodo SOMA RP with numeric constraints, project rig and local grip correction | Same offline model as the hammer, project characters | Art/Rescue/Power*.png and Heavy.bin | Cast/Rescue | Existing Colab credits shared with the two effects below | Restore all four weapons together. |
+| Custodian · stamp | Simulated exhaust, dust, debris and sparks | Project work | Art/Rescue/PressSteam.png | Cast/Rescue | Same run | Restore with the stamp clocks and furnace draw. |
+| Intake · valve release | Shallow-water simulation, ballistic spray and local foam composite | Project work | Art/Rescue/Undertow.png and Current.png | Cast/Rescue | Same run | Restore both sheets with the lane projection. |
+| Power hits, press and jet | Local synthesis, stereo 48 kHz | Project work | Art/Apartment/Power*.wav, PressImpact.wav and Undertow.wav | Apartment/Surfaces | Local | Reimport with scripts/apartment-materials.py. |
 | Mushroom Beds · planter spores | Buoyancy and drifting particles simulated with CuPy and composited locally | Project work | Art/Rescue/BedSpores.png | Cast/Rescue | Existing Colab credits | Restore the sheet from Git. The separate puffball effect below signals damage. |
 | Mushroom Beds · spore cloud | Original procedural particles and curling dust, projected at 36° | Project work | [SporePuff.png](../Art/Rescue/SporePuff.png), 24 cells of 448 × 304, six per row, feet at (224, 172) | UnderworksFX.inl, 0.65 s from release | Local render | Restore the baked sheet from Git. The front travels from 12 to 169 floor units in 155 ms. |
 | Spillway · trails and contact cues | Project effects drawn at runtime and original synthesized audio | Project work | SpillwayScene.cpp and scripts/apartment-materials.py | Silver, Knock, Bronze, Hammer and Spores in Apartment/Surfaces | Local development study | Rebuild with `scripts/mac --test` |
@@ -70,7 +74,16 @@ On entry the game decodes the four equipped-outfit sheets alongside the room and
 
 ## Charged hammer, planters and skyline
 
-The charged warhammer uses the same 0.36 s contact and 0.70 s finish in training and story combat. The quick attack still uses the original sheet. Each outfit has one extra sheet with two banks, body first and crystal inlay second. Each bank has 24 bearings × 24 poses. The first recovery pose lands the blow. `Heavy.bin` uses the same eight-byte records and pivots as `Turns.bin`, ordered by outfit (jacket first), bank, bearing and pose. Keep the equipment tint, crowd outline and occlusion redraw on the same pose.
+Power strikes keep the same damage and recovery clocks in practice and story combat. Quick strikes use the original sheets.
+
+| Weapon in index order | Selected take | Contact | Finish |
+| --- | --- | --- | --- |
+| Sword | 02 | 295 ms | 560 ms |
+| Mace | 01 | 310 ms | 600 ms |
+| Greatsword | 00 | 335 ms | 655 ms |
+| Warhammer | Earlier hammer study | 360 ms | 700 ms |
+
+`Heavy.bin` uses the same eight-byte records and pivots as `Turns.bin`, ordered by weapon, outfit (jacket then oilskin), bank (body then Echo), bearing and pose. Each bank has 24 bearings × 24 poses. Pose 12 lands the blow. Keep the equipment tint, crowd outline and occlusion redraw on the same pose.
 
 The two beds release spores 1.7 and 5.8 seconds into a ten-second cycle. `BedSpores.png` has eight columns and eight rows of 320 × 240 cells at 16 fps. The game draws these below warnings and silhouettes and hides them when the route choice appears.
 
@@ -91,6 +104,30 @@ Both columns show packaged Mac gameplay at 1920 × 1080. Open any frame to inspe
 **Mushroom Beds.** Keep the spores near the planters. The plume above the left bed is faint against the windows, especially in a thumbnail. The violet warning ring and both players remain visible in the crowded center.
 
 **Collapse.** Keep the delay between the skyline and railway falling. The warm windows in the [intact skyline](night/Skyline.jpg) go dark behind the still-lit train. The dust softens the background, and the skip prompt stays clear. The moving image is softer than the street painting at full screen.
+
+## Combat studies
+
+The archive `colab-combat-817b9366` holds the selected motion, particle tracks, flow fields and checks. The L4 assignment took 311 seconds including retries, an estimated 0.236 compute units across all three studies. Only numeric targets and standalone programs went to the GPU. A second offline bake from the archive reproduced every new sheet, the index and the five individual sounds byte for byte. Restore the baked files from the same Git revision for an offline build.
+
+The new game art and audio add about 29.5 MiB to the source assets. Only the equipped outfit loads. Relative to the previous sheets, RGBA8 pixels add about 35 MiB in practice and 119 MiB total in story combat, including the floor flow and press. These are decoded pixel sizes. Engine allocations and temporary copies can raise peak memory.
+
+`PressSteam.png` holds 42 frames in eight columns of 480 × 360 cells at 25 fps. Frame 5 lands on impact, counting from zero. The exhaust stays over the original deck during transfer. The bottom two rows hold 16 frames each of 240 × 180 ground debris at 30 fps and furnace sparks at 20 fps. The sparks start 100 ms after impact and stop when the counter closes. The [Intake](underworks.md#intake-jet) uses separate timing for the horn and the floor.
+
+### Packaged combat comparison
+
+Both columns are 1920 × 1080 Mac captures. The replay runs muted. The attacks, markers and warnings use the normal game camera.
+
+| Illustrated opening | Combat |
+| --- | --- |
+| ![Freight lift and winch](night/Lift.png) | ![Sword contact between hunters](underworks/SwordContact.jpg) |
+| ![Warm highlights on the lift mechanism](night/Lift.png) | ![Press exhaust, deck debris and two impact circles](underworks/PressSteam.jpg) |
+| ![Cool floor and bright exit](night/Lift.png) | ![Right valve and moving crest on the diagonal](underworks/IntakeSlope.jpg) |
+
+**Sword.** The turn and flash make contact visible in a crowd. The weapon briefly overlaps the near hunter on the way in. The packaged frame covers the sword. The mace and greatsword comparisons are in the offline reel.
+
+**Press.** The orange debris stays close to the rams and the white circles remain distinct over the dust. The highest exhaust can disappear under subtitles. Keep the warning rings in front.
+
+**Intake.** The brass remains visible at the source, with a broken line of foam across the stone. The pale cat briefly blends into the wake. The blue marker helps. See [all three lanes](underworks.md#intake-jet).
 
 ## The Custodian
 

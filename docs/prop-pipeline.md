@@ -1,6 +1,27 @@
-# Static prop pipeline: TRELLIS on Colab
+# Offline asset studies
 
-This guide makes the two-prop image-to-3D experiment repeatable and says when a generated static prop is worth keeping. Nothing here is in the game. No generated mesh, weight, script or texture is in this repository, imported into Unreal or loaded at runtime. The [asset catalog](assets.md#external-prop-experiments) records the same boundary.
+## When to use Colab
+
+Start with a local reference at the game camera angle. Pick a measurable improvement, such as a readable windup, stationary feet or foam that reaches the hunter on the pickup tick. Include upload, setup, retries and cleanup when comparing time and credits per usable result.
+
+| Work | Where to start | What to bring back |
+| --- | --- | --- |
+| A new human movement with fixed grips or footfalls | Colab for a small batch of constrained takes when local inference needs CUDA or is too slow | Joint transforms. Fit the project rig, weapon paths, grips and contact frames locally. |
+| Water, exhaust, dust, spores or debris with many interacting particles | Colab for repeatable GPU simulations across several strengths or seeds | Height fields, masks or particle tracks. Match perspective, brass edges, lighting and actor overlap locally. |
+| A prop with precise openings, a moving machine or a fixed camera composition | Local modeling and animation. Try image-to-mesh only on a disposable proxy with a known silhouette. | Compare against the modeled control below. Reject lost openings or extra cleanup that costs more than modeling. |
+| Gameplay timing, collision, shaders, audio, atlas packing, Unreal builds and small revisions | Local tools | Verify in a packaged room. Reuse the saved simulation for changes to cropping, timing or colour. |
+
+### Running a study
+
+1. Use the approved scope and compute unit ceiling. If either is missing, agree on it before spending credits. Check available units, running assignments and the actual rate on allocation. Budget setup and retries together. Set a deadline with time left to download and shut down. Stop if the available GPU, rate or time breaks the budget.
+2. Stage only the standalone programs and rights-cleared inputs the study needs. Prefer numeric constraints and proxies. Keep the repository, credentials, private material, saves and builds off the runtime. Record input hashes, licenses, model revisions, dependencies, GPU, parameters and seeds.
+3. Install cleanup before allocation. Bound calls, checkpoint each candidate and verify downloaded checksums. Delete only the assignment created for this run, including on error. Confirm it disappeared and its usage stopped. Record elapsed time, displayed balances and estimated units separately.
+4. Keep sources and rejected takes in the study archive. Compare the best take with the local reference and [illustrated opening](art-direction.md#opening-visual-benchmark) at gameplay scale and speed. Check weak and strong effects, both sides, warning visibility and player silhouettes. Get approval before integration.
+5. Bake the approved result locally and document the source, costs, rights and recovery in the [catalog](assets.md). Run `scripts/check` and `scripts/mac --test` for gameplay changes. The packaged game and its build must work without Colab, model weights or a network call to generate art.
+
+## Static prop pipeline with TRELLIS
+
+This guide makes the two-prop image-to-3D experiment repeatable and says when a generated static prop is worth keeping. Neither test prop is in the game. No mesh, weight, script or texture from this experiment is in this repository, imported into Unreal or loaded at runtime. The [asset catalog](assets.md#external-prop-experiments) records the same boundary.
 
 Two studies ran on 2026-12-13. Their evidence stays outside the repository in an artifact folder named `colab-probe`:
 

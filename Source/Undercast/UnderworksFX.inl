@@ -28,67 +28,37 @@
         {
             const bool Full=G.SweptMask!=0;
             const float T=G.Refill-G.Spray, D=G.FromRight ? -1 : 1;
-            const float Length=G.RunLength, Head=G.Crest();
-            // The floor stays dry until the falling water hits it.
-            if (Head>0)
+            // Project the whole moving wake along the lane, including its
+            // slope. Reverse the projection for a right-hand release.
+            if (int Cell=G.CurrentFrame(); Cell>=0)
             {
-                // Each layer follows the actual lane. Taper and fade the two ends
-                // with vertex colours so the wake never cuts across the brass.
-                FCanvasTriangleItem Wave(FCanvasUVTri{},DrillArt[19]->GetResource());
+                FCanvasTriangleItem Wave(FCanvasUVTri{},DrillArt[22]->GetResource());
                 Wave.BlendMode=SE_BLEND_Translucent;
-                Wave.TriangleList.Reset(24);
-                struct Vertex { FVector2D At,UV; FLinearColor Tint; };
+                Wave.TriangleList.Reset(2);
+                struct Vertex { FVector2D At,UV; };
+                auto Corner=[&](float Along,float Down) {
+                    float X=836+D*1400*(Along-.5f);
+                    return Vertex{{X0+K*X,Y0+K*(G.Jet(X)+400*(Down-.5f))},
+                        {(Cell%5+Along)/5,(Cell/5+Down)/16}};
+                };
                 auto Triangle=[&](Vertex A,Vertex B,Vertex C) {
                     auto& Face=Wave.TriangleList.Emplace_GetRef();
-                    Face.V0_Pos=A.At; Face.V0_UV=A.UV; Face.V0_Color=A.Tint;
-                    Face.V1_Pos=B.At; Face.V1_UV=B.UV; Face.V1_Color=B.Tint;
-                    Face.V2_Pos=C.At; Face.V2_UV=C.UV; Face.V2_Color=C.Tint;
+                    Face.V0_Pos=A.At; Face.V0_UV=A.UV; Face.V0_Color=FLinearColor::White;
+                    Face.V1_Pos=B.At; Face.V1_UV=B.UV; Face.V1_Color=FLinearColor::White;
+                    Face.V2_Pos=C.At; Face.V2_UV=C.UV; Face.V2_Color=FLinearColor::White;
                 };
-                auto WaterTile=[&](float Start,float End,float Rise,float U,float V,float Height,float Alpha) {
-                    if (Alpha<=0) return;
-                    auto Corner=[&](float Along,float Down) {
-                        float X=836+D*(Along-Length/2);
-                        float Fade=FMath::Min(1.f,(24+FMath::Min(Along,Length-Along))/96);
-                        float H=(Height*(Down-.5f)-Rise)*(.58f+.42f*Fade)*(Full ? 1.f : .42f);
-                        return Vertex{{X0+K*X,Y0+K*(G.Jet(X)+H)},
-                            {(U+Along-Start)/2048,(V+Down*Height)/3680},{1,1,1,Alpha*Fade*(Full ? 1.f : .62f)}};
-                    };
-                    float A=FMath::Max(-24.f,Start);
-                    for (float Limit:{72.f,Length-72,Length+24})
-                    {
-                        float B=FMath::Min(Limit,End);
-                        if (B<=A) continue;
-                        Triangle(Corner(A,0),Corner(A,1),Corner(B,1));
-                        Triangle(Corner(A,0),Corner(B,1),Corner(B,0));
-                        A=B;
-                    }
-                };
-                float Wet=FMath::Min(1.f,Head/126);
-                WaterTile(-32,Head,0,0,0,192,FMath::Min(Wet,float(G.Spray)*2.3f));
-                for (int Layer:{1,2})
-                {
-                    float Speed=Layer==1 ? 642 : 1120;
-                    float U=756+(Length-Head)/G.JetSpeed*Speed;
-                    float Strength=FMath::Clamp((1.25f-T)*2.6f,0.f,Wet);
-                    WaterTile(-24,Head,0,U-24,Layer*192,192,Strength);
-                }
-                float Beyond=(Head-Length)/G.JetSpeed;
-                if (Beyond<.17f)
-                {
-                    int Frame=FMath::Min(23,int(36*(T-G.Flight)));
-                    float Fade=FMath::Min(Wet,(.17f-Beyond)*6), X=FMath::Min(Head,Length);
-                    WaterTile(X-208,X+128,16,336*(Frame%6),576+224*(Frame/6),224,Fade);
-                }
+                Triangle(Corner(0,0),Corner(0,1),Corner(1,1));
+                Triangle(Corner(0,0),Corner(1,1),Corner(1,0));
                 Canvas->DrawItem(Wave);
             }
-            // The horn faces away. Its brass rim masks the start of the arc.
-            int Frame=int(30*T);
-            if (Frame<(Full ? 24 : 18))
+            // The horn stays upright even on the two sloped runs.
+            int Frame=G.JetFrame();
+            if (Frame<24)
             {
                 int Cell=Frame+(Full ? 0 : 24);
-                float X=G.FromRight ? 1272 : 64;
-                DrawTexture(DrillArt[19],X0+X*K,Y0+420*K,336*K,288*K,
-                    (Cell%6+int(G.FromRight))*336.f/2048,(1664+Cell/6*288.f)/3680,D*336/2048,288.f/3680);
+                float X=G.FromRight ? 1316 : 36;
+                DrawTexture(DrillArt[19],X0+X*K,Y0+366*K,320*K,320*K,
+                    (Cell%6+int(G.FromRight))*320.f/2048,Cell/6*320.f/2752,D*320/2048,320.f/2752);
             }
             if (T<.48f)
             {
