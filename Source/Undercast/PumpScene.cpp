@@ -36,6 +36,74 @@ void ASnowWalker::StartMachinery()
     if (Machinery) Machinery->SetPaused(false);
 }
 
+#if !UE_BUILD_SHIPPING
+// Exercise the two seats through the menu, one missed lure and three catches.
+// Only controller input changes. The game owns positions, timers and rewards.
+static void CounterweightsExercise(ASnowWalker& W,APlayerController& PC,int Frame,int& Attempt)
+{
+    const auto& R=W.Drill;
+    auto& P=W.Pads.One;
+    auto& Q=W.Pads.Two;
+    P={1};
+    Q={2};
+    const bool Keyboard=FParse::Param(FCommandLine::Get(),TEXT("Keyboard"));
+    if (Frame==10) P.Pressed=P.Menu;
+    if (Keyboard && (Frame==24 || Frame==25))
+        PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,EKeys::Three,
+            Frame==24 ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
+    if (!Keyboard && Frame==24) P.Pressed=P.Left;
+    if (Frame==32) Q.Pressed=Q.Menu;
+    if (Frame==36 && FParse::Param(FCommandLine::Get(),TEXT("ScalesHidden"))) P.Pressed=P.ToggleHUD;
+    if (Frame==19) FScreenshotRequest::RequestScreenshot(TEXT("ScalesMenu"),false,true);
+    if (Frame<40) return;
+    if (Attempt==2 && !W.InDrill && W.Night.Drain==Drainage{})
+    {
+        UE_LOG(LogTemp,Display,TEXT("Counterweights test passed (pair, miss, three catches, exit)"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    if (!W.InDrill || !R.Preview || !W.Second || R.Defeated || Frame>2400 || (R.Clever && !Attempt) ||
+        (R.Cleared && R.Clever!=3) || R.Hidden!=FParse::Param(FCommandLine::Get(),TEXT("ScalesHidden")) ||
+        (R.Zone!=R.Scales && (R.Zone!=R.Confluence || R.Progress.Badges!=(1<<R.Scales))))
+    {
+        UE_LOG(LogTemp,Error,TEXT("Counterweights failed at frame %d room %d seal %d"),Frame,int(R.Zone),R.Seal);
+        FPlatformMisc::RequestExitWithStatus(false,1);
+        return;
+    }
+    if (R.Zone==R.Confluence) { P.Pressed=P.Y; Attempt=2; return; }
+    if (FParse::Param(FCommandLine::Get(),TEXT("GalleryFilm")) && Frame%2==0)
+        FScreenshotRequest::RequestScreenshot(TEXT("Counterweights"),false,true);
+    if (!R.Seal && R.Rush==R.Returning) Attempt=1;
+    if (Frame<66) return;
+    for (bool Cat:{false,true})
+    {
+        auto& Pad=Cat ? Q : P;
+        const auto& Who=Cat ? R.Cat : R.Jack;
+        bool Lead=Cat==(R.Seal==1);
+        auto Destination=Lead ? R.Mark() : Cat ? PumpRoom::Point{1240,576} : PumpRoom::Point{432,576};
+        if (!Attempt && Cat) Destination={836,598};
+        if (R.Cleared)
+        {
+            Destination=R.Arch;
+            if (Cat && R.Available(Who.At,true)==R.Cross) Pad.Pressed=Pad.A;
+        }
+        auto V=PumpRoom::Unit(R.To(Who.At,Destination));
+        if (R.Interval || R.Gap(Who.At,Destination)<15) V={};
+        if (R.Rush==R.Aiming || R.Rush==R.Charging)
+        {
+            V={};
+            if (R.Rush==R.Aiming && R.Mobs[0].Pulse<.62 && !Who.Rest && (Attempt ? Lead : Cat))
+            {
+                V={R.Lane.Y,-R.Lane.X};
+                Pad.Pressed=Pad.B;
+            }
+        }
+        Pad.Horizontal=V.X;
+        Pad.Vertical=V.Y;
+    }
+}
+#endif
+
 bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Keys)
 {
     // Check both exits and menu shortcuts. Keep the pump in the distance
@@ -65,13 +133,14 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
 #if !UE_BUILD_SHIPPING
     bool Toggle=Press(EKeys::Tab) || Press(EKeys::Gamepad_Special_Right);
     const bool Exercising=FParse::Param(FCommandLine::Get(),TEXT("DrillTest"));
-    const bool Rehearse=FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SaveTest"))
-        && FParse::Param(FCommandLine::Get(),TEXT("GalleryTest"));
+    const bool Isolated=FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SaveTest"));
+    const bool ScalesTest=Isolated && FParse::Param(FCommandLine::Get(),TEXT("CounterweightsTest"));
+    const bool Rehearse=ScalesTest || (Isolated && FParse::Param(FCommandLine::Get(),TEXT("GalleryTest")));
     if (Exercising) ++DrillStep;
     if (Rehearse)
     {
         ++GalleryStep;
-        Dt=GalleryStep>110 && Drill.Zone!=Spillway::Gallery &&
+        Dt=!ScalesTest && GalleryStep>110 && Drill.Zone!=Spillway::Gallery &&
             !FParse::Param(FCommandLine::Get(),TEXT("GalleryFilm")) ? .08 : 1./60;
     }
 #else
@@ -84,13 +153,14 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
     const bool HadPrimary=Primary!=0;
     if (Exercising || !FApp::IsUnattended()) Pads.Read(DrillStep);
 #if PLATFORM_MAC && !UE_BUILD_SHIPPING
-    if (Rehearse && GalleryStep>=34 && GalleryStep<=71)
+    if (Rehearse && !ScalesTest && GalleryStep>=34 && GalleryStep<=71)
         Pads.Read(GalleryStep==71 ? 9 : GalleryStep==39 ? 30 : 20);
 #endif
     if (Primary!=Pads.One.Device) Sprint=CatSprint=false;
     if (HadPrimary!=bool(Pads.One.Device) && (Menu || InDrill)) Pad=Pads.One.Device!=0;
 #endif
 #if !UE_BUILD_SHIPPING
+    if (ScalesTest) CounterweightsExercise(*this,PC,GalleryStep,Journey);
     if (Exercising) DrillTest(PC);
 #endif
     if (Second && !Pads.Two.Device) SetSecond(false);
@@ -127,7 +197,7 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
         }
     }
 #if !UE_BUILD_SHIPPING
-    if (Rehearse) GalleryTest(PC,Keys);
+    if (Rehearse && !ScalesTest) GalleryTest(PC,Keys);
     const bool NightTest=OnFloor && !InRoom && !InDrill && FParse::Param(FCommandLine::Get(),TEXT("NightTest"));
     const bool Test=NightTest || FParse::Param(FCommandLine::Get(),TEXT("PumpTest"));
     const bool Film=Test && FParse::Param(FCommandLine::Get(),TEXT("DumpMovie"));
@@ -182,7 +252,10 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
             break;
         }
     }
-    const bool Preview=Menu && (Press(EKeys::G) || (Pads.One.Device || Pads.Two.Device ?
+    const bool HasPad=Pads.One.Device || Pads.Two.Device;
+    const bool Scales=Menu && (Press(EKeys::Three) || (HasPad ?
+        bool(Pads.One.Pressed&SpillwayPad::Left) : Press(EKeys::Gamepad_LeftShoulder)));
+    const bool Preview=Menu && (Scales || Press(EKeys::G) || (HasPad ?
         bool(Pads.One.Pressed&SpillwayPad::Right) : Press(EKeys::Gamepad_RightShoulder)));
     if (Toggle || Menu)
     {
@@ -199,7 +272,9 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
             {
                 PreviewGear={};
                 PreviewGear.SetEquipped(Equipment::Owner,true);
-                Drill.Enter(true,{},true);
+                Drainage Start;
+                if (Scales) Start.Rooms=Spillway::Scales;
+                Drill.Enter(true,Start,true);
             }
             else if (InDrill) Drill={};
             InRoom=Keys.Use && !InDrill;
