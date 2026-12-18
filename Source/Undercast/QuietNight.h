@@ -125,6 +125,8 @@ struct QuietNight
         else Go(R,Landing,836,641,6);
     }
     bool ShowRuins() const { return Scene==Ash || (Scene==Collapse && Time>=11.4); }
+    static constexpr int CityFrames=274;
+    int CityFrame() const { return Scene==Collapse && !ShowRuins() ? int(Time*24) : -1; }
     bool BehindBranches(double FeetY) const
     {
         // Switch at the front lip, while the entire silhouette still clears
@@ -661,7 +663,6 @@ private:
     void AdvanceStep(SnowRescue& R, double Dt, Input I)
     {
         if (ArrivingAtGrate && I.X*I.X+I.Y*I.Y<=.04) ArrivingAtGrate=false;
-        double Previous=Time;
         Time+=Dt;
         if (ShowGain && (Time>=6 || I.X || I.Y || I.Use || I.Alt)) ShowGain=false;
         Fade=std::max(0.,Fade-Dt);
@@ -763,12 +764,15 @@ private:
             auto Before=R.Stage;
             R.Advance(Dt,I.X,I.Y,I.Use,I.Alt && !Fright,I.Sprint);
             if (Before==Beat::Search && R.Stage==Beat::Calling) { Sound=Cry; Fright=0; }
-            if (R.Stage==Beat::Safe && R.Time>=2.6) Go(R,Collapse,R.X,R.Y,R.Facing);
+            if (R.Stage==Beat::Safe && R.Time>=2.6)
+            {
+                Go(R,Collapse,R.X,R.Y,R.Facing);
+                Sound=Impact;
+            }
             return;
         }
         case Collapse:
             if (I.Alt || Time>=Shock) Go(R,Ash,800,650,7);
-            else if (Previous<2.5 && Time>=2.5) Sound=Impact;
             return;
         case End:
             if (I.Use && Time>1.8) { Sound=Latch; Go(R,Reception,ArriveX,ArriveY); }

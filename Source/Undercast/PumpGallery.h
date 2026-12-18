@@ -51,6 +51,12 @@ struct PumpGallery : Spillway
     double Interval=0, Spray=0, Load[2]={}, Waking=0;
     bool Cleared=false, Defeated=false;
     bool Choosing() const { return Zone==Nursery && Seal==1 && Hunters==Mixed; }
+    int SporeFrame(int Side) const
+    {
+        if (Zone!=Nursery || Choosing()) return -1;
+        const double Age=std::fmod(Time,10.)-(Side<0 ? 1.7 : 5.8);
+        return Age>=0 && Age<4 ? int(Age*16) : -1;
+    }
     static Point Bed(bool Right) { return {Right ? 1177. : 495.,537}; }
     int Capacity() const { return 6+Progress.Shards(); }
     int Guard() const { return std::max(0,Capacity()-Damage); }

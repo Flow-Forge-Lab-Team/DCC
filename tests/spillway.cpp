@@ -675,6 +675,7 @@ static void TestHammerContact()
         for (int I=0;I<30 && !G.Contact;++I)
             G.Advance(1./60,{Stick,!Power && !I,false,Power && !I},{},true);
         assert(G.Connected && G.Landed && E.Life==(Power ? 4 : 5));
+        assert(G.HeavyPose()==(Power ? View*24+12 : -1));
         auto Face=G.Hammer.At();
         auto Offset=G.To(Start,Face);
         assert(std::abs(PumpRoom::Dot(Offset,Dir)-97.4)<.01);
@@ -703,6 +704,29 @@ void TestSpillway()
     WindowsPads();
     JackResponses();
     TestHammerContact();
+    {
+        PumpGallery Rooms;
+        Rooms.Zone=Rooms.Nursery;
+        Rooms.Time=1.8;
+        assert(Rooms.SporeFrame(-1)==1 && Rooms.SporeFrame(1)==-1);
+        Rooms.Time=6.;
+        assert(Rooms.SporeFrame(-1)==-1 && Rooms.SporeFrame(1)==3);
+        Rooms.Time+=10;
+        assert(Rooms.SporeFrame(1)==3);
+        Rooms.Seal=1;
+        assert(Rooms.Choosing() && Rooms.SporeFrame(1)==-1);
+        Rooms.Zone=Rooms.Gallery;
+        assert(Rooms.SporeFrame(1)==-1);
+        Rooms.Gear=3;
+        Rooms.Jack.Power=true;
+        Rooms.Jack.Look={0,1};
+        Rooms.Jack.Strike=.26;
+        assert(Rooms.HeavyPose()==8);
+        Rooms.Jack.Strike=.69;
+        assert(Rooms.HeavyPose()==23);
+        Rooms.Gear=2;
+        assert(Rooms.HeavyPose()==-1);
+    }
     TestPawContact();
     TestCrowding();
     TestGallery();

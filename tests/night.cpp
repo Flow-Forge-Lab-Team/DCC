@@ -107,13 +107,23 @@ static void aftermath()
     SnowRescue r;
     n.Go(r,Q::Tree,820,554);
     assert(!n.ShowRuins());
-    n.Go(r,Q::Collapse,820,554);
-    n.Time=11.35;
+    r.Stage=SnowRescue::Beat::Safe;
+    r.Time=2.59;
+    n.Advance(r,.04,{});
+    assert(n.Scene==Q::Collapse && n.Sound==Q::Impact && n.CityFrame()==0);
+    n.Advance(r,2.6,{});
+    assert(n.Sound==Q::Silent && n.CityFrame()==62);
+    auto skipped=n;
+    auto copy=r;
+    skipped.Advance(copy,.04,{0,0,false,true});
+    assert(skipped.Scene==Q::Ash && skipped.CityFrame()==-1);
+    n.Time=11.39;
+    assert(n.CityFrame()==273);
     assert(!n.ShowRuins());
     do
     {
         n.Advance(r,.05,{});
-        assert(n.ShowRuins());
+        assert(n.ShowRuins() && n.CityFrame()==-1);
         if (n.Scene==Q::Collapse) assert(!n.BenchCatBehind(r.Y));
     } while (n.Scene==Q::Collapse);
 

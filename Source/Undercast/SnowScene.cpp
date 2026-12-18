@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
 #include "Sound/SoundWave.h"
+#include "RHI.h"
 #include "UnrealClient.h"
 
 using FNight = QuietNight;
@@ -266,6 +267,8 @@ void ASnowWalker::Tick(float Delta)
                     break;
                 case FNight::Collapse:
                     if (Night.Time>1.4) Shot(6,TEXT("NightCity"));
+                    if (Night.Time>5.48 && Night.Time<=5.56)
+                        FScreenshotRequest::RequestScreenshot(TEXT("NightRail"),false,true);
                     if (Night.Time>7) Shot(7,TEXT("NightWave"));
                     if (Night.Time>12) Shot(8,TEXT("NightImpact"));
                     break;
@@ -585,11 +588,57 @@ UTexture2D* ASnowHUD::Painting(const TCHAR* Name,int Size,const TCHAR* Coverage)
     return T;
 }
 
+// Independently compressed frames let the story clock skip straight to the
+// next visible image. The directory holds little-endian offsets and a final end offset.
+UTexture2D* ASnowHUD::CityImage(int Frame)
+{
+    if (Frame==CityIndex) return CityTexture;
+    constexpr int Header=(FNight::CityFrames+1)*4;
+    if (!CityData.Num())
+    {
+        FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/CityFall.bin");
+        if (!FFileHelper::LoadFileToArray(CityData,*File) || CityData.Num()<=Header)
+            UE_LOG(LogTemp,Fatal,TEXT("Missing collapse frames"));
+    }
+    auto Offset=[&](int Index) {
+        uint32 Value;
+        FMemory::Memcpy(&Value,CityData.GetData()+Index*4,4);
+        return Value;
+    };
+    uint32 Start=Offset(Frame), End=Offset(Frame+1);
+    constexpr int Width=1152, Height=648;
+    auto Image=MakeShared<FImage,ESPMode::ThreadSafe>();
+    if (Start>=End || End>uint32(CityData.Num()-Header) ||
+        !FImageUtils::DecompressImage(CityData.GetData()+Header+Start,End-Start,*Image) ||
+        Image->SizeX!=Width || Image->SizeY!=Height || Image->Format!=ERawImageFormat::BGRA8)
+        UE_LOG(LogTemp,Fatal,TEXT("Invalid collapse frame %d"),Frame);
+    if (!CityTexture)
+    {
+        CityTexture=FImageUtils::CreateTexture2DFromImage(*Image);
+        if (!CityTexture) UE_LOG(LogTemp,Fatal,TEXT("Missing collapse texture"));
+    }
+    else
+    {
+        // The RHI keeps the source pixels until the upload completes.
+        static const FUpdateTextureRegion2D Region(0,0,0,0,Width,Height);
+        CityTexture->UpdateTextureRegions(0,1,&Region,Width*4,4,Image->RawData.GetData(),
+            [Image](uint8*,const FUpdateTextureRegion2D*) {});
+    }
+    CityIndex=Frame;
+    return CityTexture;
+}
+
 void ASnowHUD::DrawHUD()
 {
     Super::DrawHUD();
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
     if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
+    if (CityTexture && P->Night.CityFrame()<0)
+    {
+        CityTexture=nullptr;
+        CityData.Empty();
+        CityIndex=-1;
+    }
     if (P->RoomLine && !P->Menu && !(P->InDrill && (P->Drill.Hidden || P->Drill.Kit)))
     {
         // Draw after the room, above the playfield and clear of both HUDs.
@@ -709,29 +758,7 @@ void ASnowHUD::DrawHUD()
     }
     if (Falling && !N.ShowRuins())
     {
-        // Break the skyline first, then bring the moving front over the railway.
-        double U=N.Time;
-        float Light=1-.79*SnowRescue::Ease((U-1.6)/.9);
-        float Shake=U<2.5 ? 0 : 4+3*sin(U*3);
-        float DX=Shake*sin(51*U),DY=Shake*cos(65*U);
-        Tile(10,-8+DX,-8+DY,1688,957,{Light,Light,Light});
-        if (U>2.5)
-        {
-            for (int J=0; J<128; ++J)
-            {
-                float A=J/128.f;
-                float Depth=FMath::Clamp(float((U-2.5)/7.6+.07*sin(19*A+U)+.017*sin(77*A)),0.f,1.f);
-                if (Depth<=0) continue;
-                Tile(11,1688*A-8+DX,-8+DY,1688/128.f+1,957*Depth,White,A,0,1/128.f+1/1688.f,Depth);
-                Soft(1672*A,941*Depth,130,167,{.27,.34,.51,.51});
-            }
-            for (int J=0; J<160; ++J)
-            {
-                float X=fmod(551*J+128*U,1672.), Y=fmod(97*J+87*U,941.);
-                Soft(X,Y,4+J%8,4+J%8,{.73,.78,1,.76});
-            }
-        }
-        Veil(.9*SnowRescue::Ease((U-10.6)/.8));
+        Paint(CityImage(N.CityFrame()),0,0,1672,941,White);
         Hint(FString::Printf(TEXT("%s    Skip"),OtherKey),1530,867);
         return;
     }

@@ -188,6 +188,10 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     if (Frame==510) Require(Drill.Rush==Spillway::Down && Drill.Tricks==1 && !Drill.Jack.Hurt);
     if (!GIsDumpingMovie && (Frame==456 || Frame==494 || Frame==504 || Frame==570))
         FScreenshotRequest::RequestScreenshot(TEXT("Crossfire"),false,true);
+    Key(514,EKeys::G);
+    if (Frame==530) Require(Drill.HeavyPose()>=0 && Drill.HeavyPose()%24<12);
+    if (!GIsDumpingMovie && (Frame==530 || Frame==536))
+        FScreenshotRequest::RequestScreenshot(TEXT("HeavyHammer"),false,true);
     Key(545,EKeys::H);
     if (Frame==574) Require(Second && Drill.Tricks==1);
     if (Frame==581) Require(!Second && !Pads.Two.Device && Drill.Tricks==1);
@@ -250,8 +254,11 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Turns.bin");
         if (!FFileHelper::LoadFileToArray(TurnFrames,*File) || TurnFrames.Num()!=17*Poses*8)
             UE_LOG(LogTemp,Fatal,TEXT("Missing character poses"));
+        File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Heavy.bin");
+        if (!FFileHelper::LoadFileToArray(HeavyFrames,*File) || HeavyFrames.Num()!=4*G.HeavyPoses*8)
+            UE_LOG(LogTemp,Fatal,TEXT("Missing charged hammer poses"));
     }
-    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==21)) DrillArt.Reset();
+    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==23)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
         CoatArt=Coat;
@@ -286,7 +293,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             DrillArt.Add(Painting(TEXT("KitPoses")));
             DrillArt.Add(Painting(TEXT("Undertow")));
             DrillArt.Add(Painting(TEXT("SporePuff")));
+            DrillArt.Add(Painting(TEXT("BedSpores")));
         }
+        DrillArt.Add(Painting(Coat ? TEXT("HeavyOilskin") : TEXT("HeavyJacket")));
         for (int I=0; I<4; ++I)
         {
             DrillArt[I]=FImageUtils::CreateTexture2DFromImage(Sheets[I].Consume());
@@ -325,10 +334,14 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     };
     // The characters share trimmed atlases. Each entry stores atlas X/Y
     // (little endian), width, height and the crop offset in the original cell.
+    // The last sheet holds both the charged body and its matching Echo inlay.
+    const int HeavySheet=DrillArt.Num()-1;
     auto PoseSprite=[&](int Sheet,int Pose,float X,float Y,float Size,FLinearColor Tint=FLinearColor::White) {
-        const bool Echo=Sheet==10;
+        const bool Heavy=Sheet==HeavySheet;
+        const bool Echo=Sheet==10 || (Heavy && Pose>=G.HeavyPoses);
         int Bank=Echo ? (Coat ? 13 : 9) : Sheet==4 ? 8 : Sheet+(Coat ? 4 : 0);
-        auto* F=TurnFrames.GetData()+8*(Bank*Poses+Pose);
+        auto* F=Heavy ? HeavyFrames.GetData()+8*((Coat ? 2 : 0)*G.HeavyPoses+Pose)
+                      : TurnFrames.GetData()+8*(Bank*Poses+Pose);
         if (!F[4] || !F[5]) return;
         UTexture2D* Atlas=DrillArt[Sheet];
         float DX=1.f/Atlas->GetSizeX(), DY=1.f/Atlas->GetSizeY(), Scale=K*Size;
@@ -375,7 +388,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
         else if (Cat && P.Running) Frame=6+int(P.Distance*14/59)%14;
         if (P.Hurt) Soft(X,Y-38,165,154,{1,.06,.03,float(P.Hurt*1.9)});
-        int Pose=Cat ? 64*G.Bearing(P.Look)+Frame : G.JackPose(P,Frame);
+        const int Heavy=Cat ? -1 : G.HeavyPose();
+        const int Sheet=Heavy>=0 ? HeavySheet : Kind;
+        int Pose=Heavy>=0 ? Heavy : Cat ? 64*G.Bearing(P.Look)+Frame : G.JackPose(P,Frame);
         bool Edge=!Cat && G.Infused();
         FLinearColor GemTint=Kind%2 ? FLinearColor(1,.71,.4) : FLinearColor(.49,.95,1);
         // Keep the pale coat legible over the crest even with markers hidden.
@@ -390,16 +405,16 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         {
             auto Rim=Cat ? FLinearColor(.35,3.5,4,.82) : FLinearColor(3.4,1.9,.54,.7);
             Soft(X,Y-(Cat ? 24 : 51),Cat ? 115 : 156,Cat ? 78 : 162,Ink);
-            for (int Side:{-1,1}) PoseSprite(Kind,Pose,X+2*Side,Y-2,Cat ? .632f : 1.54f,Rim);
+            for (int Side:{-1,1}) PoseSprite(Sheet,Pose,X+2*Side,Y-2,Cat ? .632f : 1.54f,Rim);
         }
-        Body(Kind,Pose,X,Y,Cat ? .632f : 1.54f,Edge ? GemTint : FLinearColor::White);
+        Body(Sheet,Pose,X,Y,Cat ? .632f : 1.54f,Edge ? GemTint : FLinearColor::White);
         if (Edge && !P.Dodge)
         {
             auto Light=G.Along(P.At,P.Look,37);
             Soft(Light.X,Light.Y-50,68,70,{GemTint.R,GemTint.G,GemTint.B,float(.42+.19*sin(G.Time*7))});
         }
         if (G.StoryRoom && !Cat && G.Progress.Active(Bag))
-            Body(10,Kind*Poses+Pose,X,Y,1.54f,FLinearColor::White);
+            Body(Heavy>=0 ? HeavySheet : 10,(Heavy>=0 ? G.HeavyPoses : Kind*Poses)+Pose,X,Y,1.54f,FLinearColor::White);
         if (G.Spray && G.SweptMask && !P.Dodge && G.InJet(P.At))
             Splash(X,Y,G.JetAge(X)/.34,Cat ? .18f : .41f);
     };
@@ -687,7 +702,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             float R=G.IslandRadius();
             View.Enemy(P,1.55,0);
             Detail(0,0,P.X,P.Y-23,R*2.22f,R*2);
-            Soft(P.X-17,P.Y-45,72,46,{.97,.15,.84,float(.34+.22*sin(G.Time*3))});
+            int Frame=G.SporeFrame(P.X<836 ? -1 : 1);
+            float Pulse=Frame<0 ? 0.f : FMath::Exp(-Frame*.12f);
+            Soft(P.X-17,P.Y-45,86,56,{.97,.15,.84,float(.34+.18*sin(G.Time*3+P.X)+.38*Pulse)});
             if (G.Choosing()) for (int I=0; I<12; ++I)
             {
                 float T=fmod(G.Time+I*.43,1.);

@@ -1,4 +1,19 @@
         // World-space cues stay on the ground through zoom and HUD toggles.
+        // Cool light and airborne spores sit under both the warning rings and the actors.
+        if (G.Zone==G.Nursery && !G.Choosing())
+        {
+            for (int D:{-1,1})
+            {
+                auto P=G.Island(D);
+                float Drift=sin(G.Time*1.1+D);
+                Soft(P.X,P.Y+24,358,152,{.28,.11,.72,.18f+.06f*Drift});
+                Soft(P.X-D*62+Drift*12,254,142,558,{.08,.74,1,.11f+.035f*Drift});
+                int Frame=G.SporeFrame(D);
+                if (Frame<0) continue;
+                DrawTexture(DrillArt[21],X0+(P.X-222)*K,Y0+(P.Y-345)*K,418*K,314*K,
+                    (Frame%8)/8.f,(Frame/8)/8.f,.125f,.125f,FLinearColor::White);
+            }
+        }
         if (G.Zone==G.Confluence) for (int D:{-1,1})
         {
             auto P=G.Island(D);
