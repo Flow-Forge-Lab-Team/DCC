@@ -37,7 +37,7 @@ void ASnowWalker::StartMachinery()
 }
 
 #if !UE_BUILD_SHIPPING
-// Exercise the two seats through the menu, one missed lure and three catches.
+// Exercise one or two seats through the menu, one missed lure and three catches.
 // Only controller input changes. The game owns positions, timers and rewards.
 static void CounterweightsExercise(ASnowWalker& W,APlayerController& PC,int Frame,int& Attempt)
 {
@@ -45,24 +45,25 @@ static void CounterweightsExercise(ASnowWalker& W,APlayerController& PC,int Fram
     auto& P=W.Pads.One;
     auto& Q=W.Pads.Two;
     P={1};
-    Q={2};
+    const bool Solo=FParse::Param(FCommandLine::Get(),TEXT("ScalesSolo"));
+    Q=Solo ? SpillwayPad{} : SpillwayPad{2};
     const bool Keyboard=FParse::Param(FCommandLine::Get(),TEXT("Keyboard"));
     if (Frame==10) P.Pressed=P.Menu;
     if (Keyboard && (Frame==24 || Frame==25))
         PC.InputKey(FInputKeyEventArgs(nullptr,INPUTDEVICEID_NONE,EKeys::Three,
             Frame==24 ? IE_Pressed : IE_Released,FPlatformTime::Cycles64()));
     if (!Keyboard && Frame==24) P.Pressed=P.Left;
-    if (Frame==32) Q.Pressed=Q.Menu;
+    if (!Solo && Frame==32) Q.Pressed=Q.Menu;
     if (Frame==36 && FParse::Param(FCommandLine::Get(),TEXT("ScalesHidden"))) P.Pressed=P.ToggleHUD;
     if (Frame==19) FScreenshotRequest::RequestScreenshot(TEXT("ScalesMenu"),false,true);
     if (Frame<40) return;
     if (Attempt==2 && !W.InDrill && W.Night.Drain==Drainage{})
     {
-        UE_LOG(LogTemp,Display,TEXT("Counterweights test passed (pair, miss, three catches, exit)"));
+        UE_LOG(LogTemp,Display,TEXT("Counterweights test passed (%s, miss, three catches, exit)"),Solo ? TEXT("solo") : TEXT("pair"));
         FPlatformMisc::RequestExit(false);
         return;
     }
-    if (!W.InDrill || !R.Preview || !W.Second || R.Defeated || Frame>2400 || (R.Clever && !Attempt) ||
+    if (!W.InDrill || !R.Preview || W.Second==Solo || R.Defeated || Frame>2400 || (R.Clever && !Attempt) ||
         (R.Cleared && R.Clever!=3) || R.Hidden!=FParse::Param(FCommandLine::Get(),TEXT("ScalesHidden")) ||
         (R.Zone!=R.Scales && (R.Zone!=R.Confluence || R.Progress.Badges!=(1<<R.Scales))))
     {
@@ -77,22 +78,24 @@ static void CounterweightsExercise(ASnowWalker& W,APlayerController& PC,int Fram
     if (Frame<66) return;
     for (bool Cat:{false,true})
     {
+        if (Solo && Cat) continue;
         auto& Pad=Cat ? Q : P;
         const auto& Who=Cat ? R.Cat : R.Jack;
-        bool Lead=Cat==(R.Seal==1);
+        bool Lead=Solo || Cat==(R.Seal==1);
+        bool Bait=Attempt ? Lead : (Solo || Cat);
         auto Destination=Lead ? R.Mark() : Cat ? PumpRoom::Point{1240,576} : PumpRoom::Point{432,576};
-        if (!Attempt && Cat) Destination={836,598};
+        if (!Attempt && Bait) Destination={836,598};
         if (R.Cleared)
         {
             Destination=R.Arch;
-            if (Cat && R.Available(Who.At,true)==R.Cross) Pad.Pressed=Pad.A;
+            if ((Solo || Cat) && R.Available(Who.At,Cat)==R.Cross) Pad.Pressed=Pad.A;
         }
         auto V=PumpRoom::Unit(R.To(Who.At,Destination));
         if (R.Interval || R.Gap(Who.At,Destination)<15) V={};
         if (R.Rush==R.Aiming || R.Rush==R.Charging)
         {
             V={};
-            if (R.Rush==R.Aiming && R.Mobs[0].Pulse<.62 && !Who.Rest && (Attempt ? Lead : Cat))
+            if (R.Rush==R.Aiming && R.Mobs[0].Pulse<.62 && !Who.Rest && Bait)
             {
                 V={R.Lane.Y,-R.Lane.X};
                 Pad.Pressed=Pad.B;
@@ -113,15 +116,15 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
     ON_SCOPE_EXIT
     {
         if (Machinery && InBeds()!=WasInBeds) Machinery->AdjustVolume(.38f,InBeds() ? .36f : 1.f);
-        // A partner can take the stairs while water is still running.
-        if (IsValid(JetAudio))
+        // Freeze the jet or winch with the room's clock, including in the kit.
+        if (IsValid(RoomAudio))
         {
-            if (!InDrill || !Drill.Spray)
+            if (!InDrill || (!Drill.Spray && !Drill.Hoist))
             {
-                JetAudio->Stop();
-                JetAudio=nullptr;
+                RoomAudio->Stop();
+                RoomAudio=nullptr;
             }
-            else JetAudio->SetPaused(Menu || Drill.Kit);
+            else RoomAudio->SetPaused(Menu || Drill.Kit);
         }
     };
     auto Press=[&](FKey K){ return PC.WasInputKeyJustPressed(K); };

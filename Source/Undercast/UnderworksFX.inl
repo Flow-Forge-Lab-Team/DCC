@@ -74,7 +74,11 @@
             DrawTexture(DrillArt[20],X0+(P.X-224)*K,Y0+(P.Y-172)*K,448*K,304*K,
                 (F%6)/6.f,(F/6)/4.f,1.f/6,.25f);
         }
-        if (G.Cleared)
+        if (G.Zone==G.Scales)
+        {
+#include "CounterweightsFX.inl"
+        }
+        if (G.DoorOpen())
         {
             Soft(836,260,212,229,{1,.68,.16,.7f});
             if (G.Zone<G.Confluence) Detail(1,1,713,300,128,116);
@@ -151,12 +155,12 @@
                 Soft(P.X+146*sin(A),P.Y+86*cos(A)-8*sin(J+G.Time*3),9,9,{1,.54,1,.9});
             }
         }
-        else if (G.Zone==G.Confluence || (G.Zone==G.Scales && G.Mobs[0].Life))
+        else if (G.Zone==G.Confluence)
         {
-            for (int I=0; I<(G.Zone==G.Scales ? 1 : 2); ++I)
+            for (int I=0; I<2; ++I)
             {
                 auto P=G.Mark(I);
-                float X=P.X,Y=P.Y,R=G.Zone==G.Scales ? 76 : 84;
+                float X=P.X,Y=P.Y,R=84;
                 auto C=G.Load[I]>=1 ? Ice : Gold;
                 Soft(X,Y+6,2.8*R,1.73*R,Ink);
                 Detail(0,1,X,Y,2.1*R,1.47*R);

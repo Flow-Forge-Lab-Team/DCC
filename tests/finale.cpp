@@ -115,6 +115,7 @@ static void TestFieldKit()
             }
         }
         assert(R.Cleared && R.Unlocked==I+2);
+        if (R.Hoist) R.Play(R.Hoist,{},{},false,false,false,Bag);
         R.Jack.At=G::Arch;
         R.Play(.02,{},{},false,true,false,Bag);
     }

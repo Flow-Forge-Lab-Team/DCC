@@ -51,7 +51,7 @@ The keeper needs the lower houses drained. **Tab → G** at the title starts an 
 | --- | --- | --- |
 | Intake | Blue rings count hunters in the water. The lane turns blue at two. | Follow the arrows to either valve, then the right one, then the left. Release the jet while at least two are in the lane for **Undertow**. |
 | Mushroom Beds | Stand with a hunter inside the violet ring. Watch the puffball swell and the hunter’s paws light up. | Dodge out and leave the hunter inside for **Spore Sport**. After the first pack, either player can approach a glowing bed and press **E / A / ✕**. The left bed wakes three brutes with a wide stomp. On the right, four runners leap at fixed landing spots. Sidestep the orange circles. |
-| Counterweights | A large Cindermaw aims at the closer player and locks in the orange lane. | Line the charge up with the brass seal, then dodge aside for **Heavy Hitter**. |
+| Counterweights | The Cindermaw tracks Jack in solo and the nearer player in co-op. The orange lane stays fixed once it appears. | Draw the charge over the bright seal and dodge aside for **Heavy Hitter**. The last seal stops moving at lock. Each win lowers the weights and raises the gate one step. |
 | Confluence | Sluices divide the lower floor. A full blue ring latches each plate. | Split up for **Perfect Balance**. In solo, stand on a plate and press **E / A / ✕** to send Duchess to the other. You can still hold them in sequence. |
 | Pump Gallery | The pumping line wakes ten creatures. | Give the plate a substitute for **Borrowed Weight**. |
 
@@ -59,13 +59,13 @@ Use a trick at least once in a room to earn that room’s achievement, an audien
 
 The smaller blue hunters close quickly while others cut across the pair’s path. Watch where the orange circles stop moving. Dodge out, interrupt the windup or have both players tag the same enemy for a team stun. Every third consecutive hit by either human does extra damage and pushes ordinary hunters further. Use that shove to put one in a jet.
 
-**First-visit playtest.** Start the preview with one experienced player and one newcomer on the same screen. Let the newcomer choose a character. Time from the first movement in the Intake until water flows. The target is ten to fifteen minutes including exploration and retries. Let the pair work out the tricks before offering hints.
+**First-visit playtest.** Start solo with computer-controlled Duchess or try a [short Counterweights visit](counterweights.md). For a co-op check, have one experienced player and one newcomer share the screen. Let the newcomer choose a character. Time the full preview from the first movement in the Intake until water flows. The target is ten to fifteen minutes including exploration and retries. Let players work out the tricks before offering hints.
 
 Record who notices the violet warning, whether they can tell which hunters it caught, who picks the next bed and how they expect those creatures to attack. Note lost sight of a character, repeated fights and time spent looking for the next objective separately. After the run, ask each player which decision turned a fight around. Swap roles and take the other bed on the second visit.
 
 If the pair continues to the Custodian, watch who draws the stamp to the vent. After two misses, note whether they swap roles on their own. If they get stuck, suggest that the other player draw the stamp and record that they needed a hint.
 
-**Scripted check.** With both players following known routes at 60 Hz, the pair restored water in about one minute. In a separate test with slower movement and delayed inputs for Duchess, all 112 runs reached the Custodian. Eight runs with a 550 ms delay stalled there. When Jack took over after two misses, all 112 finished. A first visit by two people is still needed to judge pace and discovery.
+**Scripted check.** With both players following known routes at 60 Hz, the pair restored water in about one minute. In a separate test with slower movement and delayed inputs for Duchess, all 112 runs reached the Custodian. Eight runs with a 550 ms delay stalled there. When Jack took over after two misses, all 112 finished. A first-time player can judge discovery and pace. A pair can also test how easy it is to share the lead.
 
 #### Gameplay-scale review
 
@@ -95,6 +95,28 @@ Compare the [flat run](underworks/IntakeJet.jpg), [right valve on the slope](und
 Let the source of each hazard give the room its sound and movement. Here the machinery recedes as the pair enter. The cap swells, pops and scatters seeds. The [spores](../Art/Rescue/SporePuff.png) spread from the cap. Hunters in reach lift as the wave reaches them. Survivors outside the burst flee on foot.
 
 Both player markers remain visible in the packaged warning. When several hunters close in, their health bars can cross the warning circles. Check whether the pair can still tell which way to roll without reading the hint. In the second capture the players split in opposite directions and the burst leaves both in view.
+
+#### Counterweights
+
+The ember trail follows the same target the beast will charge. In solo,
+Duchess can walk between Jack and the beast without taking the lead. In
+co-op, either player can take it until the orange lane appears. The last
+seal rolls along a toothed track and brakes when the lane locks.
+
+The first hit used to turn the beast around, shrink it and erase the plate.
+Now it skids forward over the rim. The seal sinks into its housing, the
+chains take the load and both weights drop. The grille rises one notch per
+win. The last drop also draws back the crossbar. Winning by force runs the
+winch without the brass impact. A miss leaves the hardware in place.
+
+![The gate on arrival, after one release, after two and fully open](underworks/Gate.jpg)
+
+These four crops come from one uninterrupted Mac run with the HUD hidden.
+The crossbar matters at couch distance. Without it, the lit steps looked
+passable after the second win. Compare the [full room](underworks/RunScales.jpg)
+with the lift above, then try the [first visit](counterweights.md) solo or
+with a partner. Check whether the players can tell who drew the charge
+when Duchess crosses the line of sight.
 
 ### Final room
 

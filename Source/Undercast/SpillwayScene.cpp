@@ -40,7 +40,7 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (!DrillEffects.Num())
         for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Hammer"),TEXT("Spores"),TEXT("Undertow"),
             TEXT("PawTap"),TEXT("PawSwipe"),TEXT("PawAccent"),TEXT("PowerSword"),TEXT("PowerMace"),
-            TEXT("PowerGreatsword"),TEXT("PressImpact")})
+            TEXT("PowerGreatsword"),TEXT("PressImpact"),TEXT("SealStrike"),TEXT("Hoist")})
         {
             auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
             DrillEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
@@ -106,7 +106,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.Kit || Was.Kit) return;
     double Close=std::clamp((655-Drill.Gap(Drill.Jack.At,Drill.Cat.At))/445,0.,1.);
     // Hold the full composition for steps, exits and warnings.
-    if (Drill.StoryRoom) Close=Drill.Live || std::min(Drill.Jack.At.Y,Drill.Cat.At.Y)<310 ? 0. : std::min(Close,.32);
+    if (Drill.StoryRoom) Close=Drill.Live || Drill.Zone==Drill.Scales ||
+        std::min(Drill.Jack.At.Y,Drill.Cat.At.Y)<310 ? 0. : std::min(Close,.32);
     Zoom+=(1+.14*Close-Zoom)*(1-exp(-3*Dt));
     auto Sound=[&](int Index,float Pitch) { UGameplayStatics::PlaySound2D(this,PumpEffects[Index],.54f,Pitch); };
     if (Drill.LockedOn && !Was.LockedOn) Sound(2,1.42f);
@@ -115,7 +116,17 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.Shock>Was.Shock || (Drill.Page && !Was.Page))
         UGameplayStatics::PlaySound2D(this,DrillEffects[12],.64f);
     if (Drill.PhaseIndex!=Was.PhaseIndex) Sound(1,.68f);
-    if (Drill.Spores>Was.Spores) UGameplayStatics::PlaySound2D(this,DrillEffects[4],Drill.Scattered ? .91f : .67f);
+    if (Drill.Hoist>Was.Hoist)
+    {
+        if (Drill.SealStrike) UGameplayStatics::PlaySound2D(this,DrillEffects[13],.85f);
+        RoomAudio=UGameplayStatics::SpawnSound2D(this,DrillEffects[14],.73f);
+    }
+    else if (Was.Hoist && !Drill.Hoist)
+    {
+        Sound(2,.74f);
+        UGameplayStatics::PlaySound2D(this,DrillEffects[1],.67f,.62f);
+    }
+    else if (Drill.Spores>Was.Spores) UGameplayStatics::PlaySound2D(this,DrillEffects[4],Drill.Scattered ? .91f : .67f);
     else if (Drill.Progress.Badges!=Was.Progress.Badges || Drill.Clever>Was.Clever) Sound(5,1.32f);
     if (Drill.Hunters!=Spillway::Mixed)
         for (int I=1; I<=4; ++I)
@@ -123,7 +134,7 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
                 UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Hunters==Spillway::Brutes ? 1 : 6],.55f,.73f);
     if (Drill.Spray>Was.Spray || Drill.Plates>Was.Plates) Sound(2,.88f);
     if (Drill.Spray>Was.Spray)
-        JetAudio=UGameplayStatics::SpawnSound2D(this,DrillEffects[5],Drill.SweptMask ? .72f : .36f);
+        RoomAudio=UGameplayStatics::SpawnSound2D(this,DrillEffects[5],Drill.SweptMask ? .72f : .36f);
     if (Drill.Notice>Was.Notice) Sound(Drill.Last==PumpGallery::Finish ? 5 : 2,1.1f);
     if (Drill.Pressure && !Was.Pressure) Sound(2,.72f);
     if (Drill.Decoy>Was.Decoy) Sound(5,1.47f);
@@ -265,7 +276,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (!FFileHelper::LoadFileToArray(HeavyFrames,*File) || HeavyFrames.Num()!=16*G.HeavyPoses*8)
             UE_LOG(LogTemp,Fatal,TEXT("Missing power poses"));
     }
-    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==28)) DrillArt.Reset();
+    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==29)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
         CoatArt=Coat;
@@ -303,6 +314,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             DrillArt.Add(Painting(TEXT("BedSpores")));
             DrillArt.Add(Painting(TEXT("Current")));
             DrillArt.Add(Painting(TEXT("PressSteam")));
+            DrillArt.Add(Painting(TEXT("Hoist")));
         }
         DrillArt.Add(Painting(Coat ? TEXT("PowerSwordOilskin") : TEXT("PowerSwordJacket")));
         DrillArt.Add(Painting(Coat ? TEXT("PowerMaceOilskin") : TEXT("PowerMaceJacket")));
@@ -588,6 +600,13 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
         if (E.Fading>0 && !E.Life)
         {
+            // Keep the charging body in depth order through its skid.
+            if (!I && G.SealStrike)
+            {
+                double U=std::min(1.,(.56-E.Fading)/.18);
+                Actors[Count++]={G.Along(E.At,G.Lane,24*U*(2-U)),I};
+                continue;
+            }
             float Fade=std::min(1.,E.Fading*3);
             float X=E.At.X,Y=E.At.Y-25*(1-Fade);
             auto Glow=Approach && G.Zone==G.Nursery ? FLinearColor(.86,.29,1,Fade) : FLinearColor(.16,.92,1,Fade);
@@ -732,6 +751,14 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
         if (A.Index==-1) { Hero(G.Cat,4); continue; }
         const auto& E=G.Mobs[A.Index];
+        if (!A.Index && G.SealStrike)
+        {
+            float Fade=std::min(1.,E.Fading*3), T=.56-E.Fading;
+            int Frame=T<.08f ? int((G.Elapsed+T)*30)%10 : 10+std::min(5,int((T-.08f)*19));
+            Soft(A.At.X,A.At.Y,118,50,{.016,.006,.005,Fade});
+            Sprite(5,16*Facing(G.Lane)+Frame,8,A.At.X,A.At.Y+7*std::min(1.f,T*9),1.42f,{1,.84,.65,Fade});
+            continue;
+        }
         if (G.Hearing)
         {
             float X=A.At.X,Y=A.At.Y;
@@ -792,6 +819,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         auto Target=G.Gap(A.At,G.Jack.At)<G.Gap(A.At,G.Cat.At) ? G.Jack.At : G.Cat.At;
         bool Moving=G.Live && !E.Flash && PumpRoom::LengthSq(E.Heading)>.01;
         if (Moving) Target=G.Along(A.At,E.Heading,1);
+        if (!A.Index && G.Zone==G.Scales) Target=G.ChargeTarget(Pair);
         int Frame=E.Flash>0 ? 10+int((.46-E.Flash)*13) : int(G.Time*(Moving ? 15 : 8)+A.Index*3)%10;
         if (!A.Index && G.Rush!=G.Idle)
         {
@@ -834,6 +862,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         float Cover=View.Enemy(A.At,Scale,Lift);
         Alpha*=Overlap ? .31f : 1-.27f*Cover;
         auto Tint=Stunned ? FLinearColor(.9,.62,1,Alpha) :
+            G.Zone==G.Scales && A.Index ? FLinearColor(.18,.96,2.24,Alpha) :
             Fast && G.Hunters==G.Runners ? FLinearColor(.56,1.55,2.4,Alpha) :
             Fast ? FLinearColor(.57,.84,1,Alpha) : FLinearColor(1,1,1,Alpha);
         Sprite(Cap ? 6 : 5,Cap ? Frame : 16*Facing(G.To(A.At,Target))+Frame,Cap ? 1 : 8,
@@ -976,7 +1005,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     };
     const TCHAR* Names[]={TEXT("Sword"),TEXT("Mace"),TEXT("Greatsword"),TEXT("Warhammer")};
     Text(Names[G.Gear],245,851,30,G.Infused() ? Ice : White);
-    Text(Pair ? TEXT("Player 2") : TEXT("Companion"),1427,851,30,White);
+    Text(Pair ? TEXT("Player 2") : TEXT("AI companion"),1427,851,30,White);
     Text(FString::Printf(TEXT("x%d"),G.Jack.Streak),325,806,27,Gold);
     if (Pair) Text(FString::Printf(TEXT("x%d"),G.Cat.Streak),1347,806,27,Ice);
     Text(FString::Printf(TEXT("x%d"),G.Links),915,853,25,White);
@@ -1000,10 +1029,10 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     }
     else if (W.Pads.One.Device)
     {
-        Text(TEXT("Jack on keys, Duchess on controller"),1137,904,23,White);
-        Text(TEXT("J   Join"),1463,904,23,Ice);
+        Text(TEXT("J   Start co-op"),1058,904,23,Ice);
+        Text(TEXT("In co-op, Jack moves to the keyboard"),1360,904,22,White);
     }
-    else Text(TEXT("Connect a controller to play as Duchess"),1270,904,23,White);
+    else Text(TEXT("For co-op, connect a controller"),1270,904,23,White);
     Text(G.Together ? TEXT("Team stun!") : TEXT("Teamwork"),836,919,22,Ice);
     if (G.StoryRoom)
     {

@@ -86,7 +86,7 @@
                     Goal=FString::Printf(TEXT("%d hunters caught    /    Tideglass on room clear"),std::popcount(unsigned(G.SweptMask)));
                 Hint=FString::Printf(TEXT("Seal %d / 3 complete    /    Guard replenished"),G.Seal+1);
             }
-            if (G.Cleared)
+            if (G.DoorOpen())
             {
                 Goal=TEXT("Door open    /    Take the lit stairs together");
                 Hint=TEXT("Pack defeated    /    Guard refills in the next room");
@@ -107,9 +107,15 @@
             Hint=FString::Printf(TEXT("%s    %s"),Cheers[G.Zone],Flow ? TEXT("Pumps running   +40 XP each") : TEXT("Take the lit stairs"));
             if (Flow && G.Preview) Hint=TEXT("Pumps running    /    The brass plate is ready");
         }
-        if (G.Cleared && G.Zone<G.Confluence)
+        if (G.DoorOpen() && G.Zone<G.Confluence)
             Hint=FString::Printf(TEXT("%s salvaged    /    %s  Compare gear     /    Take the lit stairs"),
                 Names[G.Zone+1],Pad ? JackPad.RB : TEXT("I"));
+        if (G.Zone==Room::Scales && (G.Hoist || G.Interval))
+        {
+            Goal=G.SealStrike ? TEXT("Charge caught!") : TEXT("Pack defeated");
+            Hint=G.Cleared ? TEXT("Last lock released    /    Gate opening") :
+                FString::Printf(TEXT("Gate lock %d of 3 released"),G.Seal+1);
+        }
         if (Flow && !(G.Notice && G.Last==Room::Finish))
         {
             Goal=G.Progress.Result==Drainage::Pending ? TEXT("The Custodian is coming   /   Reach the brass plate") :
