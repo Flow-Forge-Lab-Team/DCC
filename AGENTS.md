@@ -84,6 +84,7 @@ For Codex and Claude when reviewing pull requests:
 - Live checkout: none
 - Tracker: Linear team FLO, project "DCC"
 - Visual work: Use the [illustrated opening](docs/art-direction.md#opening-visual-benchmark) as the quality benchmark. Compare new art side by side at gameplay scale before recommending integration.
+- For asset work, follow [when to use Colab](docs/prop-pipeline.md#when-to-use-colab). Consider it for constrained motion and GPU simulations. Keep gameplay, final bakes and verification local. Confirm the approved credit limit before a paid run.
 - Fast check: `scripts/check` with a C++20 compiler. Run `scripts/mac --test` for the packaged Mac smoke test when gameplay changes.
 - Risky paths: `.github/`
 - PC: none. Issues say `Needs PC: no`.

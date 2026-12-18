@@ -39,7 +39,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     using Button=SpillwayPad;
     if (!DrillEffects.Num())
         for (auto Name : {TEXT("Silver"),TEXT("Knock"),TEXT("Bronze"),TEXT("Hammer"),TEXT("Spores"),TEXT("Undertow"),
-            TEXT("PawTap"),TEXT("PawSwipe"),TEXT("PawAccent")})
+            TEXT("PawTap"),TEXT("PawSwipe"),TEXT("PawAccent"),TEXT("PowerSword"),TEXT("PowerMace"),
+            TEXT("PowerGreatsword"),TEXT("PressImpact")})
         {
             auto Path=FString::Printf(TEXT("/Game/Apartment/Surfaces/%s.%s"),Name,Name);
             DrillEffects.Add(LoadObject<USoundWave>(nullptr,*Path));
@@ -111,7 +112,8 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.LockedOn && !Was.LockedOn) Sound(2,1.42f);
     if (Drill.Counter>Was.Counter) Sound(5,1.56f);
     if (Drill.CounterHit>Was.CounterHit) Sound(4,.82f);
-    if (Drill.Shock>Was.Shock || (Drill.Page && !Was.Page)) Sound(2,.58f);
+    if (Drill.Shock>Was.Shock || (Drill.Page && !Was.Page))
+        UGameplayStatics::PlaySound2D(this,DrillEffects[12],.64f);
     if (Drill.PhaseIndex!=Was.PhaseIndex) Sound(1,.68f);
     if (Drill.Spores>Was.Spores) UGameplayStatics::PlaySound2D(this,DrillEffects[4],Drill.Scattered ? .91f : .67f);
     else if (Drill.Progress.Badges!=Was.Progress.Badges || Drill.Clever>Was.Clever) Sound(5,1.32f);
@@ -127,7 +129,12 @@ void ASnowWalker::DrillTick(APlayerController& PC,double Dt,QuietNight::Input Ke
     if (Drill.Decoy>Was.Decoy) Sound(5,1.47f);
     if (Drill.Jack.Dodge>Was.Jack.Dodge || Drill.Cat.Dodge>Was.Cat.Dodge) Sound(1,.84f);
     if (Drill.Jack.Strike && !Was.Jack.Strike) Sound(1,(Drill.Jack.Power ? 1.1f : 1.38f)-.17f*Drill.Gear);
-    if (Drill.Contact && Drill.Connected) UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear],.8f,Drill.Jack.Power ? .76f : 1.f);
+    if (Drill.Contact && Drill.Connected)
+    {
+        bool NewTake=Drill.Jack.Power && Drill.Gear<3;
+        UGameplayStatics::PlaySound2D(this,DrillEffects[Drill.Gear+(NewTake ? 9 : 0)],.8f,
+            Drill.Jack.Power && Drill.Gear==3 ? .76f : 1.f);
+    }
     if (Drill.Rush==Spillway::Charging && Was.Rush!=Drill.Rush) Sound(1,.71f);
     if (Drill.Tricks>Was.Tricks) UGameplayStatics::PlaySound2D(this,DrillEffects[4],.86f);
     if (Drill.Paw!=Spillway::PawSound::Silent)
@@ -219,7 +226,7 @@ void ASnowWalker::DrillTest(APlayerController& PC)
     if (Frame==695) Require(!Second && !Pads.One.Device && !Pads.Two.Device && Drill.Time>1.3);
     if (Frame==706) Require(!Second && Pads.One.PlayStation && Pad && Drill.Time>1.5);
     // The trigger fires once. Holding L3 across polls must not chatter.
-    if (Frame==715) Require(Drill.Jack.Power && Drill.Jack.Strike && !Drill.Jack.QueuedPower);
+    if (Frame==715) Require(Drill.HeavyPose()>=0 && Drill.Jack.Power && Drill.Jack.Strike && !Drill.Jack.QueuedPower);
     if (Frame==738) Require(!Drill.Jack.QueuedPower && !Drill.Jack.Buffer);
     if (Frame==744) Require(Sprint && Drill.Jack.Look.X<-.9 && Drill.Jack.Look.Y>.27 && Drill.Jack.Look.Y<.38);
     if (Frame==760) Require(!Sprint && Drill.Jack.Dodge && Drill.Jack.Look.Y>.27);
@@ -255,10 +262,10 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         if (!FFileHelper::LoadFileToArray(TurnFrames,*File) || TurnFrames.Num()!=17*Poses*8)
             UE_LOG(LogTemp,Fatal,TEXT("Missing character poses"));
         File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Heavy.bin");
-        if (!FFileHelper::LoadFileToArray(HeavyFrames,*File) || HeavyFrames.Num()!=4*G.HeavyPoses*8)
-            UE_LOG(LogTemp,Fatal,TEXT("Missing charged hammer poses"));
+        if (!FFileHelper::LoadFileToArray(HeavyFrames,*File) || HeavyFrames.Num()!=16*G.HeavyPoses*8)
+            UE_LOG(LogTemp,Fatal,TEXT("Missing power poses"));
     }
-    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==23)) DrillArt.Reset();
+    if (Coat!=CoatArt || G.StoryRoom!=(DrillArt.Num()==28)) DrillArt.Reset();
     if (!DrillArt.Num())
     {
         CoatArt=Coat;
@@ -294,7 +301,12 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             DrillArt.Add(Painting(TEXT("Undertow")));
             DrillArt.Add(Painting(TEXT("SporePuff")));
             DrillArt.Add(Painting(TEXT("BedSpores")));
+            DrillArt.Add(Painting(TEXT("Current")));
+            DrillArt.Add(Painting(TEXT("PressSteam")));
         }
+        DrillArt.Add(Painting(Coat ? TEXT("PowerSwordOilskin") : TEXT("PowerSwordJacket")));
+        DrillArt.Add(Painting(Coat ? TEXT("PowerMaceOilskin") : TEXT("PowerMaceJacket")));
+        DrillArt.Add(Painting(Coat ? TEXT("PowerGreatswordOilskin") : TEXT("PowerGreatswordJacket")));
         DrillArt.Add(Painting(Coat ? TEXT("HeavyOilskin") : TEXT("HeavyJacket")));
         for (int I=0; I<4; ++I)
         {
@@ -334,13 +346,13 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     };
     // The characters share trimmed atlases. Each entry stores atlas X/Y
     // (little endian), width, height and the crop offset in the original cell.
-    // The last sheet holds both the charged body and its matching Echo inlay.
-    const int HeavySheet=DrillArt.Num()-1;
+    // The final four sheets each hold a power attack and its Echo inlay.
+    const int HeavySheet=DrillArt.Num()-4+G.Gear;
     auto PoseSprite=[&](int Sheet,int Pose,float X,float Y,float Size,FLinearColor Tint=FLinearColor::White) {
         const bool Heavy=Sheet==HeavySheet;
-        const bool Echo=Sheet==10 || (Heavy && Pose>=G.HeavyPoses);
+        const bool Echo=Heavy ? Pose>=G.HeavyPoses : Sheet==10;
         int Bank=Echo ? (Coat ? 13 : 9) : Sheet==4 ? 8 : Sheet+(Coat ? 4 : 0);
-        auto* F=Heavy ? HeavyFrames.GetData()+8*((Coat ? 2 : 0)*G.HeavyPoses+Pose)
+        auto* F=Heavy ? HeavyFrames.GetData()+8*((4*G.Gear+(Coat ? 2 : 0))*G.HeavyPoses+Pose)
                       : TurnFrames.GetData()+8*(Bank*Poses+Pose);
         if (!F[4] || !F[5]) return;
         UTexture2D* Atlas=DrillArt[Sheet];
@@ -363,7 +375,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     auto Splash=[&](float X,float Y,float Age,float Size) {
         if (Age<0 || Age>=1) return;
         DrawTexture(DrillArt[19],X0+(X-128*Size)*K,Y0+(Y-108*Size)*K,256*Size*K,192*Size*K,
-            int(8*Age)/8.f,1472.f/3680,1.f/8,192.f/3680);
+            int(8*Age)/8.f,2560.f/2752,1.f/8,192.f/2752);
     };
     auto Hero=[&](const Spillway::Player& P,int Kind) {
         bool Cat=Kind==4;
@@ -746,6 +758,9 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             float Heat=G.CounterOpen() ? 0 : G.PhaseIndex;
             DrawTexture(DrillArt[15],X0+(X-162)*K,Y0+(Y-202-Lift)*K,324*K,243*K,
                 (Frame%8)/8.f,(Frame/8)/8.f,.125f,.125f,{1,1-.055f*Heat,1-.09f*Heat,1});
+            if (int Spark=G.FurnaceFrame(); Spark>=0)
+                DrawTexture(DrillArt[23],X0+(X-240)*K,Y0+(Y-270)*K,480*K,360*K,
+                    Spark/16.f,2340.f/2520,1.f/16,180.f/2520);
             if (G.GoldStamp() && Frame==24)
                 for (int Side:{-1,1}) Soft(X+Side*125,Y-141,72,70,{1,.67,.17,.42});
             // Throw the sparks out past the hatch. Its shutters show immediately

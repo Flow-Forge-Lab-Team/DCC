@@ -185,7 +185,7 @@ static void TestStampTiming()
         R.Play(.02,{},{},Pair,true,false,Bag);
         (Pair ? R.Cat : R.Jack).At={665,441};
         while (!R.LockedOn && R.Time<4) R.Play(.02,{},{},Pair,false,false,Bag);
-        assert(R.LockedOn && R.Locked.X==665);
+        assert(R.LockedOn && R.Locked.X==665 && R.PressFrame()==-1);
         return R;
     };
     // A press on the first gold frame must count even when the impact
@@ -202,10 +202,18 @@ static void TestStampTiming()
         {
             int Frame=R.CustodianPose();
             assert(Frame>=24 && Frame<32);
+            if (R.UntilStamp<=.2) assert(R.PressFrame()>=0 && R.PressFrame()<5 && R.DustFrame()==-1);
             R.Play(Dt,{},{},Pair,false,false,Bag);
         }
         // Only the impact may put the stamps on the ground and expose the core.
         assert(R.Counter && !R.Damage && R.CustodianPose()==44);
+        assert(R.PressFrame()==5 && R.DustFrame()==0 && R.FurnaceFrame()==-1);
+        for (int I=0; I<10; ++I) R.Play(.02,{},{},Pair,false,false,Bag);
+        assert(R.PressFrame()==10 && R.DustFrame()==6 && R.FurnaceFrame()==2);
+        R.Counter=0;
+        assert(R.FurnaceFrame()==-1);
+        for (int I=0; I<65; ++I) R.Play(.02,{},{},Pair,false,false,Bag);
+        assert(R.PressFrame()==-1 && R.DustFrame()==-1);
     }
     // One player can time the dodge on the very stamp that costs the pair
     // their last guard. There is no playable counter after a defeat.

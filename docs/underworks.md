@@ -84,11 +84,11 @@ Keep the shared angle and the warmer doorway for the first playtest. The lit gat
 
 #### Intake jet
 
-The [matched gameplay crops](underworks/JetReview.jpg) compare both first-seal valves, an early release and the last seal. The horn points away from the camera. Its brass back hides the opening. Water first appears beyond the rim, lands on the stone after 0.2 seconds and runs along the marked slope. The [water sheet](../Art/Rescue/Undertow.png) uses original procedural currents, foam and ballistic spray.
+The brass back hides the opening of the horn. The [upright arc](../Art/Rescue/Undertow.png) uses 24 frames per strength at 30 fps, followed by a strip of eight actor splashes. On frame 6 (0.20 seconds), the [floor current](../Art/Rescue/Current.png) starts under the arc. Its 39 frames per strength follow the slope of the marked lane. Both sheets store full pressure first. Mirror both for the right valve. The simulated foam fades by the 1.5-second reset.
 
 At the button press, the game counts the hunters with blue rings. With two or more, the seal breaks immediately. Those hunters travel with the crest. The rest fade where they stood. A thinner stream means the fight continues. The jet is safe for both players.
 
-In the packaged Mac replay the bright foam leaves the bronze rim and the amber exit readable together. Keep the arc and the separate paths for hunters caught side by side. With markers hidden, pale fur can blend briefly with white spray. Check whether a second player can follow Duchess through the splash from the couch. The captures use scripted input and a fixed camera angle. They cannot establish controller latency or what a first-time player will notice.
+Compare the [flat run](underworks/IntakeJet.jpg), [right valve on the slope](underworks/IntakeSlope.jpg) and [last release](underworks/IntakeExit.jpg) in the packaged Mac replay. The bright foam leaves the bronze rim and the amber exit readable together. The replay catches two or more hunters each time. The weaker release is covered by the offline study and portable timing tests. Keep the arc and the separate paths for hunters caught side by side. With markers hidden, pale fur can blend briefly with white spray. Check whether a second player can follow Duchess through the splash from the couch. The captures use scripted input and a fixed camera angle. They cannot establish controller latency or what a first-time player will notice.
 
 #### Mushroom Beds
 

@@ -2,9 +2,9 @@
     // this attempt, just like the charge in the room that precedes it.
     static constexpr Point Stations[]={{849,441},{692,470},{1214,457}};
     static constexpr int PerPhase=20;
-    static constexpr double ShockTime=.36, TransferTime=.95;
+    static constexpr double ShockTime=.36, PlumeTime=1.48, TransferTime=.95;
     int PhaseIndex=0, StampPhase=0, Vents=0, Page=0;
-    double UntilStamp=0, Shock=0, Transfer=0;
+    double UntilStamp=0, Shock=0, Plume=0, Transfer=0;
     Point Locked{}, SecondStamp{};
     bool LockedOn=false, CompanionLeap=false;
 
@@ -19,6 +19,21 @@
     bool CounterOpen() const { return Counter && !Defeated; }
 
     // Presentation only. Use the stamp clocks even if a slow frame skips a pose.
+    int PressFrame() const
+    {
+        if (!Hearing || Defeated) return -1;
+        if (LockedOn && UntilStamp<=.2) return std::min(4,int((.2-UntilStamp)*25));
+        return Plume ? std::min(41,5+int((PlumeTime-Plume)*25+1.e-8)) : -1;
+    }
+    int ImpactFrame(double Delay,int Rate) const
+    {
+        double Age=PlumeTime-Plume-Delay;
+        if (!Hearing || Defeated || Age<0) return -1;
+        int Frame=int(Age*Rate+1.e-8);
+        return Frame<16 ? Frame : -1;
+    }
+    int DustFrame() const { return ImpactFrame(0,30); }
+    int FurnaceFrame() const { return CounterOpen() ? ImpactFrame(.1,20) : -1; }
     int CustodianPose() const
     {
         auto Frame=[](int First,int Count,double Progress) {
@@ -53,6 +68,7 @@
         Live=Hearing=true;
         Hidden=false;
         Decoy=Notice=Pressure=0;
+        Plume=0;
         UntilStamp=3.6;
     }
     void Stamp(double Dt,bool Pair)
@@ -67,6 +83,7 @@
             Core.At={B.X+(A.X-B.X)*U,B.Y+(A.Y-B.Y)*U};
         }
         Core.Flash=std::max(0.,Core.Flash-Dt);
+        Plume=std::max(0.,Plume-Dt);
         Shock=std::max(0.,Shock-Dt);
         UntilStamp-=Dt;
         if (!LockedOn && UntilStamp<=Lead())
@@ -98,6 +115,7 @@
                 if ((P==&Jack || Pair) && P->Dodge && LeftAtImpact+1.e-9>=Duration-Timely && InStamp(P->RollFrom))
                     Counter=CounterWindow;
             }
+            Plume=PlumeTime;
             Shock=ShockTime;
             LockedOn=false;
             UntilStamp=3.8-.4*PhaseIndex;

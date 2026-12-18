@@ -528,34 +528,12 @@ chapter_cue("Chitter", .75, lambda t,w: (.18*sin(tau*(138+159*t)*t)+w)*sin(23*t)
 chapter_cue("Bloom", 1.1, lambda t,w: (.25*sin(tau*(350+200*t)*t)+.1*w)*sin(2.85*t)**2)
 
 
-def intake_jet():
-    # A pressure drop at the lip, rolling water, then scattered bubbles.
-    rng = random.Random(641)
-    spray = [0.] * 28800
-    for _ in range(380):
-        start = int(27000 * rng.random()**1.4)
-        hz = 320 + 3150 * rng.random()**2
-        level = rng.uniform(.018, .105)
-        for i in range(960):
-            t = i / 24000
-            spray[start+i] += level * sin(tau*hz*t*(1+4*t)) * exp(-112*t)
-
-    low = 0.
-
-    def flow(t, wind):
-        nonlocal low
-        low += .018 * (wind - low)
-        swell = min(1, t*16) * exp(-4*max(0, t-.5))
-        release = .24*sin(tau*(52*t - 1.3*exp(-42*t))) * exp(-19*t)
-        # Match the first floor contact in PumpGallery.
-        age = max(0., t-.2)
-        splash = (.18*sin(tau*82*age) + low + .47*wind) * min(1, age*95) * exp(-13*age)
-        return release + splash + (low*1.65 + wind*(.55+.13*cos(37*t)))*swell + spray[round(t*24000)]
-
-    chapter_cue("Undertow", 1.2, flow, retain=True)
-
-
-intake_jet()
+# Baked one-shots. Keep each transient ready for the contact tick.
+for name in ("Undertow", "PowerSword", "PowerMace", "PowerGreatsword", "PressImpact"):
+    sound = import_source(folder / (name + ".wav"))
+    sound.set_editor_property("loading_behavior", ue.SoundWaveLoadingBehavior.RETAIN_ON_LOAD)
+    if not ue.EditorAssetLibrary.save_loaded_asset(sound):
+        raise RuntimeError("Cannot save " + name)
 
 # Offline character dialogue, imported alongside the rest of the chapter.
 for clip in sorted((Path(__file__).parent / "Voices").glob("VC*.wav")):

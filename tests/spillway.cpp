@@ -71,8 +71,11 @@ static void TestIntakeJet()
     assert(R.Pickup[1].X==1150 && R.Pickup[2].X==500 && R.JetAge(1150)<0);
     // Both hunters stay grounded until the arc lands on the tile.
     for (int I=0; I<3; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    assert(R.JetFrame()==4 && R.CurrentFrame()==-1);
     assert(R.Crest()<0 && R.JetAge(1400)<0);
-    for (int I=0; I<5; ++I) R.Play(.05,{}, {},true,false,false,Bag);
+    R.Play(.05,{}, {},true,false,false,Bag);
+    assert(R.CurrentFrame()==0);
+    for (int I=0; I<4; ++I) R.Play(.05,{}, {},true,false,false,Bag);
     assert(R.Carried(1).Feet.X<1150 && R.Carried(1).Height>0 && !R.Carried(2).Phase);
     for (int I=0; I<27; ++I) R.Play(.05,{}, {},true,false,false,Bag);
     assert(R.Live && R.Seal==1 && !R.Spray && !R.Swept(2));
@@ -84,6 +87,11 @@ static void TestIntakeJet()
     Near={{530,638},4};
     R.Play(.05,{}, {},false,true,false,Bag);
     assert(R.Spray && !R.FromRight && R.Live && Near.Life && !R.Swept(1));
+    auto Weak=R;
+    Weak.Spray=Weak.Refill-Weak.Flight;
+    assert(Weak.CurrentFrame()==39);
+    Weak.Spray=.001;
+    assert(Weak.CurrentFrame()==77);
     Near.Life=0;
     R.Play(.05,{}, {},false,false,false,Bag);
     assert(R.Interval && !R.Clever && !R.Swept(1));
@@ -548,10 +556,12 @@ static void JackResponses()
         Room.Pending=1;
         Room.Advance(Heavy.Contact-.05,{{0,1},false,true},{},true);
         assert(Room.Gear==Gear && !Room.Jack.Dodge && Target.Life==Target.MaxLife);
+        assert(Room.HeavyPose()%24==11);
         Room.Advance(.02,{},{},true);
         assert(Room.Contact && Room.Jack.Streak==1 && Target.Life==Target.MaxLife-2);
+        assert(Room.HeavyPose()%24==12);
         Room.Advance(.04,{{.8,.3},false,true},{},true);
-        assert(Room.Jack.Dodge && !Room.Jack.Strike && !Room.Jack.Power);
+        assert(Room.Jack.Dodge && !Room.Jack.Strike && !Room.Jack.Power && Room.HeavyPose()==-1);
         auto Start=Room.Jack.At;
         for (int I=0; I<12; ++I) Room.Advance(.04,{},{},true);
         auto Travel=Room.To(Start,Room.Jack.At);
@@ -724,8 +734,20 @@ void TestSpillway()
         assert(Rooms.HeavyPose()==8);
         Rooms.Jack.Strike=.69;
         assert(Rooms.HeavyPose()==23);
-        Rooms.Gear=2;
-        assert(Rooms.HeavyPose()==-1);
+        for (int Gear=0; Gear<3; ++Gear) for (int View=0; View<24; ++View)
+        {
+            Rooms.Gear=Gear;
+            double A=View*3.141592653589793/12;
+            Rooms.Jack.Look={sin(A),cos(A)};
+            auto T=Rooms.Swing(Gear,true);
+            Rooms.Jack.Strike=T.Contact;
+            Rooms.Jack.Power=true;
+            assert(Rooms.HeavyPose()==View*24+12);
+            Rooms.Jack.Strike=T.End-.001;
+            assert(Rooms.HeavyPose()==View*24+23);
+            Rooms.Jack.Power=false;
+            assert(Rooms.HeavyPose()==-1);
+        }
     }
     TestPawContact();
     TestCrowding();
