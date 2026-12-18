@@ -335,10 +335,14 @@ struct Spillway
         double D=std::clamp(PumpRoom::Dot(To(Origin,SealAt),Lane),0.,Gap(Origin,Until));
         return Gap(Along(Origin,Lane,D),SealAt)<SealRadius;
     }
+    Point ChargeTarget(bool Coop) const
+    {
+        if (Decoy>0 && Gap(Origin,EchoAt)<360) return EchoAt;
+        return DrawnByCat(Coop) ? Cat.At : Jack.At;
+    }
     void Aim(bool Coop)
     {
-        auto Goal=DrawnByCat(Coop) ? Cat.At : Jack.At;
-        if (Decoy>0 && Gap(Origin,EchoAt)<360) Goal=EchoAt;
+        auto Goal=ChargeTarget(Coop);
         Lane=Gap(Origin,Goal)<.01 ? Point{0,1} : PumpRoom::Unit(To(Origin,Goal));
         // The preview and charge share a straight path. Stop at the first
         // obstruction instead of sliding along the railing like a player.
@@ -424,7 +428,14 @@ struct Spillway
                 if (!P->Dodge && !P->Hurt && Gap(P->At,M.At)<=LaneRadius) Hurt(*P,Coop);
             // Check the swept segment before turning around. Even the last
             // fraction of the charge can catch the lip of the seal.
-            if (Zone==Scales && ReachesSeal(SealAt,M.At)) Rush=OnSeal;
+            if (Zone==Scales && ReachesSeal(SealAt,M.At))
+            {
+                // Pin the impact to the entry rim, even on a long frame.
+                double D=PumpRoom::Dot(To(Origin,SealAt),Lane);
+                double Side=Gap(Along(Origin,Lane,D),SealAt);
+                M.At=Along(Origin,Lane,D-std::sqrt(std::max(0.,SealRadius*SealRadius-Side*Side)));
+                Rush=OnSeal;
+            }
             else if (Elapsed>=ChargeTime) Rush=Returning;
         }
         else if (Rush==Down)

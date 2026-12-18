@@ -194,6 +194,32 @@ static void TestCounterweights()
     Equipment Bag;
     Drainage Start;
     Start.Rooms=2;
+    // Winning at the stairs must not let a second player go through a moving gate.
+    G Fight;
+    Fight.Enter(false,Start,true);
+    Fight.Seal=2;
+    Fight.Populate();
+    for (auto& E:Fight.Mobs) E.Life=0;
+    Fight.Resolve(1./60,true,false);
+    assert(Fight.Cleared && Fight.Available(G::Arch,true)==G::None);
+    assert(!Fight.SealStrike && Fight.GateLift()==2 && !Fight.Progress.Badges);
+    Fight.Jack.At=Fight.Cat.At=G::Arch;
+    Fight.Play(G::Tension,{},{},true,true,true,Bag);
+    assert(Fight.GateLift()==2 && Fight.Zone==G::Scales);
+    Fight.Play(G::Descent/2,{},{},true,false,true,Bag);
+    assert(std::abs(Fight.GateLift()-2.5)<.001 && !Fight.DoorOpen());
+    Fight.Kit=true;
+    Fight.Play(2,{},{},true,true,true,Bag);
+    Fight.Kit=false;
+    assert(!Fight.DoorOpen());
+    Fight.Play(G::Descent/2+.01,{},{},true,false,false,Bag);
+    assert(Fight.GateLift()==3 && Fight.DoorOpen());
+    for (bool Cat:{false,true})
+    {
+        G Exit=Fight;
+        Exit.Play(.01,{},{},true,!Cat,Cat,Bag);
+        assert(Exit.Zone==G::Confluence && Exit.Progress.Rooms==3);
+    }
     // The last two units of a short charge used to count only at high FPS.
     // The lane stops short in the other case, even though its bearing is good.
     for (double Dt:{1./120,1./60,1./30,.08,.51}) for (int X:{728,732})
@@ -206,6 +232,7 @@ static void TestCounterweights()
         R.Aim(false);
         for (double T=0; T<1; T+=Dt) R.Play(Dt,{},{},false,false,false,Bag);
         assert(R.Clever==(X==728) && bool(R.Interval)==(X==728));
+        if (R.Clever) assert(std::abs(R.Gap(R.Mark(),R.Mobs[0].At)-G::SealRadius)<.001);
     }
 
     G Switch;
@@ -213,6 +240,8 @@ static void TestCounterweights()
     assert(!Switch.DrawnByCat(true)); // Equal distance.
     Switch.Play(.18,{},{{0,-1}},true,false,false,Bag);
     assert(Switch.DrawnByCat(true) && !Switch.DrawnByCat(false));
+    assert(Switch.Gap(Switch.ChargeTarget(true),Switch.Cat.At)==0);
+    assert(Switch.Gap(Switch.ChargeTarget(false),Switch.Jack.At)==0);
     for (int I=0; I<80 && Switch.Rush==G::Idle; ++I) Switch.Play(.05,{},{},true,false,false,Bag);
     auto Fixed=Switch.End;
     assert(Switch.Lane.X>0 && Switch.Mobs[0].Pulse>.94);
@@ -225,6 +254,7 @@ static void TestCounterweights()
         G R;
         R.Enter(false,Start,true);
         int Locks=0;
+        double Lift=0;
         for (int I=0; I<1500 && !R.Cleared; ++I)
         {
             bool Cat=CatFirst!=(R.Seal==1);
@@ -239,6 +269,10 @@ static void TestCounterweights()
             bool Idle=R.Rush==G::Idle;
             auto Mark=R.Mark();
             R.Play(1./60,Cat ? Back : Bait,Cat ? Bait : Back,true,false,false,Bag);
+            assert(R.GateLift()>=Lift && R.GateLift()<=Locks);
+            if (R.Hoist) assert(R.SealStrike);
+            else if (R.Live) assert(R.GateLift()==R.Seal);
+            Lift=R.GateLift();
             if (Idle && R.Rush==G::Aiming)
             {
                 ++Locks;
@@ -249,6 +283,7 @@ static void TestCounterweights()
             if (!Idle) assert(R.Gap(Mark,R.Mark())==0);
         }
         assert(R.Cleared && R.Clever==3 && Locks==3);
+        assert(R.GateLift()==2 && !R.DoorOpen());
         assert(R.Progress.Badges==(1<<G::Scales) && R.Unlocked==4);
     }
     // Missing the sliding seal leaves it in play. The brake releases when
@@ -265,9 +300,13 @@ static void TestCounterweights()
     {
         Miss.Play(.05,{},{},false,false,false,Bag);
         assert(Miss.Gap(Stopped,Miss.Mark())==0);
+        assert(!Miss.Hoist && Miss.GateLift()==2);
     }
     Miss.Play(.05,{},{},false,false,false,Bag);
     assert(!Miss.Clever && !Miss.Cleared && Miss.Gap(Stopped,Miss.Mark())>1);
+    Miss.Defeated=true;
+    Miss.Play(.05,{},{},false,true,false,Bag);
+    assert(Miss.Zone==G::Scales && Miss.GateLift()==0 && !Miss.Live);
 }
 
 static void TestUnderworksRun()

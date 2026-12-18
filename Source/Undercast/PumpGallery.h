@@ -50,6 +50,17 @@ struct PumpGallery : Spillway
     int Seal=0, Clever=0, Plates=0;
     double Interval=0, Spray=0, Load[2]={}, Waking=0, RailTime=0;
     bool Cleared=false, Defeated=false;
+    // Take up slack, then lower both weights in step with the grille.
+    static constexpr double Tension=.24, Descent=.78, Stroke=Tension+Descent;
+    double Hoist=0;
+    bool SealStrike=false;
+    double GateLift() const
+    {
+        // The seal index advances only after the interval between packs.
+        double Remaining=std::min(1.,Hoist/Descent);
+        return Seal+int(Interval>0 || Cleared)-Remaining*Remaining*(3-2*Remaining);
+    }
+    bool DoorOpen() const { return Cleared && !Hoist; }
     bool Choosing() const { return Zone==Nursery && Seal==1 && Hunters==Mixed; }
     int SporeFrame(int Side) const
     {
@@ -124,12 +135,13 @@ struct PumpGallery : Spillway
         for (auto& E:Mobs) if (E.Life && InJet(E.At)) ++Count;
         return Count;
     }
-    Point Mark(int I=0) const
+    Point SealAt(int Step,int I=0) const
     {
-        if (Zone==Scales && Seal==2) return {836-154*std::cos(RailTime*1.22),649};
+        if (Zone==Scales && Step==2) return {836-154*std::cos(RailTime*1.22),649};
         constexpr Point Targets[][2]={{{562,492},{1108,492}},{{1110,492},{572,551}},{{700,649},{836,368}}};
-        return Targets[Seal][I];
+        return Targets[Step][I];
     }
+    Point Mark(int I=0) const { return SealAt(Seal,I); }
     void Populate()
     {
         // Stagger the two packs. Later pairs close on opposite sides together.
@@ -169,6 +181,7 @@ struct PumpGallery : Spillway
         }
         if (Zone==Scales)
         {
+            SealStrike=false;
             Origin=At[0];
             Mobs[0]={Origin,4.25,0,0,-1,7};
             // First show the whole lane. Then cross between heavy stomps.
@@ -226,7 +239,7 @@ struct PumpGallery : Spillway
         if (Defeated) return Retry;
         if (Page) return None;
         if (Hearing) return Gap(P,Plate)<90 && !Duchess && !LockedOn ? Call : None;
-        if (Cleared) return Gap(P,Arch)<116 ? Cross : None;
+        if (Cleared) return DoorOpen() && Gap(P,Arch)<116 ? Cross : None;
         if (Choosing())
         {
             if (Gap(P,Island(-1))<166) return WakeBrutes;
@@ -275,6 +288,11 @@ struct PumpGallery : Spillway
         if (!Solved)
             for (auto& E:Mobs) if (E.Life) return;
         if (Solved) ++Clever;
+        if (Zone==Scales)
+        {
+            SealStrike=Rush==OnSeal;
+            Hoist=Stroke;
+        }
         if (Scattered) for (int I=1; I<10; ++I)
             Pickup[I]=Mobs[I].Life && !Cap(I) ? Mobs[I].DrawAt() : Point{};
         for (auto& E:Mobs)
@@ -324,6 +342,7 @@ struct PumpGallery : Spillway
         Notice=std::max(0.,Notice-Dt);
         Spray=std::max(0.,Spray-Dt);
         Waking=std::max(0.,Waking-Dt);
+        Hoist=std::max(0.,Hoist-Dt);
         if (!Defeated) for (auto& E:Mobs) E.Fading=std::max(0.,E.Fading-Dt);
         auto A=Use ? Available(Jack.At,false) : None;
         if (Pair && A==Call) A=None;

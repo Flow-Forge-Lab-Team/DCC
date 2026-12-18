@@ -529,7 +529,7 @@ chapter_cue("Bloom", 1.1, lambda t,w: (.25*sin(tau*(350+200*t)*t)+.1*w)*sin(2.85
 
 
 # Baked one-shots. Keep each transient ready for the contact tick.
-for name in ("Undertow", "PowerSword", "PowerMace", "PowerGreatsword", "PressImpact"):
+for name in ("Undertow", "PowerSword", "PowerMace", "PowerGreatsword", "PressImpact", "SealStrike", "Hoist"):
     sound = import_source(folder / (name + ".wav"))
     sound.set_editor_property("loading_behavior", ue.SoundWaveLoadingBehavior.RETAIN_ON_LOAD)
     if not ue.EditorAssetLibrary.save_loaded_asset(sound):
