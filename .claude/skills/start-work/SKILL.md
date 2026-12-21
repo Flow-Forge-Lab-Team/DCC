@@ -1,6 +1,6 @@
 ---
 name: start-work
-description: "Take an issue through a draft PR, current-head review, fixes, auto-merge and guarded cleanup. Use when asked to start, continue or finish an issue or PR, run pc-check, or sweep stalled PRs."
+description: "Take an issue through a draft PR, current-head review, fixes, a local gate merge and guarded cleanup. Use when asked to start, continue or finish an issue or PR, run pc-check, or sweep stalled PRs."
 ---
 
 # Start work
@@ -38,12 +38,13 @@ per [placement](references/placement.md). Branch `<key>-<slug>`, PR title
 
 ## 3. Build
 
-Build locally, prove the change per `Proof:`, and run the repo's fast check.
-Before pushing Commit 1, run a pre-push self-check against every AC and every
-caller of changed code. Push Commit 1 and open a draft PR (issue link, `Model:`,
-`Proof:`, `Needs PC:`, and `Risk: high` when applicable; `Closes #<n>` for
-GitHub issues) BEFORE running `council round 1` so CI overlaps review. Never
-put private data in any log, issue, PR, commit or finding.
+Nothing runs on GitHub Actions: all verification is local. Build, prove the
+change per `Proof:`, and run the repo's fast check. Before pushing Commit 1,
+run a pre-push self-check against every AC and every caller of changed code.
+Push Commit 1 and open a draft PR (issue link, `Model:`, `Proof:`,
+`Needs PC:`, and `Risk: high` when applicable; `Closes #<n>` for GitHub
+issues), then hold the council. Never put private data in any log, issue,
+PR, commit or finding.
 
 ## 4. Ready
 
@@ -54,15 +55,12 @@ judge automatically inside `council round`. Fix real findings in one commit
 what it prints into the PR body. Never wait for or request a GitHub review
 ([review evidence](references/review.md)). For Needs PC `yes` or `manual`,
 follow [PC checks](references/pc-check.md) and run `pc-sync` before readiness.
-Run `gh pr ready <n>`, verify the default branch's effective protection
-requires `review-gate`, and immediately run `gh pr merge <n> --auto --squash`
-without pre-merge `watch` polling. If auto-merge is unavailable or protection
-is missing, keep it off, report the gap, and merge as step 6 says.
+Run `gh pr ready <n>` and land it as step 6 says.
 
 ## 5. Fix
 
-For anything arriving after a council pass (failed CI, PC fail, human review,
-or real Codex advice):
+For anything arriving after a council pass (a failed local check, PC fail,
+human review, or real Codex advice):
 
 1. Make the smallest fix (scope stays fixed); reply with the reason if wrong.
 2. Run the fast check and make one fix commit.
@@ -77,10 +75,13 @@ and stop.
 
 ## 6. Merge
 
-With verified `review-gate` protection, auto-merge lands the PR once green
-(wait only when not held for a PC pass). Without auto-merge, run
-`review-gate.sh <n> check` then `review-gate.sh <n> merge <clean-sha>`; on a
-moved head return to step 5. Verify state is MERGED before closeout. Rebase
+From the builder's checkout, run `bash <path>/review-gate.sh <n> land <head-sha>`
+([review evidence](references/review.md)). It runs once and never waits: it
+verifies the gate locally (council, record, PC, holds, skill copies,
+`test-proof.py`), publishes `review-gate` success on that head and
+squash-merges it pinned. A held PR (needs-pc, needs-greg) lands once the hold
+clears; daily-sweep also lands clean ready PRs. On a moved head return to
+step 5. Verify state is MERGED before closeout. Rebase
 only on a real conflict (new council + PC check if required). Deploy promptly
 per repo procedure. If the PR carried uncommitted live-checkout work, advance
 it per [live-checkout recovery](references/live-checkout.md).

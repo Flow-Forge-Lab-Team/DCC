@@ -4,27 +4,31 @@
 # head backed by the council record comment on the PR (and for `Risk: high`,
 # cross-family review verified via record-check.py), `Needs PC` verification,
 # green checks/workflows, and absence of `needs-greg` or `CHANGES_REQUESTED`.
+# Everything runs locally with gh; no step waits on GitHub Actions (FLO-5575).
 # Two kinds of PR need no council: an exact generated sync (sync-proof.py) and
 # Dependabot. Nothing on GitHub reviews for the gate: it reads no review text
 # and no review thread.
 # Green checks include CI that has not reported yet: a pull_request workflow run
 # on the head that has not completed is pending, and one that failed or was
-# cancelled fails. When zero non-gate pull_request runs exist yet on a fresh
-# push, status waits up to ci_wait seconds once in case CI is still starting;
-# once a non-gate pull_request run exists, no extra ci_wait sleep runs.
-# After a draft goes ready (FLO-4822), a workflow whose pull_request types
-# include ready_for_review, in the head's or the base's copy, holds the head
-# until it has a run created at or after the last ready time; that run then
-# decides as above. The window alone cannot cover this: it counts from the
-# head's first run, long before ready. Only a workflow that already ran on
-# this head before ready holds, so a head that a filter, [skip ci] or a push
-# after ready keeps it from running on cannot hang; one that did not gets the
-# window, counted from the later of the ready time and the head's first run,
-# and judged again on status's second pass.
-# Usage: review-gate.sh [--repo owner/name] <pr> [check|watch|merge <head-sha>|record|threads|resolve thread-id...|pc|pc-sync]
+# cancelled fails. A head with no non-gate pull_request run has no CI to wait
+# for: check and status neither sleep nor read ready_for_review holds; any
+# reported check still fails or holds it.
+# After a draft goes ready (FLO-4822), a workflow that already ran on this
+# head and whose pull_request types include ready_for_review, in the head's or
+# the base's copy, holds the head until it has a run created at or after the
+# last ready time; that run then decides as above. A held workflow that has
+# not run on this head gets ci_wait seconds, counted from the later of the
+# ready time and the head's first run, and status judges it again once.
+# land (merge is the same) verifies the head locally, then publishes
+# `skill-copies` and `review-gate` success on it and squash-merges it pinned:
+# all checks above with a PC pass required, skill copies against the PR tree,
+# and test-proof.py when the default branch has .test-proof.json, run on the
+# head merged into origin/<default> as CI did. It runs once and never waits.
+# Usage: review-gate.sh [--repo owner/name] <pr> [check|status|watch|land <head-sha>|merge <head-sha>|record|threads|resolve thread-id...|pc|pc-sync]
 # --repo acts on that repo's PR; without it, the repo is the folder's origin.
+# land needs a checkout of that repo as the working folder.
 
-usage='usage: review-gate.sh [--repo owner/name] <pr> [check|watch|merge <head-sha>|record|threads|resolve thread-id...|pc|pc-sync]'
+usage='usage: review-gate.sh [--repo owner/name] <pr> [check|status|watch|land <head-sha>|merge <head-sha>|record|threads|resolve thread-id...|pc|pc-sync]'
 target=""
 has_target=0
 case ${1:-} in
@@ -54,28 +58,30 @@ fi
 pr=${1:?$usage}
 mode=${2:-check}
 case $mode in
-  check|watch|merge|record|threads|resolve|pc|pc-sync|status) ;;
+  check|watch|merge|land|record|threads|resolve|pc|pc-sync|status) ;;
   *)
     echo "$usage" >&2
     exit 1
     ;;
 esac
 
-# merge only merges the head the caller verified (gate, PC check). If the
+# land only merges the head the caller verified (gate, PC check). If the
 # head moves, it stops so the caller re-runs the gate and the PC check.
 want=""
-if [ "$mode" = "merge" ]; then
+strict=0
+if [ "$mode" = "merge" ] || [ "$mode" = "land" ]; then
+  strict=1
   want=${3:-}
   case $want in
     ????????????????????????????????????????) ;;
     *)
-      echo "usage: review-gate.sh <pr> merge <full head sha>" >&2
+      echo "usage: review-gate.sh <pr> $mode <full head sha>" >&2
       exit 1
       ;;
   esac
   case $want in
     *[!0-9a-f]*)
-      echo "usage: review-gate.sh <pr> merge <full head sha>" >&2
+      echo "usage: review-gate.sh <pr> $mode <full head sha>" >&2
       exit 1
       ;;
   esac
@@ -330,7 +336,6 @@ if [ "$mode" = "resolve" ]; then
     exit 1
   fi
   rc=0
-  done_any=0
   while [ $# -gt 0 ]; do
     id=$1
     shift
@@ -359,20 +364,8 @@ if [ "$mode" = "resolve" ]; then
       break
     fi
     echo "resolved $id"
-    done_any=1
   done
-  # Resolving a thread fires no Actions event, so request one gate run after
-  # the last successful resolve. A default branch whose workflow predates the
-  # pr input still accepts a batch run. Dispatch never changes the exit status.
-  if [ "$done_any" = 1 ]; then
-    if gh workflow run review-gate.yml -f pr="$pr" >/dev/null 2>&1; then
-      echo "gate run requested"
-    elif out=$(gh workflow run review-gate.yml 2>&1); then
-      echo "gate run requested (all open PRs)"
-    else
-      printf 'gate dispatch failed; the gate refreshes on the next PR event or the daily run: %s\n' "$out" >&2
-    fi
-  fi
+  # The gate reads no review thread, so a resolve needs no gate run.
   exit $rc
 fi
 
@@ -380,7 +373,6 @@ snap_head=""
 reason=gh-error
 ci_wait=60
 ci_unseen=0
-ci_waited=0
 # The last ready time and the workflow files at the head and the base.
 ready_query='query($owner:String!,$name:String!,$number:Int!,$head:GitObjectID!){repository(owner:$owner,name:$name){pullRequest(number:$number){timelineItems(itemTypes:[READY_FOR_REVIEW_EVENT],last:1){nodes{... on ReadyForReviewEvent{createdAt}}} baseRef{target{... on Commit{file(path:".github/workflows"){object{...W}}}}}} object(oid:$head){... on Commit{file(path:".github/workflows"){object{...W}}}}}} fragment W on Tree{entries{name type object{... on Blob{text}}}}'
 # {"at": last ready time or "", "held": [paths]}: the workflows, other than
@@ -404,7 +396,7 @@ check_pr() {
   reason=gh-error
   snap_head=""
   ci_unseen=0
-  snapshot=$(gh pr view "$pr" --json state,isDraft,headRefOid,reviewDecision,labels,updatedAt,author,body,baseRefName --jq '
+  snapshot=$(gh pr view "$pr" --json state,isDraft,headRefOid,reviewDecision,labels,author,body,baseRefName --jq '
     [
       .state,
       (.isDraft | tostring),
@@ -418,7 +410,6 @@ check_pr() {
                | length > 0)
         then "pc" else "-" end
       ),
-      (.updatedAt // ""),
       (.author.login // ""),
       (.baseRefName // "")
     ] | join("|")
@@ -436,8 +427,6 @@ check_pr() {
   snap_labels=${rest%%|*}
   rest=${rest#*|}
   snap_pc=${rest%%|*}
-  rest=${rest#*|}
-  snap_updated=${rest%%|*}
   rest=${rest#*|}
   snap_author=${rest%%|*}
   snap_base=${rest#*|}
@@ -473,12 +462,12 @@ check_pr() {
         return 1
         ;;
     esac
-    if [ "$mode" = "merge" ] && [ "$snap_pc_result" != "pass" ]; then
+    if [ "$strict" = 1 ] && [ "$snap_pc_result" != "pass" ]; then
       reason=pc-required
       return 1
     fi
   fi
-  if [ "$mode" = "merge" ]; then
+  if [ "$strict" = 1 ]; then
     case ",$snap_labels," in
       *,needs-pc,*)
         reason="label needs-pc"
@@ -489,8 +478,11 @@ check_pr() {
 
   # gh pr checks exits 8 while checks are pending and 1 when one failed,
   # so trust the output, not the exit code. Only "no checks reported"
-  # counts as zero checks; any other error fails closed.
-  check_line=$(gh pr checks "$pr" --json name,bucket --jq '[([.[] | select(.name != "review-gate" and .name != "evaluate") | select(.bucket == "fail" or .bucket == "cancel")] | length | tostring), ([.[] | select(.name != "review-gate" and .name != "evaluate") | select(.bucket == "pending")] | length | tostring)] | join(" ")' 2>&1)
+  # counts as zero checks; any other error fails closed. land judges skill
+  # copies itself and then publishes them, so it skips their old status.
+  own='.name != "review-gate" and .name != "evaluate"'
+  if [ "$strict" = 1 ]; then own="$own and .name != \"skill-copies\""; fi
+  check_line=$(gh pr checks "$pr" --json name,bucket --jq "[([.[] | select($own) | select(.bucket == \"fail\" or .bucket == \"cancel\")] | length | tostring), ([.[] | select($own) | select(.bucket == \"pending\")] | length | tostring)] | join(\" \")" 2>&1)
   case $check_line in
     *"no checks reported"*)
       check_line="0 0"
@@ -518,9 +510,9 @@ check_pr() {
   # newest check, and never the gate's own: a gate run cannot wait on itself,
   # and runs from comments and reviews (Claude) put their checks in the list
   # above. A run that ended other than success, skipped, neutral or a failure
-  # (action_required: a fork PR awaiting approval) is still pending. Within
-  # ci_wait seconds of the head's first run, or, before any run exists, of the
-  # PR's last update (a push updates it), more CI may yet appear.
+  # (action_required: a fork PR awaiting approval) is still pending. A head
+  # with no such run has no CI to wait for (FLO-5575): no ready hold and no
+  # window, so nothing here sleeps or waits on Actions.
   # FLO-4844: for a workflow the ready hold covers, a run it skipped at or
   # after the ready time is not CI having run, even when it is the newest. A
   # draft push's run created just after the ready run sees the PR as a draft,
@@ -528,33 +520,40 @@ check_pr() {
   # pending until that workflow has a run at or after the ready time that
   # concluded success (a later run, or the ready run rerun). A run that
   # concluded success with its jobs skipped (a path filter) counts.
-  ready=$(gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$pr" \
-    -f head="$snap_head" -f query="$ready_query" --jq "$ready_jq") || return 1
-  case $ready in
-    '{'*) ;;
-    *) return 1 ;;
-  esac
   runs=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$snap_head&per_page=100") || return 1
-  ci_line=$(printf '%s\n' "$runs" | jq -rs --argjson wait "$ci_wait" --argjson waited "$ci_waited" --arg updated "$snap_updated" --argjson ready "$ready" '
-    def failed: . == "failure" or . == "cancelled" or . == "timed_out" or . == "startup_failure";
-    def ended: failed or . == "success" or . == "skipped" or . == "neutral";
-    [.[].workflow_runs[]] as $all
-    | [$all[] | select(.event == "pull_request" and .path != ".github/workflows/review-gate.yml")] as $pr
-    | ($pr | group_by(.path) | map(max_by([.created_at, (.run_number // 0)]))) as $ci
-    | [$ready.held[] as $p | select(any($pr[]; .path == $p and .created_at >= $ready.at) | not)
-        | any($pr[]; .path == $p and .created_at < $ready.at)] as $waiting
-    | ([$waiting[] | select(.)] | length) as $unready
-    | [(([$ci[] | select(.status != "completed" or (.conclusion | ended | not)
-           or (.conclusion == "skipped" and (.path as $p | any($ready.held[]; . == $p)
-               and (any($pr[]; .path == $p and .created_at >= $ready.at and .conclusion == "success") | not))))]
-         | length) + $unready),
-       ([$ci[] | select(.status == "completed" and (.conclusion | failed))] | length),
-       ((if $all == [] then $updated | fromdateiso8601
-         else [$all[].created_at | fromdateiso8601] | min end) as $first
-        | if any($waiting[]; . | not) then [0, ($wait - (now - ([$first, ($ready.at | fromdateiso8601)] | max)) | ceil)] | max
-          elif $waited == 1 or ($pr | length) > 0 then 0
-          else [0, ($wait - (now - $first) | ceil)] | max end)]
-    | map(tostring) | join(" ")') || return 1
+  pr_runs=$(printf '%s\n' "$runs" | jq -rs '[.[].workflow_runs[] | select(.event == "pull_request" and .path != ".github/workflows/review-gate.yml")] | length') || return 1
+  case $pr_runs in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  if [ "$pr_runs" = 0 ]; then
+    ci_line="0 0 0"
+  else
+    ready=$(gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$pr" \
+      -f head="$snap_head" -f query="$ready_query" --jq "$ready_jq") || return 1
+    case $ready in
+      '{'*) ;;
+      *) return 1 ;;
+    esac
+    ci_line=$(printf '%s\n' "$runs" | jq -rs --argjson wait "$ci_wait" --argjson ready "$ready" '
+      def failed: . == "failure" or . == "cancelled" or . == "timed_out" or . == "startup_failure";
+      def ended: failed or . == "success" or . == "skipped" or . == "neutral";
+      [.[].workflow_runs[]] as $all
+      | [$all[] | select(.event == "pull_request" and .path != ".github/workflows/review-gate.yml")] as $pr
+      | ($pr | group_by(.path) | map(max_by([.created_at, (.run_number // 0)]))) as $ci
+      | [$ready.held[] as $p | select(any($pr[]; .path == $p and .created_at >= $ready.at) | not)
+          | any($pr[]; .path == $p and .created_at < $ready.at)] as $waiting
+      | ([$waiting[] | select(.)] | length) as $unready
+      | [(([$ci[] | select(.status != "completed" or (.conclusion | ended | not)
+             or (.conclusion == "skipped" and (.path as $p | any($ready.held[]; . == $p)
+                 and (any($pr[]; .path == $p and .created_at >= $ready.at and .conclusion == "success") | not))))]
+           | length) + $unready),
+         ([$ci[] | select(.status == "completed" and (.conclusion | failed))] | length),
+         (if any($waiting[]; . | not)
+          then ([$all[].created_at | fromdateiso8601] | min) as $first
+            | [0, ($wait - (now - ([$first, ($ready.at | fromdateiso8601)] | max)) | ceil)] | max
+          else 0 end)]
+      | map(tostring) | join(" ")') || return 1
+  fi
   case $ci_line in
     [0-9]*\ [0-9]*\ [0-9]*) ;;
     *) return 1 ;;
@@ -665,7 +664,7 @@ finish_one() {
   fi
   echo "$reason"
   case $reason in
-    changes-requested|checks-failed|pc-failed)
+    changes-requested|checks-failed|pc-failed|test-proof-failed|skill-copies-failed)
       return 2
       ;;
     label*|pc-required|CLOSED|MERGED)
@@ -677,12 +676,80 @@ finish_one() {
   esac
 }
 
+# land_proof <default>: test-proof.py beside the gate on the head merged into
+# origin/<default> in a throwaway worktree, as CI ran it: --base HEAD^1 reads
+# .test-proof.json from the default branch, and the PR body's Proof: line
+# picks the check. Its report goes to stderr. 0 proved, 1 not (reason set).
+land_proof() {
+  # Absolute: the check below runs inside the PR's tree, never its copy.
+  prover="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-proof.py" || return 1
+  [ -f "$prover" ] || return 1
+  if ! git cat-file -e "$want^{commit}" 2>/dev/null; then
+    git fetch -q --no-tags origin "$want" || return 1
+  fi
+  land_tmp=$(mktemp -d "${TMPDIR:-/tmp}/review-gate-land.XXXXXX") || return 1
+  if ! gh pr view "$pr" --json body --jq '.body // ""' >"$land_tmp/body.md"; then
+    rm -rf "$land_tmp"
+    return 1
+  fi
+  if ! git -c core.hooksPath=/dev/null worktree add --detach --quiet "$land_tmp/tree" "refs/remotes/origin/$1" >/dev/null 2>&1; then
+    rm -rf "$land_tmp"
+    return 1
+  fi
+  if ! git -C "$land_tmp/tree" -c core.hooksPath=/dev/null -c commit.gpgsign=false \
+      -c user.name=review-gate -c user.email=review-gate@localhost \
+      merge --no-ff --no-edit -q "$want" >/dev/null 2>&1; then
+    reason=test-proof-conflict
+  elif (cd "$land_tmp/tree" && python3 "$prover" --base HEAD^1 --body "$land_tmp/body.md") >&2; then
+    reason=clean
+  else
+    reason=test-proof-failed
+  fi
+  git worktree remove --force "$land_tmp/tree" >/dev/null 2>&1
+  rm -rf "$land_tmp"
+  [ "$reason" = "clean" ]
+}
+
+# land_checks: the evidence CI used to publish, verified here on $want: the
+# head's tests per test-proof.py, then its skill copies, which github-status.py
+# publishes as `skill-copies`. 0 clean, 1 held (reason set).
+land_checks() {
+  reason=gh-error
+  if [ "$has_target" = 1 ]; then
+    here=$(git remote get-url origin 2>/dev/null) &&
+      here=$(GH_REPO= gh repo view "$here" --json nameWithOwner --jq .nameWithOwner) || here=""
+    if [ "$here" != "$repo" ]; then
+      reason=wrong-checkout
+      return 1
+    fi
+  fi
+  default=$(gh api "repos/$repo" --jq .default_branch) || return 1
+  git check-ref-format "refs/heads/$default" || return 1
+  git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
+  if git cat-file -e "refs/remotes/origin/$default:.test-proof.json" 2>/dev/null; then
+    land_proof "$default" || return 1
+  fi
+  reason=gh-error
+  status_py="$(dirname "${BASH_SOURCE[0]}")/github-status.py"
+  [ -f "$status_py" ] || return 1
+  python3 "$status_py" --repo "$repo" --pr "$pr" --skill-copies "$want" >&2
+  case $? in
+    0) ;;
+    1)
+      reason=skill-copies-failed
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+  reason=clean
+  return 0
+}
+
 if [ "$mode" = "status" ]; then
   check_pr || true
   # No event follows a head that never gets CI, so wait out the window here.
   if [ "$reason" = "checks-pending" ] && [ "$ci_unseen" != "0" ]; then
     sleep "$ci_unseen"
-    ci_waited=1
     check_pr || true
   fi
   case $reason in
@@ -700,38 +767,51 @@ if [ "$mode" = "check" ]; then
   exit $?
 fi
 
+# land (and merge): one pass that never waits. The gate runs before and
+# after the slow local checks, so a label, review or push that lands while
+# they run stops it; the merge is pinned to the verified head.
+if [ "$strict" = 1 ]; then
+  for step in gate local gate; do
+    if [ "$step" = "gate" ]; then
+      check_pr || true
+    else
+      land_checks || true
+    fi
+    if [ -n "$snap_head" ] && [ "$snap_head" != "$want" ]; then
+      echo "head-moved $snap_head"
+      exit 1
+    fi
+    if [ "$reason" != "clean" ]; then
+      finish_one
+      exit $?
+    fi
+  done
+  if ! gh api -X POST "repos/$repo/statuses/$want" -f context=review-gate -f state=success \
+      -f description="Verified locally by review-gate.sh land" >/dev/null; then
+    echo gh-error
+    exit 1
+  fi
+  merge_out=$(gh pr merge "$pr" --squash --match-head-commit "$want" 2>&1)
+  merge_status=$?
+  now=$(gh pr view "$pr" --json state --jq .state || true)
+  if [ "$merge_status" -eq 0 ] && [ "$now" != "MERGED" ]; then
+    sleep 5
+    now=$(gh pr view "$pr" --json state --jq .state || true)
+  fi
+  if [ "$now" = "MERGED" ]; then
+    echo "merged $want"
+    exit 0
+  fi
+  echo "merge failed: $merge_out"
+  exit 1
+fi
+
 watch_wait=5
 while true; do
   check_pr || true
-  if [ "$mode" = "merge" ] && [ -n "$snap_head" ] && [ "$snap_head" != "$want" ]; then
-    echo "head-moved $snap_head"
-    exit 1
-  fi
   if [ "$reason" = "clean" ]; then
-    if [ "$mode" = "watch" ]; then
-      echo "clean $snap_head"
-      exit 0
-    fi
-    merge_out=$(gh pr merge "$pr" --squash --match-head-commit "$snap_head" 2>&1)
-    merge_status=$?
-    now=$(gh pr view "$pr" --json state --jq .state || true)
-    if [ "$merge_status" -eq 0 ] && [ "$now" != "MERGED" ]; then
-      sleep 5
-      now=$(gh pr view "$pr" --json state --jq .state || true)
-    fi
-    if [ "$now" = "MERGED" ]; then
-      echo "merged $snap_head"
-      exit 0
-    fi
-    case $merge_out in
-      *[Mm]atch*|*[Hh]ead*)
-        echo "head moved; retrying"
-        ;;
-      *)
-        echo "merge failed: $merge_out"
-        exit 1
-        ;;
-    esac
+    echo "clean $snap_head"
+    exit 0
   else
     case $reason in
       changes-requested|checks-failed|pc-failed)

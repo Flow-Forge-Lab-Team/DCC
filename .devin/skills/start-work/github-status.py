@@ -1,6 +1,18 @@
 #!/usr/bin/env python3
-"""Publish the shared gate decision; execute only from trusted workflow checkout."""
+"""Publish the shared gate decision; execute only from a trusted checkout.
+
+  github-status.py                      in Actions or sync-repos: GITHUB_REPOSITORY
+                                        and GITHUB_EVENT_PATH name the repo and PRs
+  github-status.py --repo R --pr N      refresh one PR's `skill-copies` and
+                                        `review-gate` statuses from this machine
+  github-status.py --repo R --pr N --skill-copies SHA
+                                        publish only `skill-copies` on SHA, the PR
+                                        head (review-gate.sh land); exit 0 success,
+                                        1 failure, 2 not judged
+"""
+import argparse
 import hashlib
+import re
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -150,44 +162,67 @@ def skip_skill_tarball(repo, number, pr):
         return False, required
 
 
-def refresh(repo, number):
-    """Refresh one PR; leave no success behind when evidence cannot be read."""
-    pr = json.loads(gh('api', f'repos/{repo}/pulls/{number}'))
-    if pr['state'] != 'open':
-        return True
+def copies(repo, number, pr):
+    """(state, description) of the PR head's skill copies, read from its tarball as data."""
     sha = pr['head']['sha']
-    status = publisher(repo, sha)
-    status('review-gate', 'pending', 'Evaluating current head', initialize=True)
-    status('skill-copies', 'pending', 'Checking current head copies', initialize=True)
     skip, required = skip_skill_tarball(repo, number, pr)
     if skip:
-        status('skill-copies', 'success', '0 mismatched skill copies')
-    else:
-        try:
-            # Download files as data only. Never execute PR code with this token.
-            with tempfile.TemporaryDirectory() as tmp:
-                archive = Path(tmp) / 'head.tar'
-                with archive.open('wb') as out:
-                    subprocess.run(['gh', 'api', f'repos/{repo}/tarball/{sha}'], stdout=out, check=True)
-                tree = Path(tmp) / 'tree'
-                tree.mkdir()
-                with tarfile.open(archive) as tar:
-                    tar.extractall(tree, filter='data')
-                try:
-                    # Trusted default branch determines whether deleting the manifest is allowed.
-                    errors = skill_copies(next(tree.iterdir()), required=required)
-                    status('skill-copies', 'failure' if errors else 'success',
-                           f'{len(errors)} mismatched skill copies')
-                except (ValueError, OSError, StopIteration):
-                    status('skill-copies', 'failure', 'Invalid skill sync manifest')
-        except tarfile.TarError:
-            status('skill-copies', 'failure', 'Unsafe or invalid PR archive')
-            status('review-gate', 'failure', 'Unsafe or invalid PR archive')
-            return False
-        except (subprocess.CalledProcessError, OSError):
-            status('skill-copies', 'pending', 'Unable to read PR files')
-            status('review-gate', 'pending', 'Unable to read PR files')
-            return False
+        return 'success', '0 mismatched skill copies'
+    try:
+        # Download files as data only. Never execute PR code with this token.
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / 'head.tar'
+            with archive.open('wb') as out:
+                subprocess.run(['gh', 'api', f'repos/{repo}/tarball/{sha}'], stdout=out, check=True)
+            tree = Path(tmp) / 'tree'
+            tree.mkdir()
+            with tarfile.open(archive) as tar:
+                tar.extractall(tree, filter='data')
+            try:
+                # Trusted default branch determines whether deleting the manifest is allowed.
+                errors = skill_copies(next(tree.iterdir()), required=required)
+                return ('failure' if errors else 'success'), f'{len(errors)} mismatched skill copies'
+            except (ValueError, OSError, StopIteration):
+                return 'failure', 'Invalid skill sync manifest'
+    except tarfile.TarError:
+        return 'error', 'Unsafe or invalid PR archive'
+    except (subprocess.CalledProcessError, OSError):
+        return 'pending', 'Unable to read PR files'
+
+
+def refresh(repo, number, only_copies=None, local=False):
+    """Refresh one PR; leave no success behind when evidence cannot be read.
+
+    A local refresh (--repo --pr) never publishes `review-gate` success: no
+    CI runs test-proof.py there, so only `review-gate.sh land`, which runs it,
+    may. A clean head stays pending until land.
+
+    With only_copies, the head the caller verified, publish skill-copies on it
+    alone and return its state: success, failure, or None when the head moved,
+    the PR is not open or the copies could not be read."""
+    pr = json.loads(gh('api', f'repos/{repo}/pulls/{number}'))
+    if pr['state'] != 'open':
+        return None if only_copies else True
+    sha = pr['head']['sha']
+    if only_copies and sha != only_copies:
+        return None
+    status = publisher(repo, sha)
+    if not only_copies:
+        status('review-gate', 'pending', 'Evaluating current head', initialize=True)
+    status('skill-copies', 'pending', 'Checking current head copies', initialize=True)
+    state, said = copies(repo, number, pr)
+    if state == 'error':
+        status('skill-copies', 'failure', said)
+        if only_copies:
+            return 'failure'
+        status('review-gate', 'failure', said)
+        return False
+    status('skill-copies', state, said)
+    if only_copies:
+        return state if state in ('success', 'failure') else None
+    if state == 'pending':
+        status('review-gate', 'pending', said)
+        return False
     try:
         result = subprocess.check_output(['bash', str(Path(__file__).with_name('review-gate.sh')),
                                           '--repo', repo, str(number), 'status'], text=True).strip()
@@ -197,6 +232,8 @@ def refresh(repo, number):
             return False
         if evaluated != sha:
             return True  # Concurrent push: a later event evaluates that head.
+        if local and state == 'success':
+            state, reason = 'pending', 'clean; review-gate.sh land publishes success'
         status('review-gate', state, reason)
         return reason != 'gh-error'
     except (subprocess.CalledProcessError, ValueError, OSError):
@@ -204,7 +241,30 @@ def refresh(repo, number):
         return False
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--repo', help='owner/name; with --pr, run here without an Actions event')
+    parser.add_argument('--pr', type=int)
+    parser.add_argument('--skill-copies', metavar='SHA', dest='only_copies')
+    args = parser.parse_args([] if argv is None else argv)
+    if args.repo or args.pr is not None or args.only_copies:
+        if not (args.repo and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repo)
+                and not args.repo.startswith('.') and '/.' not in args.repo
+                and args.pr is not None and args.pr > 0):
+            parser.error('--repo owner/name and --pr <number> go together')
+        if args.only_copies is not None and not re.fullmatch(r'[0-9a-f]{40}', args.only_copies):
+            parser.error('--skill-copies takes the full head SHA')
+        try:
+            if args.only_copies:
+                state = refresh(args.repo, args.pr, only_copies=args.only_copies)
+                print(f'skill-copies {state or "not judged"}')
+                return {'success': 0, 'failure': 1}.get(state, 2)
+            ok = refresh(args.repo, args.pr, local=True)
+        except (subprocess.CalledProcessError, ValueError, OSError, tarfile.TarError, KeyError, TypeError):
+            ok = False
+        if not ok:
+            print(f'Unable to complete refresh for PR {args.pr}', file=sys.stderr)
+        return 0 if ok else (2 if args.only_copies else 1)
     repo = os.environ['GITHUB_REPOSITORY']
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
     number = (event.get('pull_request', {}).get('number') or event.get('number') or
@@ -213,7 +273,7 @@ def main():
         return 0
     requested = str((event.get('inputs') or {}).get('pr') or '').strip()
     if requested:
-        # workflow_dispatch input from `review-gate.sh resolve`: one PR only.
+        # workflow_dispatch input: one PR only.
         if not requested.isdigit() or int(requested) < 1:
             print(f'Invalid pr input: {requested[:40]!r}', file=sys.stderr)
             return 1
@@ -238,4 +298,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

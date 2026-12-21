@@ -1,6 +1,6 @@
-# Synced agent files. A PR that changes only these skips heavy CI jobs.
+# Synced agent files, including retired workflows the sync deletes. daily-sweep's
+# deploy-lag line ignores a gap made only of these; change-size.py skips the /** folders.
 # One path per line; a trailing /** covers everything under that folder.
-# template/AGENTS.md points here and new-project's CI scaffold reads it.
 AGENTS.md
 CLAUDE.md
 .agents/**
