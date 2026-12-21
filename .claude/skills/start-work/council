@@ -3377,29 +3377,28 @@ def repass(work, council):
 
 
 def refresh_gate(gh, slug, branch, line=None):
-    """Ask the review gate for one run on this branch's open PR.
+    """Refresh the review gate's statuses on this branch's open PR from here.
 
-    No workflow event fires for a commit status, so a status posted after the
-    gate's last run would go unread. A repo without the gate, or a PR that is
-    not open yet, is fine: marking the PR ready runs the gate anyway. A draft
-    gets no run for the same reason: its gate can only report `draft`. Nor
-    does a PR whose body lacks the council line: the session pastes it next,
-    and that body edit runs the gate. An unknown body still gets one.
+    A status posted after the gate's last evaluation would go unread, so the
+    gate's publisher, github-status.py beside this script, runs once here
+    (FLO-5575: no Actions workflow is dispatched). A PR that is not open yet
+    is fine, and a draft gets no run: its gate can only report `draft`. Nor
+    does a PR whose body lacks the council line: the session pastes it next.
+    An unknown body still gets one. A failed refresh only prints a notice;
+    `review-gate.sh land` verifies everything again before it merges.
     """
-    def api(*args):
-        done = run(gh + ['api', *args], check=False)
-        return done.stdout.strip() if done.returncode == 0 else ''
-
     pr = open_pr(gh, slug, branch)
     if not pr or pr.get('draft') is True:
         return
     if line and isinstance(pr.get('body'), str) and line not in pr['body']:
         return
-    number = str(pr.get('number', ''))
-    default = number.isdigit() and api('repos/%s' % slug, '--jq', '.default_branch')
-    if default:
-        api('--method', 'POST', 'repos/%s/actions/workflows/review-gate.yml/dispatches' % slug,
-            '-f', 'ref=' + default, '-f', 'inputs[pr]=' + number)
+    publisher = HERE / 'github-status.py'
+    if not publisher.is_file():
+        return
+    done = run([sys.executable, str(publisher), '--repo', slug, '--pr', str(pr['number'])], check=False)
+    if done.returncode:
+        print('council: gate statuses not refreshed: %s'
+              % ((done.stderr or done.stdout).strip().splitlines() or ['unknown'])[-1], file=sys.stderr)
 
 
 def main(argv=None):

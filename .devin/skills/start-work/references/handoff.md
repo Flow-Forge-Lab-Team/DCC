@@ -65,7 +65,7 @@ leaves the next step as it was needs no update.
 | PC handoff posted for this head | `pc-check` | `agent` | `local-pc` | `ready` |
 | `Needs PC: manual` check on this head | `pc-check` | `owner` | `local-pc` | `ready` |
 | PC fail: back to the fix loop | `review` | `agent` | `any` | `ready` |
-| Clean; auto-merge waits on `review-gate` | `merge` | `external` | `none` | `waiting` |
+| Clean and ready; daily-sweep runs `land` | `merge` | `external` | `none` | `waiting` |
 | `needs-greg` after three rounds | `review` | `owner` | `any` | `ready` |
 | Blocked on access the owner can grant | the blocked step | `owner` | `any` | `ready` |
 

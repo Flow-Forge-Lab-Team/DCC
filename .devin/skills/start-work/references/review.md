@@ -1,15 +1,13 @@
 # Review evidence and unavailable tools
 
 Use the bundled `review-gate.sh` with Bash 3.2+, gh and jq (Git Bash on Windows).
-The installed review-gate workflow publishes the required GitHub status using
-the default-branch implementation. Check repository protection before enabling
-auto-merge: the default branch must require review-gate under its effective
-protection rules, with PRs only, squash, and no up-to-date requirement. A
-workflow or published status alone does not enforce the gate. If protection
-cannot be verified, lacks the required gate, or auto-merge is unavailable, keep
-auto-merge off and report the gap. Use `check` followed by `merge <clean-sha>`
-only after `check` prints `clean <clean-sha>`; the merge command rechecks the
-same head's evidence. A changed head needs a fresh council pass and PC evidence.
+Nothing runs on GitHub Actions: the gate runs on your machine. The default
+branch requires the `review-gate` status under its effective protection rules
+(PRs only, squash, no up-to-date requirement), and only `land` posts it.
+`bash <path>/review-gate.sh <n> land <head-sha>`, run from a checkout of the
+repo, verifies every gate input on that head locally, publishes `skill-copies`
+and `review-gate` success on it and squash-merges it pinned. It runs once and
+never waits. A changed head needs a fresh council pass and PC evidence.
 
 ## Commands and results
 
@@ -17,38 +15,41 @@ same head's evidence. A changed head needs a fresh council pass and PC evidence.
   PC failure or CHANGES_REQUESTED; 3 held, closed or merged; 1 waiting
   (`council-missing`, `council-record-missing`, `one-family`, pending checks,
   draft) or an error.
+- `land <head-sha>` (`merge` is the same): 0 `merged <sha>`; otherwise
+  `head-moved <sha>`, the `check` result that stopped it, or `merge failed`.
+  It also requires a PC pass when the PR needs one, matching skill copies
+  against the PR tree, and `test-proof.py` passing on the head merged into
+  `origin/<default>` when the default branch has `.test-proof.json`.
 - `record` prints, as one line of JSON, the council record the head's
   `council` status vouches for, the one the gate counts; with none it prints
   `none` and exits 1.
 - `threads` lists unresolved thread IDs. Resolving is housekeeping, not a
-  merge requirement: `resolve PRRT_...` resolves the IDs, then
-  dispatches one review-gate run. Prefer it to the GitHub UI: a UI resolve
-  fires no event.
+  merge requirement: `resolve PRRT_...` resolves the IDs.
 - `--repo owner/name` before `<n>` makes every mode act on that repo's PR;
-  without it, the repo is the folder's `origin`.
+  without it, the repo is the folder's `origin`; `land` still needs a
+  checkout of that repo as the working folder.
 - `pc` reads current-head pass/fail/none; `pc-sync` also maintains needs-pc.
-- `status` publishes gate evidence through github-status.py in GitHub Actions.
-  PC yes/manual must have needs-pc before readiness; pc-sync owns that label.
+- `status` prints the gate state that github-status.py publishes from your
+  machine; that refresh leaves a clean head's `review-gate` pending, as only
+  `land` posts success. PC yes/manual must have needs-pc before readiness; pc-sync
+  owns that label.
 
-Green checks include CI that has not reported yet. A `pull_request` workflow
-run on the head that has not completed is `checks-pending` even before its
-jobs show checks; one that failed or was cancelled fails. `status` can perform a
-one-time startup wait when expected `pull_request` CI or ready-for-review
-workflows have not yet appeared. A run's completion re-evaluates the gate
-through `workflow_run`, so a PR workflow's name must match its globs.
+A head with no `pull_request` workflow run has no CI to wait for. Where a
+repo still has one, a run on the head that has not completed is
+`checks-pending` and one that failed or was cancelled fails; reported checks
+still fail or hold the head.
 
 Read the failed logs or the review on exit 2. On 1, inspect the reason: mark a
 draft ready only after the council passes; report API errors as blockers.
-While checks run, wait with one blocking command. Do not leave a polling
-shell running when handing back.
+Do not leave a polling shell running when handing back.
 
 ## Current-head evidence
 
 A `council` commit status in state success on the PR head is the review.
 `council pass` posts it once every blocker and should is resolved or declined.
-Pasting its line into the PR body runs the gate; the pass asks for a run itself
-only on a ready PR whose body already holds the line or cannot be read. The status belongs to that commit: a later
-push needs `council round --since <the passed head>` and a new pass. Holds,
+On a ready PR whose body already holds the line or cannot be read, the pass
+also refreshes the gate's statuses from your machine. The status belongs to
+that commit: a later push needs `council round --since <the passed head>` and a new pass. Holds,
 checks and PC evidence apply as always, and a person's CHANGES_REQUESTED
 holds the PR until that person clears it.
 
@@ -95,7 +96,7 @@ warning `council pass` printed, and validation for the host-created PR.
 `council pass` cannot post its status without gh, or where a proxy refuses gh
 writes as a Claude Code cloud session's does (exit 5): report that with the
 reviewed head. If able to fix later findings, push the fixes, hold the
-council on the new head and renew the PC handoff. Hand readiness, auto-merge
-and gate checks to the coordinator with gh, who holds the council again on
+council on the new head and renew the PC handoff. Hand readiness and the
+`land` merge to the coordinator with gh, who holds the council again on
 the pushed head when the status was not posted; never claim a gate verdict
 you could not verify.

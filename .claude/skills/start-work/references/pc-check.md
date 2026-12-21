@@ -1,6 +1,6 @@
 # PC checks and handoff
 
-## Before enabling auto-merge
+## Before landing
 
 For `Needs PC: yes` or `Needs PC: manual`, copy the line to the PR body and
 run `bash <path>/review-gate.sh <n> pc-sync` before marking ready. This adds
@@ -76,7 +76,7 @@ Run when asked for `pc-check`, or for a PR labeled `needs-pc`.
    for a `pass` on the current full head SHA; after a fail or a blocked run
    the label stays. Posting a result never removes it by hand. The session
    that built the PR reads the result: fail goes to its fix loop with the
-   label kept, and pass goes on to its review and merge gates. Do not
-   comment `@codex fix`.
+   label kept, and pass goes on to `review-gate.sh <n> land <head-sha>`.
+   Do not comment `@codex fix`.
 7. After merge, run the guarded worktree-cleanup helper from the main path.
    Retain any worktree it declines to remove.
