@@ -42,6 +42,8 @@ Nothing runs on GitHub Actions: all verification is local. Build, prove the
 change per `Proof:`, and run the repo's fast check. Before pushing Commit 1,
 run a pre-push self-check against every AC and every caller of changed code,
 and `python3 <path>/check-comments --base origin/<default>`, which `land` runs.
+Run every `python3 <path>/...` here and in the references with the working
+interpreter: `python3`, or `python` on Windows.
 Push Commit 1 and open a draft PR (issue link, `Model:`, `Proof:`,
 `Needs PC:`, and `Risk: high` when applicable; `Closes #<n>` for GitHub
 issues), then hold the council. Never put private data in any log, issue,

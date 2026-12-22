@@ -87,6 +87,20 @@ if [ "$mode" = "merge" ] || [ "$mode" = "land" ]; then
   esac
 fi
 
+python=""
+for candidate in python3 python; do
+  case $("$candidate" --version 2>/dev/null) in
+    "Python 3"*)
+      python=$candidate
+      break
+      ;;
+  esac
+done
+if [ -z "$python" ]; then
+  echo "review-gate.sh: no working Python 3: tried python3 and python" >&2
+  exit 1
+fi
+
 if [ -n "$target" ]; then
   repo=$target
 else
@@ -178,7 +192,7 @@ council_status() {
 council_record() {
   [ -n "$2" ] || return 1
   record_bodies=$(gh api "repos/$repo/issues/$pr/comments" --paginate --jq '.[] | .body | @json') || return 2
-  printf '%s\n' "$record_bodies" | python3 -I -c "$record_py" "$1" "$2"
+  printf '%s\n' "$record_bodies" | "$python" -I -c "$record_py" "$1" "$2"
   case $? in
     0) return 0 ;;
     1) return 1 ;;
@@ -193,7 +207,7 @@ council_record() {
 record_checks() {
   checker="$(dirname "${BASH_SOURCE[0]}")/record-check.py"
   [ -f "$checker" ] || return 2
-  record_said=$(printf '%s\n' "$1" | python3 -I -B "$checker" "$repo" "$pr")
+  record_said=$(printf '%s\n' "$1" | "$python" -I -B "$checker" "$repo" "$pr")
   case $? in
     0) return 0 ;;
     1)
@@ -582,7 +596,7 @@ check_pr() {
 
   # Exact generated syncs need no council; all holds and checks still apply.
   proof="$(dirname "${BASH_SOURCE[0]}")/sync-proof.py"
-  if [ -f "$proof" ] && python3 "$proof" "$repo" "$pr" "$snap_head"; then
+  if [ -f "$proof" ] && "$python" "$proof" "$repo" "$pr" "$snap_head"; then
     if [ "$check_pend" != "0" ]; then reason=checks-pending; return 1; fi
     if [ "$snap_pc" = "pc" ] && [ "$snap_pc_result" != "pass" ]; then
       reason=pc-required; return 1
@@ -701,7 +715,7 @@ land_tree() {
     reason=merge-conflict
   else
     if [ "$proven_sync" = 0 ]; then
-      (cd "$land_tmp/tree" && python3 -I -B "$tools/check-comments" --base HEAD^1) >&2
+      (cd "$land_tmp/tree" && "$python" -I -B "$tools/check-comments" --base HEAD^1) >&2
       case $? in
         0) ;;
         1) reason=comments-failed ;;
@@ -711,7 +725,7 @@ land_tree() {
     confined=""
     if [ "$snap_author" = "app/dependabot" ]; then confined=--require-confined; fi
     if [ "$reason" = "clean" ] && [ "$fast_check" = 1 ]; then
-      (cd "$land_tmp/tree" && python3 "$tools/fast-check.py" --base HEAD^1 --branch "$1" $confined) >&2
+      (cd "$land_tmp/tree" && "$python" "$tools/fast-check.py" --base HEAD^1 --branch "$1" $confined) >&2
       case $? in
         0) ;;
         3) reason=fast-check-unconfined ;;
@@ -719,13 +733,20 @@ land_tree() {
       esac
     fi
     if [ "$reason" = "clean" ] && [ "$prove" = 1 ] &&
-        ! (cd "$land_tmp/tree" && python3 "$tools/test-proof.py" --base HEAD^1 --body "$land_tmp/body.md") >&2; then
+        ! (cd "$land_tmp/tree" && "$python" "$tools/test-proof.py" --base HEAD^1 --body "$land_tmp/body.md") >&2; then
       reason=test-proof-failed
     fi
   fi
   git worktree remove --force "$land_tmp/tree" >/dev/null 2>&1
   rm -rf "$land_tmp"
   [ "$reason" = "clean" ]
+}
+
+default_file() {
+  git ls-tree --full-tree --name-only "refs/remotes/origin/$default" -- "$1" || {
+    echo "cannot look up $1 on origin/$default" >&2
+    return 1
+  }
 }
 
 land_checks() {
@@ -743,10 +764,12 @@ land_checks() {
   git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
   prove=0
   fast_check=0
-  if git cat-file -e "refs/remotes/origin/$default:.test-proof.json" 2>/dev/null; then
+  proof_config=$(default_file .test-proof.json) || return 1
+  fast_config=$(default_file .fast-check.json) || return 1
+  if [ -n "$proof_config" ]; then
     prove=1
   fi
-  if ! git cat-file -e "refs/remotes/origin/$default:.fast-check.json" 2>/dev/null; then
+  if [ -z "$fast_config" ]; then
     echo "no fast check configured: origin/$default has no .fast-check.json" >&2
   elif [ "$proven_sync" = 0 ]; then
     fast_check=1
@@ -757,7 +780,7 @@ land_checks() {
   reason=gh-error
   status_py="$(dirname "${BASH_SOURCE[0]}")/github-status.py"
   [ -f "$status_py" ] || return 1
-  python3 "$status_py" --repo "$repo" --pr "$pr" --skill-copies "$want" >&2
+  "$python" "$status_py" --repo "$repo" --pr "$pr" --skill-copies "$want" >&2
   case $? in
     0) ;;
     1)
