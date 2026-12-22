@@ -1,5 +1,6 @@
 # Synced agent files, including retired workflows the sync deletes. daily-sweep's
-# deploy-lag line ignores a gap made only of these; change-size.py skips the /** folders.
+# deploy-lag line ignores a gap made only of these; change-size.py and
+# check-comments skip the /** folders.
 # One path per line; a trailing /** covers everything under that folder.
 AGENTS.md
 CLAUDE.md

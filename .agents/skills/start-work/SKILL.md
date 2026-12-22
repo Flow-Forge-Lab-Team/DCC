@@ -40,7 +40,8 @@ per [placement](references/placement.md). Branch `<key>-<slug>`, PR title
 
 Nothing runs on GitHub Actions: all verification is local. Build, prove the
 change per `Proof:`, and run the repo's fast check. Before pushing Commit 1,
-run a pre-push self-check against every AC and every caller of changed code.
+run a pre-push self-check against every AC and every caller of changed code,
+and `python3 <path>/check-comments --base origin/<default>`, which `land` runs.
 Push Commit 1 and open a draft PR (issue link, `Model:`, `Proof:`,
 `Needs PC:`, and `Risk: high` when applicable; `Closes #<n>` for GitHub
 issues), then hold the council. Never put private data in any log, issue,
@@ -78,13 +79,14 @@ and stop.
 From the builder's checkout, run `bash <path>/review-gate.sh <n> land <head-sha>`
 ([review evidence](references/review.md)). It runs once and never waits: it
 verifies the gate locally (council, record, PC, holds, skill copies,
-`test-proof.py`), publishes `review-gate` success on that head and
-squash-merges it pinned. A held PR (needs-pc, needs-greg) lands once the hold
-clears; daily-sweep also lands clean ready PRs. On a moved head return to
-step 5. Verify state is MERGED before closeout. Rebase
-only on a real conflict (new council + PC check if required). Deploy promptly
-per repo procedure. If the PR carried uncommitted live-checkout work, advance
-it per [live-checkout recovery](references/live-checkout.md).
+`check-comments`, `test-proof.py`, `.fast-check.json`), publishes
+`review-gate` success on that head and squash-merges it pinned. A held PR
+(needs-pc, needs-greg) lands once the hold clears; daily-sweep also
+lands clean ready PRs. On a moved head return to step 5. Verify state is MERGED
+before closeout. Rebase only on a real conflict (new council + PC check if
+required). Deploy promptly per repo procedure. If the PR carried uncommitted
+live-checkout work, advance it per
+[live-checkout recovery](references/live-checkout.md).
 
 ## 7. Clean up
 

@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+import argparse
+import ctypes
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+CONFIG = '.fast-check.json'
+KEYS = {'setup', 'command'}
+LIMIT_SECONDS = 20 * 60
+STOP_SECONDS = 10
+TAIL_BYTES = 4000
+UNCONFINED = 3
+PR_SET_CHILD_SUBREAPER = 36
+SANDBOX = '/usr/bin/sandbox-exec'
+KEPT = {'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ', 'TERM', 'DEVELOPER_DIR', 'JAVA_HOME'}
+KEPT_WINDOWS = {'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+                'PROGRAMDATA', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'MSYSTEM'}
+TOOL_HOMES = {'NVM_DIR': '.nvm', 'PYENV_ROOT': '.pyenv', 'RBENV_ROOT': '.rbenv', 'RUSTUP_HOME': '.rustup',
+              'VOLTA_HOME': '.volta', 'UV_PYTHON_INSTALL_DIR': '.local/share/uv/python'}
+TOOL_FOLDERS = ('.local/bin', '.bun/bin', '.cargo/bin', 'go/bin', 'Library/Python', 'Library/pnpm')
+HIDDEN = ('/Users/', '/Volumes/', '/private/tmp/', '/private/var/folders/')
+MKTEMP = '''#!/bin/sh
+case "$*" in
+  */*) exec /usr/bin/mktemp "$@" ;;
+  *) exec /usr/bin/mktemp -p "$TMPDIR" "$@" ;;
+esac
+'''
+PROFILE = '''(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath (param "ROOT")) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))
+(deny file-write-create file-write-unlink (literal (param "ROOT")))
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/Library/Keychains")
+  (subpath "/private/tmp") (subpath "/private/var/folders"))
+(allow file-read-data (subpath (param "ROOT")) (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$") %s)
+(deny network-outbound (remote unix-socket))
+(allow network-outbound (literal "/private/var/run/mDNSResponder") (subpath (param "ROOT")))
+(deny process-info* (target others))
+(allow process-info* (target same-sandbox))
+(deny signal)
+(allow signal (target same-sandbox))
+(deny job-creation)
+(deny lsopen)
+(deny appleevent-send)
+(deny mach-lookup)
+(allow mach-lookup (global-name (param "MARK"))
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.SystemConfiguration.configd")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.trustd")
+  (global-name "com.apple.trustd.agent"))
+'''
+
+
+class Failed(Exception):
+    pass
+
+
+def load_config(base):
+    shown = subprocess.run(['git', 'show', f'{base}:{CONFIG}'], capture_output=True, encoding='utf-8')
+    if shown.returncode:
+        raise Failed(f'cannot read {CONFIG} at {base}: {shown.stderr.strip()}')
+    try:
+        config = json.loads(shown.stdout)
+    except ValueError as error:
+        raise Failed(f'{CONFIG} on the default branch is not JSON: {error}')
+    if not (isinstance(config, dict) and 'command' in config and set(config) <= KEYS
+            and all(isinstance(value, str) and value.strip() for value in config.values())):
+        raise Failed(f'{CONFIG} on the default branch needs a "command" string, '
+                     'and may have a "setup" string and nothing else')
+    return config
+
+
+def git(*args, cwd=None):
+    done = subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', *args], cwd=cwd, capture_output=True, encoding='utf-8')
+    if done.returncode:
+        raise Failed(f'git {args[0]} failed: {done.stderr.strip()}')
+    return done.stdout.strip()
+
+
+def copy_tree(root, base, branch):
+    tree = os.path.join(root, 'tree')
+    head = git('rev-parse', 'HEAD')
+    base = git('rev-parse', base)
+    slug = re.search(r'([\w.-]+/[\w.-]+?)(?:\.git)?/?$', git('config', '--default', '', 'remote.origin.url'))
+    repo = os.environ.get('GH_REPO') or (slug and slug.group(1))
+    git('clone', '--quiet', '--shared', '--no-checkout', '--template=', os.getcwd(), tree)
+    git('remote', 'remove', 'origin', cwd=tree)
+    if repo:
+        git('remote', 'add', 'origin', f'https://github.com/{repo}.git', cwd=tree)
+    git('update-ref', f'refs/remotes/origin/{branch}', base, cwd=tree)
+    git('checkout', '--quiet', '--detach', head, cwd=tree)
+    return tree
+
+
+def descendants():
+    children = {}
+    for name in os.listdir('/proc') if os.path.isdir('/proc/self') else ():
+        try:
+            with open(f'/proc/{name}/stat', 'rb') as stat:
+                state, parent = stat.read().rpartition(b')')[2].split()[:2]
+        except OSError:
+            continue
+        if name.isdigit() and state not in (b'Z', b'X'):
+            children.setdefault(int(parent), []).append(int(name))
+    found, waiting = set(), [os.getpid()]
+    while waiting:
+        new = children.get(waiting.pop(), [])
+        found.update(new)
+        waiting += new
+    return found
+
+
+class Sandbox:
+    def __init__(self, root):
+        self.root = root
+        self.mark = 'review-gate.' + secrets.token_hex(16)
+        home = os.path.realpath(os.path.expanduser('~'))
+        self.tools = {name: os.path.realpath(os.environ.get(name) or os.path.join(home, folder))
+                      for name, folder in TOOL_HOMES.items()}
+        self.tools = {name: path for name, path in self.tools.items() if os.path.isdir(path) and path != home}
+        self.readable = [*self.tools.values(), *(os.path.join(home, folder) for folder in TOOL_FOLDERS),
+                         os.path.realpath(git('rev-parse', '--path-format=absolute', '--git-path', 'objects'))]
+        self.available = sys.platform == 'darwin' and self.works()
+        if sys.platform == 'linux':
+            ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+        self.before = descendants()
+        self.env = self.environment()
+
+    def wrap(self, argv):
+        params = {'ROOT': self.root, 'MARK': self.mark, **{f'READ{n}': path for n, path in enumerate(self.readable)}}
+        reads = ' '.join(f'(subpath (param "READ{n}"))' for n in range(len(self.readable)))
+        return [SANDBOX, *(f'-D{name}={value}' for name, value in params.items()), '-p', PROFILE % reads, *argv]
+
+    def holds(self, pid):
+        check = ctypes.CDLL(None).sandbox_check
+        check.argtypes, check.restype = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int], ctypes.c_int
+
+        def denied(name):
+            return check(pid, b'mach-lookup', 2, ctypes.c_char_p(name.encode()))
+        return denied(self.mark) == 0 and denied(self.mark + '.other') == 1
+
+    def works(self):
+        try:
+            with subprocess.Popen(self.wrap(['/bin/cat']), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL) as probe:
+                probe.stdin.write(b'ready\n')
+                probe.stdin.flush()
+                return bool(probe.stdout.readline()) and self.holds(probe.pid) and not self.holds(os.getpid())
+        except (OSError, AttributeError):
+            return False
+
+    def environment(self):
+        kept = KEPT | KEPT_WINDOWS if os.name == 'nt' else KEPT
+        env = {key: value for key, value in os.environ.items() if key.upper() in kept or key.startswith('LC_')}
+        home, temp = (os.path.join(self.root, name) for name in ('home', 'tmp'))
+        for folder in (home, temp):
+            os.makedirs(folder, exist_ok=True)
+        if self.available:
+            env['PATH'] = self.path(env.get('PATH', os.defpath))
+        return {**env, **self.tools, 'HOME': home, 'USERPROFILE': home, 'TMPDIR': temp, 'TEMP': temp, 'TMP': temp}
+
+    def path(self, path):
+        own = os.path.join(self.root, 'bin')
+        os.makedirs(own, exist_ok=True)
+        wrapper = os.path.join(own, 'mktemp')
+        with open(wrapper, 'w') as script:
+            script.write(MKTEMP)
+        os.chmod(wrapper, 0o755)
+        folders = [own]
+        for folder in path.split(os.pathsep):
+            real = os.path.realpath(folder)
+            if folder == '/usr/bin':
+                chosen = subprocess.run(['/usr/bin/xcode-select', '-p'], capture_output=True, text=True).stdout.strip()
+                folders += [os.path.join(chosen, 'usr/bin')] if chosen else []
+            if not real.startswith(HIDDEN) or any((real + '/').startswith(allowed + '/') for allowed in self.readable):
+                folders.append(folder)
+        return os.pathsep.join(folders)
+
+    def left(self):
+        if self.available:
+            listed = subprocess.run(['/bin/ps', '-axo', 'pid='], capture_output=True, text=True, check=True).stdout
+            return [pid for pid in map(int, listed.split()) if self.holds(pid)]
+        return sorted(descendants() - self.before)
+
+    def stop_left(self):
+        deadline = time.monotonic() + STOP_SECONDS
+        while pids := self.left():
+            if time.monotonic() > deadline:
+                raise Failed(f'processes it started are still running: {pids}')
+            for pid in pids:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            time.sleep(0.05)
+
+
+def stop_tree(process):
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    process.wait()
+
+
+def tail(output):
+    size = output.seek(0, os.SEEK_END)
+    output.seek(max(0, size - TAIL_BYTES))
+    return output.read().decode('utf-8', 'replace').strip()
+
+
+def run_step(name, command, tree, sandbox, deadline):
+    bash = shutil.which('bash')
+    if not bash:
+        raise Failed('bash not found')
+    argv = [bash, '-ec', command]
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen(sandbox.wrap(argv) if sandbox.available else argv, cwd=tree,
+                                   env=sandbox.env, stdin=subprocess.DEVNULL,
+                                   stdout=output, stderr=subprocess.STDOUT,
+                                   start_new_session=os.name != 'nt')
+        try:
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            stop_tree(process)
+            raise Failed(f'{name} ran past the {LIMIT_SECONDS}-second limit:\n{tail(output)}')
+        except BaseException:
+            stop_tree(process)
+            raise
+        if code:
+            raise Failed(f'{name} exited {code}:\n{tail(output)}')
+
+
+def run(config, args, root):
+    sandbox = Sandbox(root)
+    if not sandbox.available:
+        if args.require_confined:
+            print('fast-check: not run: this machine cannot confine it', file=sys.stderr)
+            return UNCONFINED
+        print('fast-check: running without a sandbox: it can reach your files, and only Linux '
+              'stops processes that detach', file=sys.stderr)
+    tree = copy_tree(root, args.base, args.branch)
+    deadline = time.monotonic() + LIMIT_SECONDS
+    try:
+        for name in ('setup', 'command'):
+            if name in config:
+                run_step(name, config[name], tree, sandbox, deadline)
+    finally:
+        sandbox.stop_left()
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=f"Run the fast check that {CONFIG} at --base declares, on a copy of the current folder's HEAD.")
+    parser.add_argument('--base', required=True)
+    parser.add_argument('--branch', default='main', help='the default branch, which --base stands for in the copy')
+    parser.add_argument('--require-confined', action='store_true',
+                        help=f'exit {UNCONFINED} without running anything where macOS cannot confine the check')
+    args = parser.parse_args(argv)
+    root = os.path.realpath(tempfile.mkdtemp(prefix='fc.'))
+    try:
+        code = run(load_config(args.base), args, root)
+    except Failed as failure:
+        print(f'fast-check: {failure}', file=sys.stderr)
+        return 1
+    finally:
+        if os.name != 'nt':
+            subprocess.run(['chmod', '-R', 'u+rwX', root], capture_output=True)
+        shutil.rmtree(root, ignore_errors=True)
+    if code == 0:
+        print('fast-check: passed', file=sys.stderr)
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

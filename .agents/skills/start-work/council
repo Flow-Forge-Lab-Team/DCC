@@ -1673,6 +1673,7 @@ class Work:
         os.chdir(self.root)
         self.head = git('rev-parse', 'HEAD')
         self.branch = git('rev-parse', '--abbrev-ref', 'HEAD')
+        self._risky_path = None
         slug = self.branch if self.branch != 'HEAD' else 'detached-' + self.head[:9]
         # Percent-encoding keeps two branch names from sharing one folder.
         self.folder = common / 'council' / urllib.parse.quote(slug, safe='')
@@ -1759,6 +1760,48 @@ class Work:
                      if again else ''), file=sys.stderr)
         self.save()
 
+    def risky_path(self):
+        if self._risky_path is None:
+            rules = beside('risk_paths', 'risk-paths.py')
+            said = run(['git', 'ls-remote', '--symref', 'origin', 'HEAD'], check=False).stdout
+            default = re.search(r'^ref: refs/heads/(\S+)\tHEAD$', said, re.M)
+            if not default:
+                raise Refuse('cannot read the default branch of origin, whose %s says what is high risk' % rules.CONFIG)
+            tip = self.pushed_tip(default.group(1))
+            entries = []
+            if git_ok('cat-file', '-e', '%s:%s' % (tip, rules.CONFIG)):
+                try:
+                    entries = rules.parse(git('show', '%s:%s' % (tip, rules.CONFIG)))
+                except ValueError as error:
+                    raise Refuse(str(error))
+            base = self.pr_base()
+            onto = self.pushed_tip(base) if base and base != default.group(1) else tip
+            changed = git('diff', '--name-only', '--no-renames', '-z', git('merge-base', onto, 'HEAD'), 'HEAD')
+            path = rules.risky(entries, [name for name in changed.split('\0') if name])
+            self._risky_path = (path and rules.shown(path),)
+        return self._risky_path[0]
+
+    def pr_base(self):
+        gh = command('gh')
+        if not gh or self.branch == 'HEAD':
+            return None
+        found = open_prs(gh, repo_slug(), self.branch)
+        if found == []:
+            return None
+        try:
+            return found[0]['base']['ref']
+        except (TypeError, KeyError, IndexError):
+            raise Refuse('cannot look up the base of the open PR of %s, so what it changes cannot be read: '
+                         'run the command again once gh answers' % self.branch)
+
+    def pushed_tip(self, branch):
+        said = run(['git', 'ls-remote', 'origin', 'refs/heads/' + branch], check=False).stdout.split()
+        if not said:
+            raise Refuse('cannot read origin/%s, which says what this change touches' % branch)
+        if not git_ok('cat-file', '-e', said[0] + '^{commit}'):
+            git('fetch', '-q', '--no-tags', 'origin', 'refs/heads/' + branch)
+        return said[0]
+
     def council(self):
         councils = self.state['councils']
         last = councils[-1] if councils else {}
@@ -1771,6 +1814,8 @@ class Work:
 
     def target(self, args, brief=False):
         """Resolve what a round reviews. Nothing is saved here."""
+        if not brief:
+            self.risky_path()
         council = self.council()
         plan = {'council': council, 'ledger': None, 'since': None}
         # A council closed as stuck never passed: it is neither open nor passed.
@@ -2369,9 +2414,14 @@ def gh_json(gh, args, body=None):
         return None
 
 
+def open_prs(gh, slug, branch):
+    return gh_json(gh, ['repos/%s/pulls?state=open&head=%s:%s'
+                        % (slug, slug.split('/')[0], urllib.parse.quote(branch, safe=''))])
+
+
 def open_pr(gh, slug, branch):
     """The branch's open PR, or None."""
-    found = gh_json(gh, ['repos/%s/pulls?state=open&head=%s:%s' % (slug, slug.split('/')[0], branch)])
+    found = open_prs(gh, slug, branch)
     pr = found[0] if isinstance(found, list) and found else None
     return pr if isinstance(pr, dict) and isinstance(pr.get('number'), int) else None
 
@@ -2489,7 +2539,7 @@ def pr_records(gh, branch):
     with the local copy then could fork the record.
     """
     slug = repo_slug()
-    found = gh_json(gh, ['repos/%s/pulls?state=open&head=%s:%s' % (slug, slug.split('/')[0], branch)])
+    found = open_prs(gh, slug, branch)
     if not isinstance(found, list):
         raise Refuse('cannot look up the open PR of %s, so its council record cannot be read. '
                      'Nothing changed: run the command again once gh answers' % branch)
@@ -3193,11 +3243,12 @@ def cmd_pass(args):
         reviews(council)[-1]['ledger'] = ledger
         work.save()
         publish_and_say(work)
-        raise Refuse('one family reviewed this Risk: high change: no reviewer is from outside the builder\'s '
+        raise Refuse('one family reviewed this Risk: high change%s: no reviewer is from outside the builder\'s '
                      'families (%s); %s. No status was posted: the PR waits for a reviewer from another '
                      'family. Where one can sit, run `council round --base origin/<default-branch>`; it joins '
                      'the latest review on this head, then run `council pass`'
-                     % (', '.join(sorted(builder_families(council))), missing_said(council)))
+                     % (' (it changes %s)' % work.risky_path() if work.risky_path() else '',
+                        ', '.join(sorted(builder_families(council))), missing_said(council)))
     rounds = len(council['rounds'])
     stuck, rebases = council.get('after_stuck', 0), council.get('after_rebase', 0)
     line = 'Council: %s, %d round%s%s, reviewed %s, fixed %d, declined %d%s%s.' % (
@@ -3207,7 +3258,7 @@ def cmd_pass(args):
         sum(1 for fid in found if marked.get(fid) == 'declined'),
         ', after %d stuck council%s' % (stuck, '' if stuck == 1 else 's') if stuck else '',
         ', after %d rebase%s' % (rebases, '' if rebases == 1 else 's') if rebases else '')
-    print_pass(line, council, marked=marked)
+    print_pass(line, council, marked=marked, risky=work.risky_path())
     # The record on the PR says how the council ended, so it is published
     # passed; the pass is kept only once the status is posted too.
     council['passed'] = {'head': work.head, 'reviewed': reviewed, 'line': line, 'at': now(),
@@ -3232,12 +3283,14 @@ def cmd_pass(args):
     return 0
 
 
-def print_pass(line, council, marked=None):
+def print_pass(line, council, marked=None, risky=None):
     """The lines for the PR body: the council line, its proof type, bundle, one-family warning, and Known limits."""
     proof = council.get('proof')
     print(line)
     print('Proof: ' + (proof['type'] if proof else 'not declared'))
     print('Bundle: ' + bundle_said(council))
+    if risky:
+        print('Risk: high (changes %s)' % risky)
     if one_family(council):
         print(ONE_FAMILY)
     limits = known_limits_lines(council, marked=marked)
@@ -3282,7 +3335,8 @@ RISK_LINE = re.compile(r'^[\s>*_-]*risk[*_]*\s*:[*_\s]*high\b', re.I | re.M)
 
 
 def risk_high(council, work, gh):
-    """A `Risk: high` line in the issue the council was given, or in the open PR's body."""
+    if work.risky_path():
+        return True
     if RISK_LINE.search(council.get('intent') or ''):
         return True
     try:
@@ -3342,8 +3396,13 @@ def post_status(gh, head, line, record):
 def repass(work, council):
     """A head the latest council passed: put back the record or the status if missing."""
     line = council['passed']['line']
-    print_pass(line, council)
     gh = command('gh')
+    if waits(council, work, gh):
+        raise Refuse('this head passed with one model family and is now a Risk: high change%s: no status was '
+                     'posted. Where a reviewer from another family can sit, run '
+                     '`council round --base origin/<default-branch>`, then `council pass`'
+                     % (' (it changes %s)' % work.risky_path() if work.risky_path() else ''))
+    print_pass(line, council, risky=work.risky_path())
     if gh:
         # The local state may say published while the PR has lost the comment.
         for number, known in list((work.state.get('published') or {}).items()):

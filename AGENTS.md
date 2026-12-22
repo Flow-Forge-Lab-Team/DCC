@@ -22,7 +22,7 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
   not mocked ops scripts, wording or static config), run the fast check and
   self-check every AC and caller of changed code before pushing.
 - Push Commit 1, open a draft PR (issue link, `Model:`, `Proof:`,
-  `Needs PC:`, `Risk: high` when touching risky paths), then hold a council
+  `Needs PC:`, `Risk: high` when it applies), then hold a council
   with start-work's `council round`. The council is the review; never wait
   for or request a GitHub review, and treat Codex comments as advice.
 - Fix real findings in one commit per round. Paste `council pass` output
@@ -33,7 +33,8 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
   plus a round-3 confirmation aren't clean, add `needs-greg`, explain
   what's stuck, notify and stop.
 - High risk means secrets, payments, live client data, production deploy
-  config, destructive migrations, or risky paths named here.
+  config or destructive migrations: declare it. The gate adds it for paths in
+  `.risk-paths.json`; without that file, declare the risky paths named here.
 - For PC yes or manual, run `review-gate.sh <n> pc-sync` before readiness and
   after each push; `needs-pc` holds until a person-posted current-head pass.
 - Rebase only for real conflicts (new council, plus PC check if required).

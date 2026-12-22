@@ -20,6 +20,18 @@ never waits. A changed head needs a fresh council pass and PC evidence.
   It also requires a PC pass when the PR needs one, matching skill copies
   against the PR tree, and `test-proof.py` passing on the head merged into
   `origin/<default>` when the default branch has `.test-proof.json`.
+- `comments-failed`: on that merged tree, the PR adds a comment, docstring or
+  lint suppression; each file, line and fix is listed. Synced agent files and
+  files the default branch's `.gitattributes` marks `linguist-generated` or
+  `linguist-vendored` are skipped. The PR's own marks count
+  once merged. Needs Git 2.40+.
+- `fast-check-failed`: the default branch's `.fast-check.json`
+  (`{"setup": "<optional>", "command": "<fast check>"}`) did not pass on that
+  merged tree within 20 minutes. It runs in its own clone with an empty home
+  and no tokens, so `setup` installs dependencies. On a Mac a sandbox also
+  blocks outside files, logins and local sockets (Docker included).
+- `fast-check-unconfined`: a Dependabot PR on a machine without that sandbox.
+  Nothing ran; land it from the Mac.
 - `record` prints, as one line of JSON, the council record the head's
   `council` status vouches for, the one the gate counts; with none it prints
   `none` and exits 1.
@@ -73,13 +85,16 @@ before councils published records reads the same. To clear it, run
 publishes the record and reposts the status. When that checkout is gone, hold
 a new council on the head.
 
-On `Risk: high` PRs, `record-check.py` checks cross-family coverage from the
+A PR is `Risk: high` when its issue or body says so, or when it changes a path
+the default branch's `.risk-paths.json` lists (a JSON list of files, `folder/`
+or globs) or that file itself. An unreadable list holds the PR as `gh-error`.
+On those PRs, `record-check.py` checks cross-family coverage from the
 record against the default branch's `council-table.json`. When no reviewer with
 a verdict is from outside the builder's families, the gate waits with:
 
-- `one-family: builder <families>, reviewers <families>`: join a reviewer from
-  another family as the [council](council.md) reference says, then run
-  `council pass`.
+- `one-family: builder <families>, reviewers <families>[, changes <path>]`:
+  join a reviewer from another family as the [council](council.md) reference
+  says, then run `council pass`.
 
 Two kinds of PR have no building session and need no council. An exact
 generated sync passes on its `sync-proof.py` proof, and a Dependabot PR
