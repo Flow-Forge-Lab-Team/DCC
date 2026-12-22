@@ -393,6 +393,7 @@ ready_jq='.data.repository as $r
                   | ".github/workflows/" + .name] | unique end)} | tojson end'
 
 check_pr() {
+  proven_sync=0
   reason=gh-error
   snap_head=""
   ci_unseen=0
@@ -586,6 +587,7 @@ check_pr() {
     if [ "$snap_pc" = "pc" ] && [ "$snap_pc_result" != "pass" ]; then
       reason=pc-required; return 1
     fi
+    proven_sync=1
     reason=clean
     return 0
   fi
@@ -610,6 +612,7 @@ check_pr() {
       "Proven exact sync from agent-skills"*)
         if [ "$council_desc" = "Proven exact sync from agent-skills (sync-proof.py) for PR #$pr into $snap_base" ]; then
           council_sync=1
+          proven_sync=1
         else
           council=none
         fi
@@ -664,10 +667,10 @@ finish_one() {
   fi
   echo "$reason"
   case $reason in
-    changes-requested|checks-failed|pc-failed|test-proof-failed|skill-copies-failed)
+    changes-requested|checks-failed|pc-failed|test-proof-failed|fast-check-failed|comments-failed|skill-copies-failed)
       return 2
       ;;
-    label*|pc-required|CLOSED|MERGED)
+    label*|pc-required|fast-check-unconfined|CLOSED|MERGED)
       return 3
       ;;
     *)
@@ -676,14 +679,9 @@ finish_one() {
   esac
 }
 
-# land_proof <default>: test-proof.py beside the gate on the head merged into
-# origin/<default> in a throwaway worktree, as CI ran it: --base HEAD^1 reads
-# .test-proof.json from the default branch, and the PR body's Proof: line
-# picks the check. Its report goes to stderr. 0 proved, 1 not (reason set).
-land_proof() {
-  # Absolute: the check below runs inside the PR's tree, never its copy.
-  prover="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-proof.py" || return 1
-  [ -f "$prover" ] || return 1
+land_tree() {
+  tools="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
+  [ -f "$tools/test-proof.py" ] && [ -f "$tools/fast-check.py" ] && [ -f "$tools/check-comments" ] || return 1
   if ! git cat-file -e "$want^{commit}" 2>/dev/null; then
     git fetch -q --no-tags origin "$want" || return 1
   fi
@@ -696,23 +694,40 @@ land_proof() {
     rm -rf "$land_tmp"
     return 1
   fi
+  reason=clean
   if ! git -C "$land_tmp/tree" -c core.hooksPath=/dev/null -c commit.gpgsign=false \
       -c user.name=review-gate -c user.email=review-gate@localhost \
       merge --no-ff --no-edit -q "$want" >/dev/null 2>&1; then
-    reason=test-proof-conflict
-  elif (cd "$land_tmp/tree" && python3 "$prover" --base HEAD^1 --body "$land_tmp/body.md") >&2; then
-    reason=clean
+    reason=merge-conflict
   else
-    reason=test-proof-failed
+    if [ "$proven_sync" = 0 ]; then
+      (cd "$land_tmp/tree" && python3 -I -B "$tools/check-comments" --base HEAD^1) >&2
+      case $? in
+        0) ;;
+        1) reason=comments-failed ;;
+        *) reason=gh-error ;;
+      esac
+    fi
+    confined=""
+    if [ "$snap_author" = "app/dependabot" ]; then confined=--require-confined; fi
+    if [ "$reason" = "clean" ] && [ "$fast_check" = 1 ]; then
+      (cd "$land_tmp/tree" && python3 "$tools/fast-check.py" --base HEAD^1 --branch "$1" $confined) >&2
+      case $? in
+        0) ;;
+        3) reason=fast-check-unconfined ;;
+        *) reason=fast-check-failed ;;
+      esac
+    fi
+    if [ "$reason" = "clean" ] && [ "$prove" = 1 ] &&
+        ! (cd "$land_tmp/tree" && python3 "$tools/test-proof.py" --base HEAD^1 --body "$land_tmp/body.md") >&2; then
+      reason=test-proof-failed
+    fi
   fi
   git worktree remove --force "$land_tmp/tree" >/dev/null 2>&1
   rm -rf "$land_tmp"
   [ "$reason" = "clean" ]
 }
 
-# land_checks: the evidence CI used to publish, verified here on $want: the
-# head's tests per test-proof.py, then its skill copies, which github-status.py
-# publishes as `skill-copies`. 0 clean, 1 held (reason set).
 land_checks() {
   reason=gh-error
   if [ "$has_target" = 1 ]; then
@@ -726,8 +741,18 @@ land_checks() {
   default=$(gh api "repos/$repo" --jq .default_branch) || return 1
   git check-ref-format "refs/heads/$default" || return 1
   git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
+  prove=0
+  fast_check=0
   if git cat-file -e "refs/remotes/origin/$default:.test-proof.json" 2>/dev/null; then
-    land_proof "$default" || return 1
+    prove=1
+  fi
+  if ! git cat-file -e "refs/remotes/origin/$default:.fast-check.json" 2>/dev/null; then
+    echo "no fast check configured: origin/$default has no .fast-check.json" >&2
+  elif [ "$proven_sync" = 0 ]; then
+    fast_check=1
+  fi
+  if [ "$prove" = 1 ] || [ "$proven_sync" = 0 ]; then
+    land_tree "$default" || return 1
   fi
   reason=gh-error
   status_py="$(dirname "${BASH_SOURCE[0]}")/github-status.py"

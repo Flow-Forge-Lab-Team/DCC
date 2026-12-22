@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+import argparse
+import ast
+import bisect
+import io
+import re
+import subprocess
+import sys
+import tokenize
+from pathlib import Path
+
+URL_RE = re.compile(r"https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+HTTPS_URL_RE = re.compile(r"https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+SPDX_RE = re.compile(r"SPDX-License-Identifier:")
+CODING_RE = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
+SUPPRESSION_RE = re.compile(
+    r"\bnoqa\b|\btype:\s*ignore\b|\bpylint:|eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|"
+    r"\bshellcheck\s+disable\b",
+    re.IGNORECASE,
+)
+SHELL_SHEBANG_RE = re.compile(r"(^|[/\s])(ba)?sh(\s|$)")
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HEREDOC_RE = re.compile(r"<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|\\?([^\s;&|<>()'\"]+))")
+JS_EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
+IGNORED_EXTS = {".md", ".markdown", ".json", ".jsonl", ".yaml", ".yml", ".txt", ".toml", ".ini", ".cfg", ".csv"}
+JS_REGEX_KEYWORDS = {
+    "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else",
+    "yield", "await",
+}
+AGENT_FILES = Path(__file__).resolve().parent / "references/agent-files.txt"
+MARKS = ("linguist-generated", "linguist-vendored")
+ALLOWED = "allowed: comments citing an external https:// source, shebangs, encoding and SPDX lines"
+REMEDIATION = {
+    "comment": "delete it and make the code say it (clearer names, smaller functions, a test)",
+    "docstring": "delete it and let names, types and tests carry intent; CLI scripts pass "
+                 "description=\"...\" to argparse.ArgumentParser instead of reading __doc__",
+    "suppression": "fix the reported problem instead of silencing the linter or type checker; if an "
+                   "upstream bug forces the suppression, cite its https:// issue URL in the same comment",
+}
+
+
+def language(path, text):
+    suffix = path.suffix.lower()
+    if suffix == ".py":
+        return "python"
+    if suffix == ".sh":
+        return "shell"
+    if suffix in JS_EXTS:
+        return "js"
+    if suffix in IGNORED_EXTS:
+        return None
+    first = text.split("\n", 1)[0]
+    if not first.startswith("#!"):
+        return None
+    if "python" in first:
+        return "python"
+    if SHELL_SHEBANG_RE.search(first[2:]):
+        return "shell"
+    return None
+
+
+def python_items(text):
+    items = []
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, SyntaxError, IndentationError):
+        return None
+    for tok in tokens:
+        if tok.type == tokenize.COMMENT:
+            items.append((tok.start[0], tok.start[0], tok.string, "comment"))
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return items
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) or not node.body:
+            continue
+        first = node.body[0]
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+            items.append((first.lineno, first.end_lineno, first.value.value, "docstring"))
+    return items
+
+
+def shell_items(text):
+    items = []
+    stack = ["code"]
+    heredocs = []
+    for lineno, line in enumerate(text.split("\n"), 1):
+        if heredocs:
+            delim, strip_tabs = heredocs[0]
+            if (line.lstrip("\t") if strip_tabs else line) == delim:
+                heredocs.pop(0)
+            continue
+        j, n = 0, len(line)
+        while j < n:
+            ch = line[j]
+            top = stack[-1]
+            if top == "sq":
+                if ch == "'":
+                    stack.pop()
+                j += 1
+                continue
+            if top in ("arith", "aparen"):
+                if ch == "(":
+                    stack.append("aparen")
+                elif ch == ")" and (top == "aparen" or line.startswith("))", j)):
+                    j += 1 if top == "arith" else 0
+                    stack.pop()
+                j += 1
+                continue
+            if top in ("ansi", "dq") and ch == "\\":
+                j += 2
+                continue
+            if top == "ansi":
+                if ch == "'":
+                    stack.pop()
+                j += 1
+                continue
+            if top == "dq":
+                if ch == '"':
+                    stack.pop()
+                elif line.startswith("$((", j):
+                    stack.append("arith")
+                    j += 2
+                elif line.startswith("$(", j):
+                    stack.append("subst")
+                    j += 1
+                elif ch == "`":
+                    stack.append("tick")
+                j += 1
+                continue
+            if ch == "\\":
+                j += 2
+                continue
+            if ch == "'":
+                stack.append("ansi" if j and line[j - 1] == "$" else "sq")
+            elif ch == '"':
+                stack.append("dq")
+            elif ch == "`":
+                if top == "tick":
+                    stack.pop()
+                else:
+                    stack.append("tick")
+            elif line.startswith("$((", j) or (line.startswith("((", j) and (j == 0 or line[j - 1] in " \t;|&(")):
+                stack.append("arith")
+                j += 2 if ch == "(" else 3
+                continue
+            elif line.startswith("$(", j):
+                stack.append("subst")
+                j += 1
+            elif ch == "(" and top in ("subst", "paren"):
+                stack.append("paren")
+            elif ch == ")" and top in ("subst", "paren"):
+                stack.pop()
+            elif ch == "#" and (j == 0 or line[j - 1] in " \t;|&()"):
+                items.append((lineno, lineno, line[j:], "comment"))
+                break
+            elif line.startswith("<<<", j):
+                j += 3
+                continue
+            elif ch == "<":
+                m = HEREDOC_RE.match(line, j)
+                if m:
+                    delim = next(g for g in m.groups()[1:] if g is not None)
+                    heredocs.append((delim, m.group(1) == "-"))
+                    j = m.end()
+                    continue
+            j += 1
+    return items
+
+
+def js_items(text):
+    items = []
+    starts = [0] + [m.end() for m in re.finditer("\n", text)]
+
+    def line_of(k):
+        return bisect.bisect_right(starts, k)
+
+    stack = [["code", 0, []]]
+    last, word = "", ""
+    i, n = 0, len(text)
+    if text.startswith("#!"):
+        end = text.find("\n")
+        i = n if end < 0 else end
+        items.append((1, 1, text[:i], "comment"))
+    while i < n:
+        ch = text[i]
+        top = stack[-1]
+        if top[0] == "tpl":
+            if ch == "\\":
+                i += 2
+            elif ch == "`":
+                stack.pop()
+                last, word = "a", ""
+                i += 1
+            elif text.startswith("${", i):
+                stack.append(["code", 0, []])
+                last, word = "(", ""
+                i += 2
+            else:
+                i += 1
+            continue
+        if ch in " \t\r\n":
+            i += 1
+            continue
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            end = n if end < 0 else end
+            items.append((line_of(i), line_of(i), text[i:end], "comment"))
+            i = end
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            items.append((line_of(i), line_of(end - 1), text[i:end], "comment"))
+            i = end
+            continue
+        if ch in "'\"":
+            j = i + 1
+            while j < n and text[j] != ch and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            i = j + 1
+            last, word = "a", ""
+            continue
+        if ch == "`":
+            stack.append(["tpl"])
+            i += 1
+            continue
+        if ch == "/" and last == "<" and text[i - 1] == "<":
+            last, word = "/", ""
+            i += 1
+            continue
+        if text.startswith("++", i) or text.startswith("--", i):
+            last, word = "a", ""
+            i += 2
+            continue
+        if ch == "/":
+            if last == "" or (last == "a" and word in JS_REGEX_KEYWORDS) or (last not in ")]}a"):
+                j, in_class = i + 1, False
+                while j < n and text[j] != "\n":
+                    c = text[j]
+                    if c == "\\":
+                        j += 2
+                        continue
+                    if c == "[":
+                        in_class = True
+                    elif c == "]":
+                        in_class = False
+                    elif c == "/" and not in_class:
+                        break
+                    j += 1
+                j += 1
+                while j < n and text[j].isalnum():
+                    j += 1
+                i = j
+                last, word = "a", ""
+                continue
+            last, word = "/", ""
+            i += 1
+            continue
+        if ch.isalnum() or ch in "_$":
+            j = i
+            while j < n and (text[j].isalnum() or text[j] in "_$"):
+                j += 1
+            last, word = "a", text[i:j]
+            i = j
+            continue
+        if ch == "(":
+            top[2].append(word if last == "a" else "")
+        elif ch == ")":
+            keyword = top[2].pop() if top[2] else ""
+            if keyword in ("if", "while", "for", "with"):
+                last, word = "(", ""
+                i += 1
+                continue
+        elif ch == "{":
+            top[1] += 1
+        elif ch == "}":
+            if top[1] == 0 and len(stack) > 1:
+                stack.pop()
+                i += 1
+                continue
+            top[1] -= 1
+        last, word = ch, ""
+        i += 1
+    return items
+
+
+def is_protocol(lang, start, text):
+    if SPDX_RE.search(text):
+        return True
+    if start == 1 and text.startswith("#!"):
+        return True
+    return lang == "python" and start in (1, 2) and bool(CODING_RE.match(text))
+
+
+def classify(lang, start, text, kind):
+    if kind == "docstring":
+        return kind
+    if SUPPRESSION_RE.search(text):
+        return None if HTTPS_URL_RE.search(text) else "suppression"
+    if URL_RE.search(text) or is_protocol(lang, start, text):
+        return None
+    return kind
+
+
+def check_file(rel, text, changed):
+    lang = language(Path(rel), text)
+    if lang is None:
+        return None
+    if lang == "python":
+        items = python_items(text)
+        if items is None:
+            print(f"check-comments: {rel}: could not tokenize; skipped", file=sys.stderr)
+            return None
+    elif lang == "shell":
+        items = shell_items(text)
+    else:
+        items = js_items(text)
+    problems = []
+    for start, end, body, kind in sorted(items):
+        if changed is not None and not any(line in changed for line in range(start, end + 1)):
+            continue
+        verdict = classify(lang, start, body, kind)
+        if verdict:
+            snippet = body.strip().splitlines()[0] if body.strip() else ""
+            problems.append(f"{rel}:{start}: {verdict}: {snippet[:80]!r}: {REMEDIATION[verdict]}")
+    return problems
+
+
+def read_text(full):
+    return full.read_bytes().decode("utf-8-sig", "replace").replace("\r\n", "\n")
+
+
+def git(root, *args, stdin=""):
+    out = subprocess.run(
+        ["git", "-c", "core.quotePath=false", *args], cwd=root, check=True, capture_output=True,
+        input=stdin.encode("utf-8", "surrogateescape"),
+    ).stdout
+    return out.decode("utf-8", "surrogateescape")
+
+
+def merge_base(root, base):
+    try:
+        return git(root, "merge-base", base, "HEAD").strip()
+    except subprocess.CalledProcessError:
+        return base
+
+
+def marked(root, base, paths):
+    out = git(root, "check-attr", "--source", base, "-z", "--stdin", *MARKS, stdin="".join(f"{p}\0" for p in paths))
+    fields = out.split("\0")
+    return {path for path, value in zip(fields[::3], fields[2::3]) if value in ("set", "true")}
+
+
+def changed_lines(root, base):
+    out = git(
+        root, "diff", "--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv",
+        "--text", "--find-renames", "--submodule=short", "--diff-filter=d", "--src-prefix=a/", "--dst-prefix=b/",
+        base, "--",
+    )
+    files, current, in_header = {}, None, False
+    for line in out.split("\n"):
+        if line.startswith("diff --git "):
+            in_header = True
+        elif in_header and line.startswith("+++ "):
+            path = line[4:].rstrip("\t")
+            if path.startswith('"'):
+                path = ast.literal_eval(path)
+            current = None if path == "/dev/null" else path[2:]
+            if current is not None:
+                files.setdefault(current, set())
+        elif line.startswith("@@") and current is not None:
+            in_header = False
+            m = HUNK_RE.match(line)
+            if m:
+                start = int(m.group(1))
+                count = 1 if m.group(2) is None else int(m.group(2))
+                files[current].update(range(start, start + count))
+    return files
+
+
+def changed_code(root, base):
+    base = merge_base(root, base)
+    synced = tuple(line[:-2] for line in AGENT_FILES.read_text(encoding="utf-8").splitlines() if line.endswith("/**"))
+    changed = {rel: lines for rel, lines in changed_lines(root, base).items()
+               if lines and not rel.startswith(synced)}
+    skip = marked(root, base, changed)
+    return [(rel, root / rel, lines) for rel, lines in sorted(changed.items()) if rel not in skip]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="check-comments",
+        description="Reject newly added comments, Python docstrings and lint/type suppressions in Python, "
+                    "shell and JS/TS code. Skips synced agent files and files that .gitattributes at --base "
+                    "marks linguist-generated or linguist-vendored. " + ALLOWED.capitalize() + ".",
+    )
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--base", help="check only lines added or changed since the merge base of this git revision and HEAD")
+    group.add_argument("--files", nargs="+", help="check every line of these files")
+    args = parser.parse_args(argv)
+    sys.stdout.reconfigure(errors="backslashreplace")
+    problems, checked = [], 0
+    try:
+        if args.base:
+            entries = changed_code(Path(git(Path.cwd(), "rev-parse", "--show-toplevel").rstrip("\r\n")), args.base)
+        else:
+            entries = [(Path(f).as_posix(), Path(f), None) for f in args.files]
+        for rel, full, lines in entries:
+            if full.is_symlink() or full.is_dir():
+                continue
+            found = check_file(rel, read_text(full), lines)
+            if found is not None:
+                checked += 1
+                problems.extend(found)
+    except subprocess.CalledProcessError as exc:
+        print(f"check-comments: git failed: {exc.stderr.decode('utf-8', 'replace').strip()}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"check-comments: {exc}", file=sys.stderr)
+        return 2
+    for problem in problems:
+        print(problem)
+    if problems:
+        print(f"check-comments: {len(problems)} violation(s); {ALLOWED}", file=sys.stderr)
+        return 1
+    print(f"check-comments: ok ({checked} file(s))")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

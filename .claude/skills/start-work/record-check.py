@@ -1,21 +1,11 @@
 #!/usr/bin/env python3
-"""Check the load-bearing Risk: high cross-family rule from the PR's council record.
-
-The review gate calls this once it has verified the commit status digest
-matches the PR comment's council record:
-
-    printf '%s\\n' "$record_line" | python3 -I -B record-check.py <owner/name> <pr>
-
-Non-Risk: high PRs return `ok` immediately without reading the seat table. When
-`Risk: high` appears in the PR body or council intent, this checks via the
-default branch's `council-table.json` that a non-set-aside verdict came from a
-reviewer family outside the builder's families (`one-family` hold if not).
-Exits 0 (`ok`), 1 (`one-family: ...`), or 2 (`gh-error`).
-"""
 import json
 import re
 import subprocess
 import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
 
 # The table's paths in a repo, in the order the gate looks: agent-skills keeps
 # its source in skills/, other repos the synced copies.
@@ -27,6 +17,16 @@ TABLE_PATHS = ('skills/start-work/council-table.json',
 MODEL_LINE = re.compile(r'^[\s>*_-]*model[*_]*\s*:[*_\s]*(.*?)[*_\s]*$', re.I)
 RISK_LINE = re.compile(r'^[\s>*_-]*risk[*_]*\s*:[*_\s]*high\b', re.I | re.M)
 FENCE = re.compile(r'^(```|~~~)[^`]*$')
+
+
+def load_risk_paths():
+    loader = SourceFileLoader('risk_paths', str(Path(__file__).resolve().with_name('risk-paths.py')))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+RISK_PATHS = load_risk_paths()
 
 
 class Failed(Exception):
@@ -73,6 +73,19 @@ class Record:
         self._body = None
         self._table = None
         self._table_loaded = False
+        self.risky_path = self.changed_risky_path()
+
+    def changed_risky_path(self):
+        text = file_at(self.repo, RISK_PATHS.CONFIG)
+        entries = [] if text is None else RISK_PATHS.parse(text)
+        pull = 'repos/%s/pulls/%s' % (self.repo, self.pr)
+        count = json.loads(gh('api', pull) or '{}').get('changed_files')
+        listed = gh('api', pull + '/files?per_page=100', '--paginate', '--jq',
+                    '.[] | [.filename, .previous_filename] | @json') or ''
+        files = [json.loads(line) for line in listed.splitlines()]
+        if not isinstance(count, int) or len(files) != count:
+            raise Failed('GitHub listed %d of the %s files the PR changes' % (len(files), count))
+        return RISK_PATHS.risky(entries, [path for pair in files for path in pair if path])
 
     def body(self):
         if self._body is None:
@@ -149,7 +162,8 @@ class Record:
         return set(placed.values()) if placed else set()
 
     def risk_high(self):
-        """A `Risk: high` line in the issue the council was given or in the PR body."""
+        if self.risky_path:
+            return True
         intent = str(self.council.get('intent') or '').replace('\r\n', '\n').replace('\r', '\n')
         return bool(RISK_LINE.search(intent) or RISK_LINE.search(self.body()))
 
@@ -174,9 +188,10 @@ def one_family(record):
                 reviewed.add(family.strip().lower())
     if builder and (reviewed - builder):
         return None
-    return 'one-family: builder %s, reviewers %s' % (
+    return 'one-family: builder %s, reviewers %s%s' % (
         '+'.join(token(family) for family in sorted(builder)) or 'unknown',
-        '+'.join(token(family) for family in sorted(reviewed)) or 'none')
+        '+'.join(token(family) for family in sorted(reviewed)) or 'none',
+        ', changes ' + RISK_PATHS.shown(record.risky_path) if record.risky_path else '')
 
 
 def check(record):
@@ -187,7 +202,10 @@ def main():
     repo, pr = sys.argv[1], sys.argv[2]
     try:
         line = sys.stdin.buffer.read().decode('utf-8').split('\n')[0].rstrip('\r')
-        reason = check(Record(repo, pr, line))
+        record = Record(repo, pr, line)
+        reason = check(record)
+        if record.risky_path and not reason:
+            sys.stderr.write('review-gate: high risk, changes %s\n' % RISK_PATHS.shown(record.risky_path))
     except Failed as failed:
         sys.stderr.write('record-check: %s\n' % failed)
         return 2
