@@ -100,8 +100,8 @@ public:
 private:
     bool Shows() const { return !Staged || Staging!=Interface; }
     UPROPERTY() TObjectPtr<class AStage> Set;
-    UPROPERTY() TObjectPtr<UTexture2D> StrikeDust;
-    TArray<FFloat16> Sparks;
+    UPROPERTY() TObjectPtr<UTexture2D> StrikeDust[4];
+    TArray<FFloat16> Sparks[4];
     bool Staged=false, Staging=false, Interface=false;
     void DrawPump(const ASnowWalker& Walker);
     void DrawDrill(const ASnowWalker& Walker);

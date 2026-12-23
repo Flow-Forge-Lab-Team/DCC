@@ -808,7 +808,7 @@ static void TestHammerContact()
             G.Advance(1./60,{Stick,!Power && !I,false,Power && !I},{},true);
         assert(G.Connected && G.Landed && E.Life==(Power ? 4 : 5));
         assert(G.HeavyPose()==(Power ? View*24+12 : -1));
-        auto Face=G.Hammer.At();
+        auto Face=G.Blow.At();
         auto Offset=G.To(Start,Face);
         assert(std::abs(PumpRoom::Dot(Offset,Dir)-97.4)<.01);
         assert(std::abs(Offset.X*Dir.Y-Offset.Y*Dir.X-2.1)<.01);
@@ -816,7 +816,7 @@ static void TestHammerContact()
         G.Cat.Look={0,-1};
         G.Cat.Strike=.18;
         for (int I=0;I<10;++I) G.Advance(1./60,{{1,0}},{},true);
-        assert(G.Jack.At.X>Start.X && E.Last==1 && G.Gap(G.Hammer.At(),Face)==0);
+        assert(G.Jack.At.X>Start.X && E.Last==1 && G.Gap(G.Blow.At(),Face)==0);
     }
     Spillway G;
     G.Gear=3;
@@ -826,21 +826,36 @@ static void TestHammerContact()
     Rear.At={G.Jack.At.X-145,G.Jack.At.Y};
     for (int I=0;I<12;++I) G.Advance(1./60,{{1,0},!I},{},true);
     assert(!G.Landed && Rear.Life==6);
-    assert(!G.Hammer.Burning(G.Time));
+    assert(!G.Blow.Burning(G.Time));
     G.Socket=3;
     for (int I=0;I<45 && !G.Landed;++I) G.Advance(1./60,{{1,0},false,false,!I},{},true);
     assert(G.Landed && G.Jack.Power && Rear.Life==4);
-    const auto Struck=G.Hammer;
+    const auto Struck=G.Blow;
     assert(Struck.Landed && Struck.Since==G.Time && Struck.Burning(G.Time) && !Struck.Burning(G.Time-.01));
     assert(Struck.Burning(G.Time+Struck.Burn-.01) && !Struck.Burning(G.Time+Struck.Burn));
     Rear.Life=0;
     for (int I=0;I<40;++I) G.Advance(1./60,{{},I<30},{},true);
-    assert(!G.Hammer.Heavy && !G.Hammer.Landed && G.LastHammer.Since==Struck.Since && G.LastHammer.Burning(G.Time));
-    G.Gear=0;
-    Rear.Life=6;
-    Rear.At=G.Along(G.Jack.At,G.Jack.Look,70);
-    for (int I=0;I<60 && !G.Landed;++I) G.Advance(1./60,{{},!I},{},true);
-    assert(G.Landed && !G.Hammer.Landed);
+    assert(!G.Blow.Heavy && !G.Blow.Landed && G.LastBlow.Since==Struck.Since && G.LastBlow.Burning(G.Time));
+    for (int Kind=0;Kind<4;++Kind)
+    {
+        Spillway G;
+        G.Gear=Kind;
+        for (auto& E:G.Mobs) E.Life=0;
+        auto Swing=[&](bool Power) {
+            G.Mobs[1].Life=6;
+            G.Mobs[1].At=G.Along(G.Jack.At,G.Jack.Look,90);
+            const double Before=G.Blow.Since;
+            for (int I=0;I<90 && G.Blow.Since==Before;++I) G.Advance(1./60,{{},!Power && !G.Jack.Strike,false,Power && !G.Jack.Strike},{},true);
+            assert(G.Blow.Kind==Kind && G.Blow.Heavy==Power && G.Blow.Landed);
+        };
+        Swing(true);
+        const double Lit=G.Blow.Since;
+        Swing(false);
+        Swing(false);
+        assert(G.LastBlow.Heavy && G.LastBlow.Since==Lit);
+        Swing(true);
+        assert(G.LastBlow.Since==Lit && G.Blow.Burning(G.Time));
+    }
 }
 
 void TestSpillway()
