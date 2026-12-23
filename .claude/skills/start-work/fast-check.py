@@ -273,7 +273,15 @@ def main(argv=None):
     parser.add_argument('--require-confined', action='store_true',
                         help=f'exit {UNCONFINED} without running anything where macOS cannot confine the check')
     args = parser.parse_args(argv)
-    root = os.path.realpath(tempfile.mkdtemp(prefix='fc.'))
+    root = None
+    if sys.platform == 'darwin':
+        try:
+            root = tempfile.mkdtemp(prefix='fc.', dir='/tmp')
+        except PermissionError:
+            pass
+    if root is None:
+        root = tempfile.mkdtemp(prefix='fc.')
+    root = os.path.realpath(root)
     try:
         code = run(load_config(args.base), args, root)
     except Failed as failure:
