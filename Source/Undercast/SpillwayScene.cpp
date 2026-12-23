@@ -260,14 +260,18 @@ void ASnowWalker::DrillTest(APlayerController& PC)
 
 void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,double& Dt)
 {
-    constexpr int Rounds=10, Length=230, Hit=12, Miss=120;
+    constexpr int Rounds=11, Length=230, Hit=12, Miss=120;
     static const TCHAR* Names[]={TEXT("PracticeSword"),TEXT("PracticeMace"),TEXT("PracticeGreatsword"),TEXT("PracticeHammer"),
-        TEXT("IntakeSword"),TEXT("NurseryMace"),TEXT("ScalesGreatsword"),TEXT("ScalesHammer"),TEXT("ConfluenceHammer"),TEXT("GalleryHammer")};
-    static const int Zones[]={-1,-1,-1,-1,0,1,2,2,3,4}, Weapons[]={0,1,2,3,0,1,2,3,3,3}, Widths[]={17,29,60,42};
+        TEXT("IntakeSword"),TEXT("NurseryMace"),TEXT("ScalesGreatsword"),TEXT("ScalesHammer"),TEXT("ConfluenceHammer"),TEXT("GalleryHammer"),TEXT("SumpFist")};
+    static const int Zones[]={-1,-1,-1,-1,0,1,2,2,3,4,-2}, Weapons[]={0,1,2,3,0,1,2,3,3,3,1}, Widths[]={17,29,60,42,17,29,60,42,42,42,23},
+        Backs[]={180,130,50,110,100,15,70,130,25,90,110};
     static TArray<FColor> Stills[6];
     static TArray<FVector2f> Flying[6];
     static FIntPoint Size;
-    static int Asked;
+    static int Asked, Mob;
+    static PumpRoom::PowerStrike Landed;
+    static PumpRoom::Point Stood, Target;
+    static FVector3f Framed;
     if (!DrillStep) UGameViewportClient::OnScreenshotCaptured().AddLambda([](int32 W,int32 H,const TArray<FColor>& Pixels) {
         Stills[Asked]=Pixels;
         Size={W,H};
@@ -277,10 +281,13 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
     const int Round=DrillStep/Length, Step=DrillStep++%Length;
     if (Round==Rounds)
     {
-        UE_LOG(LogTemp,Display,TEXT("Strike test passed (six rooms, four weapons, hit, miss, light off between strikes)"));
+        UE_LOG(LogTemp,Display,TEXT("Strike test passed (seven rooms, four weapons, fists, hit, miss, light off between strikes)"));
         return FPlatformMisc::RequestExit(false);
     }
-    const int Zone=Zones[Round], Weapon=Weapons[Round], Held=FMath::CeilToInt(60*Spillway::Swing(Weapon,true).Contact)+5;
+    const int Zone=Zones[Round], Weapon=Weapons[Round];
+    const bool Sump=Zone==-2;
+    const int Held=FMath::CeilToInt(60*(Sump ? .25 : Spillway::Swing(Weapon,true).Contact))+5;
+    auto& B=Sump ? Practice.Blow : Drill.Blow;
     if (!Step)
     {
         Drill={};
@@ -300,18 +307,33 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         Drill.Hidden=Drill.Live=true;
         Drill.Jack.At={700,560};
         Drill.Jack.Look={.8,.6};
-        Drill.Mobs[Drill.Mobs[1].Life ? 1 : 0].At=Spillway::Along(Drill.Jack.At,Drill.Jack.Look,90);
+        Mob=Drill.Mobs[1].Life ? 1 : 0;
+        Drill.Mobs[Mob].At=Spillway::Along(Drill.Jack.At,Drill.Jack.Look,90);
+        if (Sump)
+        {
+            InDrill=false;
+            InRoom=true;
+            Practice=PumpRoom();
+            Practice.Enemies[0].Pos=PumpRoom::Offset(Practice.Jack,{.8,.6},90);
+            FocusX=Practice.Jack.X;
+            FocusY=Practice.Jack.Y-42;
+        }
     }
-    if (Step==1) Drill.Blow={{-9000,-9000},{0,1},Drill.Time,true,false,Weapon};
-    if (Step==10) Drill.Blow={};
-    if (Step==Miss) for (auto& E:Drill.Mobs) E.Life=0;
+    if (Step==1 && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) B={{-9000,-9000},{0,1},Sump ? Practice.Time : Drill.Time,true,false,Weapon};
+    if (Step==10) B={};
+    if (Step==Miss)
+    {
+        for (auto& E:Drill.Mobs) E.Life=0;
+        for (auto& E:Practice.Enemies) E.HP=0;
+    }
     const int Beat=Step-(Step<Miss ? Hit : Miss)-Held;
     Dt=Step<Hit || (Beat>=0 && Beat<3) ? 0 : 1./60;
     Zoom=1;
     Keys={};
-    Keys.Power=Step==Hit || Step==Miss;
+    const bool Timed=FParse::Param(FCommandLine::Get(),TEXT("RealTime"));
+    Keys.Power=Step==Hit || Step==Miss || (Timed && Step>Hit && (Step-Hit)%45==0);
+    if (Timed) return;
     const bool Lit=Cast<AStage>(PC.GetViewTarget())!=nullptr;
-    const auto& B=Drill.Blow;
     if ((Step==Hit && Lit) || (Step==Hit+30 && !(Lit && B.Heavy && B.Landed && B.Kind==Weapon)) || (Step==Miss-5 && Lit) ||
         (Step==Miss+30 && !(Lit && B.Heavy && !B.Landed)) || (Step==Length-1 && Lit))
     {
@@ -319,7 +341,6 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
             Names[Round],Step,int(Lit),int(B.Heavy),int(B.Landed));
         return FPlatformMisc::RequestExitWithStatus(false,1);
     }
-    if (FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) return;
     if (Beat==1 || Beat==3)
         IConsoleManager::Get().FindConsoleVariable(TEXT("ShowFlag.PointLights"))->Set(Beat==1 ? 0 : 2);
     const int Steps[]={9,11,Hit+Held,Hit+Held+2,Miss+Held,Miss+Held+2};
@@ -328,6 +349,13 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         Asked=I;
         Flying[I]=Cast<ASnowHUD>(PC.GetHUD())->Flying;
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Strike%s%03d"),Names[Round],Step),false,false);
+    }
+    if (Step==Hit+Held)
+    {
+        Landed=B;
+        Stood=Sump ? Practice.Jack : Drill.Jack.At;
+        Target=Sump ? Practice.Enemies[0].Pos : Drill.Mobs[Mob].At;
+        Framed=ASnowHUD::Framing(*this,Size.X,Size.Y);
     }
     if (Step!=Length-1) return;
     int Drift=0;
@@ -342,9 +370,8 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
             Glow[J]+=Bright.R+Bright.G+Bright.B-Dark.R-Dark.G-Dark.B;
         }
     }
-    const float S=std::min(Size.X/1672.f,Size.Y/941.f);
     auto Patch=[&](int Still,Spillway::Point P) {
-        const int X=(Size.X-1672*S)/2+P.X*S, Y=(Size.Y-941*S)/2+P.Y*S;
+        const int X=Framed.X+P.X*Framed.Z, Y=Framed.Y+P.Y*Framed.Z;
         int Sum=0;
         for (int I=-12; I<=12; ++I) for (int J=-12; J<=12; ++J)
         {
@@ -362,25 +389,23 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         }
         return Hot;
     };
-    const auto Face=B.At();
-    auto Chest=Spillway::Along(B.Origin,B.Aim,34);
-    Chest.Y-=48;
-    const Spillway::Point Floor{Face.X+100,Face.Y};
+    const auto Face=Landed.At();
+    const Spillway::Point Chest{Stood.X+34*Landed.Aim.X,Stood.Y+34*Landed.Aim.Y*Landed.Floor-48}, Floor{Face.X+100,Face.Y}, Back{Target.X,Target.Y-40};
     auto Gain=[&](int Still,Spillway::Point P) { return Patch(Still,P)-Patch(Still+1,P); };
-    const int Jack=Gain(2,Chest), Deck=Gain(2,Floor), Dim=100*Glow[1]/std::max<int64>(1,Glow[0]), Dust=Patch(5,B.At(Weapon==2 ? 29 : 0));
+    const int Jack=Gain(2,Chest), Beast=Gain(2,Back), Deck=Gain(2,Floor), Dim=100*Glow[1]/std::max<int64>(1,Glow[0]), Dust=Patch(5,B.At(Weapon==2 ? 29 : 0));
     const int Struck=Flying[3].Num(), Missed=Flying[5].Num(), Hot=Drawn(3), Seen=Drawn(5);
     double Sum=0, Squares=0;
     for (const auto P:Flying[3])
     {
-        const double Side=(P.X*B.Aim.Y-P.Y*B.Aim.X/Spillway::Depth)/S;
+        const double Side=(P.X*B.Aim.Y-P.Y*B.Aim.X/B.Floor)/Framed.Z;
         Sum+=Side;
         Squares+=Side*Side;
     }
     const int Count=std::max(1,Struck), Wide=std::sqrt(Squares/Count-FMath::Square(Sum/Count));
-    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, light %d on Jack, %d on the floor, %d%% after a miss, %d of %d sparks, %d of %d after a miss, %d wide, dust %d"),
-        Names[Round],Drift,Jack,Deck,Dim,Hot,Struck,Seen,Missed,Wide,Dust);
-    if (Drift>Stills[0].Num()/1000 || Jack<50 || Deck<30 || Dim<=0 || Dim>75 || 2*Missed>Struck || 5*Seen<=2*Missed || Hot<=Seen || (Weapon && Dust<350) ||
-        std::abs(Wide-Widths[Weapon])>5)
+    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, light %d on Jack, %d on the creature, %d on the floor, %d%% after a miss, %d of %d sparks, %d of %d after a miss, %d wide, dust %d"),
+        Names[Round],Drift,Jack,Beast,Deck,Dim,Hot,Struck,Seen,Missed,Wide,Dust);
+    if (Drift>Stills[0].Num()/1000 || Jack<50 || Beast<Backs[Round] || Deck<30 || Dim<=0 || Dim>75 || 2*Missed>Struck || 5*Seen<=2*Missed || Hot<=Seen || (Weapon && Dust<350) ||
+        std::abs(Wide-Widths[Round])>5)
     {
         UE_LOG(LogTemp,Error,TEXT("Strike picture failed in %s"),Names[Round]);
         FPlatformMisc::RequestExitWithStatus(false,1);
@@ -390,15 +415,6 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
 #include "UnderworksDriver.h"
 #include "GalleryExercise.inl"
 #endif
-
-static constexpr int SparkSteps=70, SparkCount=260;
-static const struct { const TCHAR* Name; FLinearColor Flash, Glow; float Candela, Height, Fade; } StrikeLooks[]=
-{
-    {TEXT("Sword"),{.55f,.78f,1},{1,.55f,.16f},13,78,.05f},
-    {TEXT("Mace"),{1,.42f,.07f},{1,.36f,.05f},24,44,.1f},
-    {TEXT("Greatsword"),{1,.34f,.05f},{1,.32f,.035f},24,44,.1f},
-    {TEXT("Strike"),{1,.5f,.1f},{1,.4f,.055f},30,52,.055f}
-};
 
 void ASnowHUD::DrawDrill(const ASnowWalker& W)
 {
@@ -466,22 +482,12 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
             if (!DrillArt[I]) UE_LOG(LogTemp,Fatal,TEXT("Failed to create weapon texture %d"),I);
         }
     }
-    if (Staging && !Sparks[0].Num()) for (int Kind=0; Kind<4; ++Kind)
-    {
-        const TCHAR* Name=StrikeLooks[Kind].Name;
-        TArray<uint8> Raw;
-        if (Kind) StrikeDust[Kind]=Painting(Name);
-        const FString File=FPaths::ProjectContentDir()/TEXT("Cast/Rescue")/(FString(Name)+TEXT(".bin"));
-        if (!FFileHelper::LoadFileToArray(Raw,*File) || Raw.Num()!=SparkSteps*SparkCount*8)
-            UE_LOG(LogTemp,Fatal,TEXT("Missing strike %s"),Name);
-        Sparks[Kind].SetNumUninitialized(Raw.Num()/2);
-        FMemory::Memcpy(Sparks[Kind].GetData(),Raw.GetData(),Raw.Num());
-    }
     const bool Pair=W.Second;
     const float S=FMath::Min(Canvas->SizeX/1672.f,Canvas->SizeY/941.f);
     const float L=(Canvas->SizeX-1672*S)/2, Top=(Canvas->SizeY-941*S)/2;
     const FLinearColor Gold(1,.61,.13), Ice(.14,.92,1), White(1,.91,.75), Ink(.003,.004,.014,.92);
-    const float Z=W.Zoom, K=S*Z, X0=L+800*(S-K), Y0=Top+441*(S-K);
+    const auto Framed=Framing(W,Canvas->SizeX,Canvas->SizeY);
+    const float X0=Framed.X, Y0=Framed.Y, K=Framed.Z, Z=W.Zoom;
     auto RoomArt=[&](int Layer,float Opacity) {
         DrawTexture(DrillArt[Layer],L,Top,1672*S,941*S,800*(Z-1)/(1672*Z),441*(Z-1)/(941*Z),1/Z,1/Z,{1,1,1,Opacity});
     };
@@ -695,101 +701,11 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
         }
         Ring(G.Order.X,G.Order.Y,52+5*sin(G.Time*7),4,Ice);
     }
-    struct Ember { Spillway::Point Foot; float X,Y,TailX,TailY,Heat; };
-    TArray<Ember> Embers;
-    auto Burst=[&](const Spillway::PowerStrike& H) {
-        if (!Staging || !H.Burning(G.Time)) return;
-        const float Age=G.Time-H.Since;
-        const FVector2f Along(H.Aim.X,H.Aim.Y), Across(H.Aim.Y,-H.Aim.X);
-        const auto Face=H.At();
-        const auto& Look=StrikeLooks[H.Kind];
-        auto Read=[&](int Index,float Clock) {
-            Clock=FMath::Clamp(Clock*60,0.f,SparkSteps-1.001f);
-            const auto* A=Sparks[H.Kind].GetData()+4*(int(Clock)*SparkCount+Index);
-            const auto* B=A+4*SparkCount;
-            const float U=FMath::Frac(Clock);
-            auto Mix=[&](int I){ return FMath::Lerp(A[I].GetFloat(),B[I].GetFloat(),U); };
-            return FVector4f(Mix(0),Mix(1),Mix(2),Mix(3));
-        };
-        const float Strength=H.Landed ? 1 : .4f;
-        FVector3f Sum[2]{};
-        float Power[2]{};
-        for (int I=0; I<SparkCount; I+=H.Landed ? 1 : 3)
-        {
-            const auto Now=Read(I,Age), Was=Read(I,Age-.021f);
-            if (Now.W<.02f) continue;
-            auto Foot=[&](const FVector4f& P) {
-                const auto D=Across*P.X+Along*P.Y;
-                return Spillway::Point{Face.X+D.X,Face.Y+D.Y*Spillway::Depth};
-            };
-            const auto A=Foot(Now), B=Foot(Was);
-            constexpr float Upright=.809f;
-            Embers.Add({A,float(A.X),float(A.Y)-Now.Z*Upright,float(B.X),float(B.Y)-Was.Z*Upright,Now.W});
-            const int Side=Now.X>0;
-            Sum[Side]+=FVector3f(A.X,A.Y,Now.Z)*Now.W*Now.W;
-            Power[Side]+=Now.W*Now.W;
-        }
-        const float Turn=1.13f-1.85f*FMath::Min(1.f,Age/.07f);
-        const auto Flash=H.Kind==2 ? H.At(126*cos(Turn)-97,126*sin(Turn)) : Face;
-        Set->Flare(0,{X0+float(Flash.X)*K,Y0+float(Flash.Y)*K},Look.Height,Look.Flash,Look.Candela*Strength*FMath::Exp(-Age/Look.Fade),700);
-        for (int I:{0,1}) if (Power[I]>.05f)
-        {
-            const auto P=Sum[I]/Power[I];
-            Set->Flare(1+I,{X0+P.X*K,Y0+P.Y*K},P.Z+42,Look.Glow,.058f*Power[I]*Strength,480);
-        }
-    };
+#include "StrikeFX.inl"
+    for (int Kind=0; Kind<4; ++Kind) Ready(Kind);
     Burst(G.LastBlow);
     Burst(G.Blow);
-    if (Staging)
-    {
-        Flying.Reset();
-        for (const auto& E:Embers) Flying.Add({X0+E.X*K,Y0+E.Y*K});
-    }
-    Embers.Sort([](const Ember& A,const Ember& B){ return A.Foot.Y<B.Foot.Y; });
-    int Lit=0;
-    auto Fly=[&](double Until) {
-        FCanvasTriangleItem Streaks(FCanvasUVTri{},Art[4]->GetResource());
-        Streaks.BlendMode=SE_BLEND_Translucent;
-        Streaks.TriangleList.Reset();
-        for (; Lit<Embers.Num() && Embers[Lit].Foot.Y<Until; ++Lit)
-        {
-            const auto& E=Embers[Lit];
-            const float H=FMath::Min(E.Heat,1.f);
-            const float Long=FVector2f(E.X-E.TailX,E.Y-E.TailY).Size()+7, Wide=2.5f+1.9f*FMath::Min(E.Heat,1.7f);
-            const FLinearColor Hot{1+.35f*H,.2f+.72f*H,.02f+.34f*H*H*H,FMath::Min(1.f,H*2.6f)};
-            const float Turn=FMath::Atan2(E.Y-E.TailY,E.X-E.TailX), C=cos(Turn), N=sin(Turn);
-            auto Corner=[&](FVector2D& At,FVector2D& UV,FLinearColor& Tint,int U,int V) {
-                const float A=(U-.5f)*Long, B=(V-.5f)*Wide;
-                At={X0+((E.X+E.TailX)/2+A*C-B*N)*K,Y0+((E.Y+E.TailY)/2+A*N+B*C)*K};
-                UV=FVector2D(U,V);
-                Tint=Hot;
-            };
-            for (int Half:{0,1})
-            {
-                auto& T=Streaks.TriangleList.Emplace_GetRef();
-                Corner(T.V0_Pos,T.V0_UV,T.V0_Color,0,0);
-                Corner(T.V1_Pos,T.V1_UV,T.V1_Color,1,Half);
-                Corner(T.V2_Pos,T.V2_UV,T.V2_Color,1-Half,1);
-            }
-        }
-        if (Streaks.TriangleList.Num() && Shows()) Canvas->DrawItem(Streaks);
-    };
-    auto Billow=[&](const Spillway::PowerStrike& H) {
-        if (!H.Kind || !H.Burning(G.Time)) return;
-        const float Age=G.Time-H.Since;
-        const float At=20*FMath::Pow(FMath::Max(0.f,Age-.012f)/1.15f,1/1.55f);
-        const float Turn=FMath::Acos(FMath::Clamp(float(H.Aim.Y),-1.f,1.f));
-        const int View=FMath::RoundToInt(4*Turn/PI), Frame=FMath::Min(int(At),19);
-        const bool Flip=H.Aim.X<0;
-        const auto Face=H.At();
-        auto Cell=[&](int F,float Alpha) {
-            if (F>19 || Alpha<=0) return;
-            DrawTexture(StrikeDust[H.Kind],X0+(Face.X-160)*K,Y0+(Face.Y-165.6f)*K,320*K,240*K,
-                (F%10+int(Flip))/10.f,(2*View+F/10)/10.f,Flip ? -.1f : .1f,.1f,{1,1,1,Alpha});
-        };
-        Cell(Frame,1);
-        Cell(Frame+1,FMath::Frac(At));
-    };
+    Gather();
     struct Actor { Spillway::Point At; int Index; };
     auto HunterScale=[&](int I) {
         return G.Hunters==G.Brutes ? 1.28f : G.Hunters==G.Runners || I>=7 ? .86f : 1.09f;

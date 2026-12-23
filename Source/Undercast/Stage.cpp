@@ -17,17 +17,14 @@
 #include "Misc/Paths.h"
 #include "TextureResource.h"
 
-static constexpr float Focus=3120, Range=2400, Near=Focus-Range/2, Margin=1.02, Elevation=36;
-static const FVector2f Sheet(1672,941), Anchor(800,441);
+static constexpr float Focus=3120, Range=2400, Near=Focus-Range/2, Margin=1.02;
 
 AStage::AStage()
 {
     PrimaryActorTick.bCanEverTick=false;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Floor")));
-    const FRotator Down(-Elevation,0,0);
     Lens=CreateDefaultSubobject<UCameraComponent>(TEXT("Lens"));
     Lens->SetupAttachment(RootComponent);
-    Lens->SetRelativeLocationAndRotation(Down.Vector()*-Focus,Down);
     Lens->bOverrideAspectRatioAxisConstraint=true;
     Lens->AspectRatioAxisConstraint=AspectRatio_MaintainXFOV;
     auto& Post=Lens->PostProcessSettings;
@@ -61,10 +58,15 @@ AStage::AStage()
     }
 }
 
-bool AStage::Load(const TCHAR* Room)
+bool AStage::Load(const TCHAR* Room,FVector2f Size,float Angle)
 {
-    if (Loaded==Room) return false;
+    if (Loaded==Room) return Warm>0 && --Warm;
     Loaded=Room;
+    Warm=4;
+    Sheet=Size;
+    Elevation=Angle;
+    const FRotator Down(-Elevation,0,0);
+    Lens->SetRelativeLocationAndRotation(Down.Vector()*-Focus,Down);
     const FString Base=FPaths::ProjectContentDir()/TEXT("Cast/Rescue/Relief")/Room;
     FImage Skin, Ground;
     auto Surface=Async(EAsyncExecution::ThreadPool,[&] {
@@ -147,12 +149,11 @@ UTextureRenderTarget2D* AStage::Buffer(ETextureRenderTargetFormat Format,float G
     return Target;
 }
 
-UCanvas* AStage::Open(FIntPoint Size,float Zoom)
+UCanvas* AStage::Open(FIntPoint Size,FVector3f Frame)
 {
     if (Size!=View)
     {
         View=Size;
-        Zoomed=0;
         Paint=Buffer(RTF_RGBA8,2.2);
         Shape=Buffer(RTF_RGBA16f,1);
         Body=Buffer(RTF_RGBA16f,1);
@@ -162,23 +163,17 @@ UCanvas* AStage::Open(FIntPoint Size,float Zoom)
             Pass->SetTextureParameterValue(TEXT("Shape"),Shape);
         }
         Lit->SetTextureParameterValue(TEXT("Body"),Body);
-        Lit->SetVectorParameterValue(TEXT("Pixels"),
-            FLinearColor(Size.X,Size.Y,Margin,FMath::DegreesToRadians(Elevation)));
     }
-    if (!FMath::IsNearlyEqual(Zoom,Zoomed,1e-5f))
-    {
-        Zoomed=Zoom;
-        const FVector2f Whole(View);
-        const float S=FMath::Min(View.X/Sheet.X,View.Y/Sheet.Y);
-        Scale=S*Zoom;
-        Corner=(Whole-Sheet*S)/2+Anchor*(S-Scale);
-        Middle=(Whole/2-Corner)/Scale;
-        const FVector2f Span=Whole/Scale;
-        Lens->SetFieldOfView(FMath::RadiansToDegrees(2*FMath::Atan(Span.X/2/Focus)));
-        Backdrop->SetRelativeScale3D({Margin*Span.X*Near/Focus/100,Margin*Span.Y*Near/Focus/100,1});
-        Lit->SetVectorParameterValue(TEXT("Frame"),FLinearColor(Corner.X/Whole.X,Corner.Y/Whole.Y,
-            Sheet.X/Span.X,Sheet.Y/Span.Y));
-    }
+    const FVector2f Whole(View);
+    Scale=Frame.Z;
+    Corner={Frame.X,Frame.Y};
+    Middle=(Whole/2-Corner)/Scale;
+    const FVector2f Span=Whole/Scale;
+    Lens->SetFieldOfView(FMath::RadiansToDegrees(2*FMath::Atan(Span.X/2/Focus)));
+    Backdrop->SetRelativeScale3D({Margin*Span.X*Near/Focus/100,Margin*Span.Y*Near/Focus/100,1});
+    Lit->SetVectorParameterValue(TEXT("Pixels"),FLinearColor(Size.X,Size.Y,Margin,FMath::DegreesToRadians(Elevation)));
+    Lit->SetVectorParameterValue(TEXT("Frame"),FLinearColor(Corner.X/Whole.X,Corner.Y/Whole.Y,
+        Sheet.X/Span.X,Sheet.Y/Span.Y));
     for (auto& Light:Bulbs) Light->SetVisibility(false);
     Cutouts.Reset();
     Solid=false;
@@ -198,9 +193,9 @@ void AStage::Close()
     Trace(Body,1);
 }
 
-void AStage::Cut(UTexture* Texture,FVector2f At,FVector2f Size,FVector4f Cell)
+void AStage::Cut(UTexture* Texture,FVector2f At,FVector2f Size,FVector4f Cell,float Angle)
 {
-    if (Solid) Cutouts.Add({Texture,At,Size,Stand,Cell});
+    if (Solid) Cutouts.Add({Texture,At,Size,Stand,Cell,Angle});
 }
 
 void AStage::Trace(UTextureRenderTarget2D* Target,float Pass)
@@ -222,6 +217,8 @@ void AStage::Trace(UTextureRenderTarget2D* Target,float Pass)
         Cutout->SetVectorParameterValue(TEXT("Step"),FLinearColor(C.Cell.Z*Scale/C.Size.X,C.Cell.W*Scale/C.Size.Y,0,0));
         FCanvasTileItem Tile(FVector2D(C.At),Cutout->GetRenderProxy(),FVector2D(C.Size),
             FVector2D(C.Cell.X,C.Cell.Y),FVector2D(C.Cell.X+C.Cell.Z,C.Cell.Y+C.Cell.W));
+        Tile.Rotation.Yaw=C.Angle;
+        Tile.PivotPoint=FVector2D(.5,.5);
         Canvas->DrawItem(Tile);
     }
     UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this,Context);
