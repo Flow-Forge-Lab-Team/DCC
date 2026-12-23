@@ -263,7 +263,7 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
     constexpr int Rounds=10, Length=230, Hit=12, Miss=120;
     static const TCHAR* Names[]={TEXT("PracticeSword"),TEXT("PracticeMace"),TEXT("PracticeGreatsword"),TEXT("PracticeHammer"),
         TEXT("IntakeSword"),TEXT("NurseryMace"),TEXT("ScalesGreatsword"),TEXT("ScalesHammer"),TEXT("ConfluenceHammer"),TEXT("GalleryHammer")};
-    static const int Zones[]={-1,-1,-1,-1,0,1,2,2,3,4}, Weapons[]={0,1,2,3,0,1,2,3,3,3};
+    static const int Zones[]={-1,-1,-1,-1,0,1,2,2,3,4}, Weapons[]={0,1,2,3,0,1,2,3,3,3}, Widths[]={17,29,60,42};
     static TArray<FColor> Stills[6];
     static TArray<FVector2f> Flying[6];
     static FIntPoint Size;
@@ -369,9 +369,18 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
     auto Gain=[&](int Still,Spillway::Point P) { return Patch(Still,P)-Patch(Still+1,P); };
     const int Jack=Gain(2,Chest), Deck=Gain(2,Floor), Dim=100*Glow[1]/std::max<int64>(1,Glow[0]), Dust=Patch(5,B.At(Weapon==2 ? 29 : 0));
     const int Struck=Flying[3].Num(), Missed=Flying[5].Num(), Hot=Drawn(3), Seen=Drawn(5);
-    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, light %d on Jack, %d on the floor, %d%% after a miss, %d of %d sparks, %d of %d after a miss, dust %d"),
-        Names[Round],Drift,Jack,Deck,Dim,Hot,Struck,Seen,Missed,Dust);
-    if (Drift>Stills[0].Num()/1000 || Jack<50 || Deck<30 || Dim<=0 || Dim>75 || 2*Missed>Struck || 5*Seen<=2*Missed || Hot<=Seen || (Weapon && Dust<350))
+    double Sum=0, Squares=0;
+    for (const auto P:Flying[3])
+    {
+        const double Side=(P.X*B.Aim.Y-P.Y*B.Aim.X/Spillway::Depth)/S;
+        Sum+=Side;
+        Squares+=Side*Side;
+    }
+    const int Count=std::max(1,Struck), Wide=std::sqrt(Squares/Count-FMath::Square(Sum/Count));
+    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, light %d on Jack, %d on the floor, %d%% after a miss, %d of %d sparks, %d of %d after a miss, %d wide, dust %d"),
+        Names[Round],Drift,Jack,Deck,Dim,Hot,Struck,Seen,Missed,Wide,Dust);
+    if (Drift>Stills[0].Num()/1000 || Jack<50 || Deck<30 || Dim<=0 || Dim>75 || 2*Missed>Struck || 5*Seen<=2*Missed || Hot<=Seen || (Weapon && Dust<350) ||
+        std::abs(Wide-Widths[Weapon])>5)
     {
         UE_LOG(LogTemp,Error,TEXT("Strike picture failed in %s"),Names[Round]);
         FPlatformMisc::RequestExitWithStatus(false,1);
