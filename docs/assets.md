@@ -95,7 +95,7 @@ The opening reads 274 independent 1152 × 648 JPEG frames at 24 fps from `CityFa
 
 A warhammer power strike burns for 1.17 seconds. During that time the painted scene goes to a render target instead of the screen, and [Stage.cpp](../Source/Undercast/Stage.cpp) shows it on a plane that Unreal can light. The room’s relief map and each sprite’s outline supply depth and normals. One light flashes at the contact and two follow the brighter sparks. The interface is drawn on top at full sharpness.
 
-Between strikes the game draws exactly as before and the lighting costs nothing. A miss raises the same dust with a third of the sparks and 40% of the light. Clearing the Counterweights awards the warhammer, so the lighting covers that room, the Confluence, the Pump Gallery and the practice room. `-StrikeTest` strikes and misses in each. It draws the frozen hit with and without the lights, and fails if a miss is as bright as a hit or if the idle picture moves by more than 2 of 255 in over 0.1% of pixels.
+Between strikes the game draws exactly as before and the lighting costs nothing. A miss raises the same dust with a third of the sparks and 40% of the light. Clearing the Counterweights awards the warhammer, so the lighting covers that room, the Confluence, the Pump Gallery and the practice room. `-StrikeTest` strikes and misses in each. It draws the frozen hit with and without the lights. It fails if the sparks, the dust or the light on Jack or the floor is missing, if a miss is nearly as bright as a hit, or if the idle picture moves by more than 2 of 255 in over 0.1% of pixels.
 
 ### Gameplay comparison
 

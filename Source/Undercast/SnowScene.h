@@ -88,7 +88,7 @@ public:
     void BeginPlay() override;
     void Tick(float Delta) override;
     void DrawHUD() override;
-    int Flying=0;
+    TArray<FVector2f> Flying;
     void DrawTexture(UTexture* Texture,float X,float Y,float W,float H,float U,float V,float DU,float DV,
                      FLinearColor Color=FLinearColor::White,EBlendMode Mode=BLEND_Translucent,float Scale=1,
                      bool ScalePosition=false,float Angle=0,FVector2D Pivot=FVector2D::ZeroVector);

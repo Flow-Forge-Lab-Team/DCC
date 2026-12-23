@@ -263,9 +263,12 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
     constexpr int Rooms=4, Length=230, Hit=12, Miss=120, Held=27;
     static const TCHAR* Names[]={TEXT("Practice"),TEXT("Counterweights"),TEXT("Confluence"),TEXT("Gallery")};
     static TArray<FColor> Stills[6];
-    static int Asked, Flying[6];
+    static TArray<FVector2f> Flying[6];
+    static FIntPoint Size;
+    static int Asked;
     if (!DrillStep) UGameViewportClient::OnScreenshotCaptured().AddLambda([](int32 W,int32 H,const TArray<FColor>& Pixels) {
         Stills[Asked]=Pixels;
+        Size={W,H};
         FImageUtils::SaveImageByExtension(*FPaths::SetExtension(FScreenshotRequest::GetFilename(),TEXT("png")),
             FImageView(Pixels.GetData(),W,H));
     });
@@ -301,15 +304,16 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
     if (Step==Miss) for (auto& E:Drill.Mobs) E.Life=0;
     const int Beat=Step-(Step<Miss ? Hit : Miss)-Held;
     Dt=Step<Hit || (Beat>=0 && Beat<3) ? 0 : 1./60;
+    Zoom=1;
     Keys={};
     Keys.Power=Step==Hit || Step==Miss;
     const bool Lit=Cast<AStage>(PC.GetViewTarget())!=nullptr;
-    const auto& H=Drill.Hammer;
-    if ((Step==Hit && Lit) || (Step==Hit+30 && !(Lit && H.Heavy && H.Landed)) || (Step==Miss-5 && Lit) ||
-        (Step==Miss+30 && !(Lit && H.Heavy && !H.Landed)) || (Step==Length-1 && Lit))
+    const auto& B=Drill.Hammer;
+    if ((Step==Hit && Lit) || (Step==Hit+30 && !(Lit && B.Heavy && B.Landed)) || (Step==Miss-5 && Lit) ||
+        (Step==Miss+30 && !(Lit && B.Heavy && !B.Landed)) || (Step==Length-1 && Lit))
     {
         UE_LOG(LogTemp,Error,TEXT("Strike failed in %s at step %d, lit %d heavy %d landed %d"),
-            Names[Room],Step,int(Lit),int(H.Heavy),int(H.Landed));
+            Names[Room],Step,int(Lit),int(B.Heavy),int(B.Landed));
         return FPlatformMisc::RequestExitWithStatus(false,1);
     }
     if (FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) return;
@@ -323,18 +327,42 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Strike%s%03d"),Names[Room],Step),false,false);
     }
     if (Step!=Length-1) return;
-    auto Count=[&](int Lit,int Dark,auto Test) {
+    int Drift=0;
+    for (int I=0; I<Stills[0].Num(); ++I)
+    {
+        const auto P=Stills[0][I], Q=Stills[1][I];
+        Drift+=FMath::Max3(std::abs(P.R-Q.R),std::abs(P.G-Q.G),std::abs(P.B-Q.B))>2;
+    }
+    const float S=std::min(Size.X/1672.f,Size.Y/941.f);
+    auto Patch=[&](int Still,Spillway::Point P) {
+        const int X=(Size.X-1672*S)/2+P.X*S, Y=(Size.Y-941*S)/2+P.Y*S;
         int Sum=0;
-        for (int I=0; I<Stills[Lit].Num(); ++I) Sum+=Test(Stills[Lit][I],Stills[Dark][I]);
-        return Sum;
+        for (int I=-12; I<=12; ++I) for (int J=-12; J<=12; ++J)
+        {
+            const auto C=Stills[Still][(Y+J)*Size.X+X+I];
+            Sum+=C.R+C.G+C.B;
+        }
+        return Sum/625;
     };
-    auto Glow=[](FColor A,FColor B){ return A.R+A.G+A.B-B.R-B.G-B.B>24; };
-    const int Drift=Count(0,1,[](FColor A,FColor B){
-        return FMath::Max3(std::abs(A.R-B.R),std::abs(A.G-B.G),std::abs(A.B-B.B))>2; });
-    const int Struck=Count(2,3,Glow), Missed=Count(4,5,Glow);
-    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, hit lights %d with %d sparks, miss lights %d with %d"),
-        Names[Room],Drift,Struck,Flying[3],Missed,Flying[5]);
-    if (Drift>Stills[0].Num()/1000 || Struck<20000 || !Missed || Missed>.8*Struck || !Flying[5] || Flying[5]>.5*Flying[3])
+    auto Drawn=[&](int Still) {
+        int Hot=0;
+        for (const auto P:Flying[Still])
+        {
+            const auto C=Stills[Still][FMath::Clamp(int(P.Y),0,Size.Y-1)*Size.X+FMath::Clamp(int(P.X),0,Size.X-1)];
+            Hot+=C.R>190 && C.R-C.B>45;
+        }
+        return Hot;
+    };
+    const auto Face=B.At();
+    auto Chest=Spillway::Along(B.Origin,B.Aim,34);
+    Chest.Y-=48;
+    const Spillway::Point Floor{Face.X+100,Face.Y};
+    auto Gain=[&](int Still,Spillway::Point P) { return Patch(Still,P)-Patch(Still+1,P); };
+    const int Jack=Gain(2,Chest), Deck=Gain(2,Floor), Dim=Gain(4,Floor), Dust=Patch(5,Face);
+    const int Struck=Flying[3].Num(), Missed=Flying[5].Num(), Seen=Drawn(5);
+    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, light %d on Jack, %d on the floor, %d after a miss, %d sparks, %d of %d after a miss, dust %d"),
+        Names[Room],Drift,Jack,Deck,Dim,Struck,Seen,Missed,Dust);
+    if (Drift>Stills[0].Num()/1000 || Jack<50 || Deck<50 || Dim<=0 || Dim>.75*Deck || 2*Missed>Struck || 2*Seen<=Missed || Dust<350)
     {
         UE_LOG(LogTemp,Error,TEXT("Strike picture failed in %s"),Names[Room]);
         FPlatformMisc::RequestExitWithStatus(false,1);
@@ -684,7 +712,11 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     };
     Blow(G.LastHammer);
     Blow(G.Hammer);
-    if (Staging) Flying=Embers.Num();
+    if (Staging)
+    {
+        Flying.Reset();
+        for (const auto& E:Embers) Flying.Add({X0+E.X*K,Y0+E.Y*K});
+    }
     Embers.Sort([](const Ember& A,const Ember& B){ return A.Foot.Y<B.Foot.Y; });
     int Lit=0;
     auto Fly=[&](double Until) {
