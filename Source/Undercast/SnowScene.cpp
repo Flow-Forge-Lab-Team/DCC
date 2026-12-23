@@ -643,18 +643,19 @@ void ASnowHUD::Tick(float Delta)
     const auto& G=P->Drill;
     FIntPoint Size=FIntPoint::ZeroValue;
     bool Fresh=false, Burning=false;
-    if (P->InDrill && !P->Menu)
+    if ((P->InDrill || P->InRoom || P->Night.Scene==FNight::Underworks) && !P->Menu)
     {
         if (!Set) Set=GetWorld()->SpawnActor<AStage>();
         static const TCHAR* Rooms[]={TEXT("RunIntake"),TEXT("RunNursery"),TEXT("RunScales"),TEXT("RunConfluence"),TEXT("GalleryCold")};
-        Fresh=Set->Load(G.StoryRoom ? Rooms[G.Zone] : TEXT("Spillway"));
-        Burning=G.Blow.Burning(G.Time) || G.LastBlow.Burning(G.Time);
+        const auto& Sump=P->InRoom ? P->Practice : P->Night.Encounter;
+        Fresh=P->InDrill ? Set->Load(G.StoryRoom ? Rooms[G.Zone] : TEXT("Spillway")) : Set->Load(TEXT("Sump"),{2400,1500},50);
+        Burning=P->InDrill ? G.Blow.Burning(G.Time) || G.LastBlow.Burning(G.Time) : Sump.Blow.Burning(Sump.Time);
         if (Fresh || Burning) PC->GetViewportSize(Size.X,Size.Y);
     }
     Staged=Size.X>0 && Size.Y>0;
     if (Set) Set->Show(*PC,Staged);
     if (!Staged) return;
-    const TGuardValue<TObjectPtr<UCanvas>> Screen(Canvas,Set->Open(Size,P->Zoom));
+    const TGuardValue<TObjectPtr<UCanvas>> Screen(Canvas,Set->Open(Size,Framing(*P,Size.X,Size.Y)));
     if (Fresh) for (int I=0; I<AStage::Flares; ++I) Set->Flare(I,FVector2f(Size)/2,50,FLinearColor::White,.001f,600);
     Staging=true;
     DrawHUD();
@@ -668,7 +669,7 @@ void ASnowHUD::DrawTexture(UTexture* Texture,float X,float Y,float W,float H,flo
 {
     if (!Shows()) return;
     Super::DrawTexture(Texture,X,Y,W,H,U,V,DU,DV,Color,Mode,Scale,ScalePosition,Angle,Pivot);
-    if (Staging && Texture!=Art[4]) Set->Cut(Texture,{X,Y},{W,H},FVector4f(U,V,DU,DV));
+    if (Staging && Texture!=Art[4]) Set->Cut(Texture,{X,Y},{W,H},FVector4f(U,V,DU,DV),Angle);
 }
 
 void ASnowHUD::DrawHUD()

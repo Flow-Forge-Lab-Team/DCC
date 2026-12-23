@@ -165,22 +165,7 @@ struct Spillway
         return P;
     }
     static Point Along(Point A,Point V,double D) { return {A.X+V.X*D,A.Y+V.Y*D*Depth}; }
-    // Visual only. The striking face on pose 32 is 97.4 forward and
-    // 2.1 to the side of the ground pivot, in both outfits.
-    struct PowerStrike
-    {
-        Point Origin, Aim;
-        double Since=0;
-        bool Heavy=false, Landed=false;
-        int Kind=3;
-        static constexpr double Burn=7/6.;
-        bool Burning(double Now) const { return Heavy && Now>=Since && Now<Since+Burn; }
-        Point At(double Forward=0,double Across=0) const
-        {
-            auto P=Along(Origin,Aim,97.4+Forward);
-            return Along(P,{Aim.Y,-Aim.X},2.1+Across);
-        }
-    } Blow, LastBlow;
+    PumpRoom::PowerStrike Blow, LastBlow;
     // Screen-space overlap is measured in the painting, without undoing
     // the camera tilt as we do for reach. Discard this layout every frame.
     struct Sightlines

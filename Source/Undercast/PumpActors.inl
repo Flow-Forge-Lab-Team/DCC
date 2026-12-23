@@ -133,7 +133,6 @@ auto DrawJack = [&]() {
         const float R=PumpRoom::Reach*(.65f+.35f*Blend);
         if (G.Impact>0 || G.Miss<=0)
         {
-            if (G.Power) Arc(JX,JY,76+125*Blend,0,2*PI,9,{1,.63,.15,1-Blend});
             Arc(JX,JY-55,R,A,1.35,Swing==PumpRoom::Active ? 10 : 6,{1,.48,.09,1-Blend});
             Arc(JX,JY-55,R-4,A+.25f,.85,4,{1,.92,.58,1-Blend});
         }
@@ -194,6 +193,7 @@ auto DrawEnemy = [&](const PumpRoom::Enemy& E) {
         Tilt+=10*Jolt*(E.Knock.X<0 ? -1 : 1);
         Piece(Maw ? 0 : 1,KX,KY+14-Bob,(Maw ? 130 : 108)*(1+.08f*Jolt),H*(1-.1f*Jolt),Right,Coat,Tilt);
         if (Fallen) return;
+        const TGuardValue<bool> Crisp(Interface,true);
         // Lift the gauge out of Jack's silhouette as a maw rushes through.
         float Bar=Y-H-25;
         if (FMath::Abs(X-JX)<84 && Bar>JY-198 && Bar<JY+14) Bar=JY-198;

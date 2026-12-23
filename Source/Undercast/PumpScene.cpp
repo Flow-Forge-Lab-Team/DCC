@@ -1,5 +1,7 @@
 #include "SnowScene.h"
 #include "PadLabels.h"
+#include "Stage.h"
+#include "CanvasItem.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -480,6 +482,19 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
     return true;
 }
 
+FVector3f ASnowHUD::Framing(const ASnowWalker& Walker,float Width,float Height)
+{
+    const float S=FMath::Min(Width/1672.f,Height/941.f);
+    if (Walker.InDrill && !Walker.Menu)
+    {
+        const float K=S*float(Walker.Zoom);
+        return {(Width-1672*S)/2+800*(S-K),(Height-941*S)/2+441*(S-K),K};
+    }
+    const float K=FMath::Max(S*float(Walker.Menu ? .77 : Walker.Zoom),FMath::Max(Width/2400.f,Height/1500.f));
+    return {FMath::Clamp(Width*.5f-K*float(Walker.Menu ? 1200 : Walker.FocusX),Width-2400*K,0.f),
+        FMath::Clamp(Height*.5f-K*float(Walker.Menu ? 600 : Walker.FocusY),Height-1500*K,0.f),K};
+}
+
 void ASnowHUD::DrawPump(const ASnowWalker& Walker)
 {
     constexpr int ShadowStride=51*4;
@@ -503,10 +518,8 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
     const double T=G.Time;
     const FLinearColor White=FLinearColor::White, Ink(.006,.005,.018,.96), Gold(1,.48,.11), Ice(.25,.94,1);
     const float Safe=FMath::Min(Canvas->SizeX/1672.f,Canvas->SizeY/941.f);
-    float S=FMath::Max(Safe*float(Menu ? .77 : Walker.Zoom),
-                       FMath::Max(Canvas->SizeX/2400.f,Canvas->SizeY/1500.f));
-    float X0=FMath::Clamp(Canvas->SizeX*.5f-S*float(Menu ? 1200 : Walker.FocusX),Canvas->SizeX-2400*S,0.f);
-    float Y0=FMath::Clamp(Canvas->SizeY*.5f-S*float(Menu ? 600 : Walker.FocusY),Canvas->SizeY-1500*S,0.f);
+    const auto Framed=Framing(Walker,Canvas->SizeX,Canvas->SizeY);
+    float S=Framed.Z, X0=Framed.X, Y0=Framed.Y;
     auto Tile=[&](int Index,float X,float Y,float W,float H,FLinearColor Color,
                   float U=0,float V=0,float DU=1,float DV=1,float Angle=0) {
         DrawTexture(Art[Index],X0+S*X,Y0+S*Y,S*W,S*H,U,V,DU,DV,Color,BLEND_Translucent,
@@ -592,6 +605,11 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
             }
         }
 #include "PumpActors.inl"
+        const float K=S;
+#include "StrikeFX.inl"
+        Ready(1);
+        Burst(G.Blow,1.8f);
+        Gather();
 
         for (const auto& D:G.Loot)
         {
@@ -615,7 +633,7 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
 
         // Sort every grounded sprite together. The cat crosses behind Jack
         // on the upper half of a pass, including when he is crouching.
-        enum Layer { Pump, Cache, Player, Duchess, Creature };
+        enum Layer { Pump, Cache, Player, Duchess, Creature, Blast };
         struct Item { double Feet; Layer Kind; int Id; };
         TArray<Item,TInlineAllocator<16>> Order;
         for (int J=0;J<3;++J) Order.Add(Item{G.Pumps[J].Y,Pump,J});
@@ -624,22 +642,28 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         Order.Add(Item{G.Jack.Y,Player,0});
         for (int J=0;J<int(G.Enemies.size());++J)
             if (G.Enemies[J].HP || G.Enemies[J].Flash) Order.Add(Item{G.Enemies[J].Pos.Y,Creature,J});
+        if (Staging) Order.Add(Item{G.Blow.At().Y,Blast,0});
         // Equal feet resolve by layer, then index, so a crowd never flickers.
         Order.Sort([](const Item& A,const Item& B){
             if (A.Feet!=B.Feet) return A.Feet<B.Feet;
             return A.Kind!=B.Kind ? A.Kind<B.Kind : A.Id<B.Id;
         });
+        auto Stand=[&](PumpRoom::Point P) { if (Staging) Set->Ground({X0+float(P.X)*K,Y0+float(P.Y)*K}); };
         for (auto It:Order)
         {
+            Fly(It.Feet);
             switch (It.Kind)
             {
-                case Pump: DrawPumpBase(It.Id); break;
-                case Cache: Chest(); break;
-                case Player: DrawJack(); break;
-                case Duchess: DrawCat(); break;
-                case Creature: DrawEnemy(G.Enemies[It.Id]); break;
+                case Pump: Stand(G.Pumps[It.Id]); DrawPumpBase(It.Id); break;
+                case Cache: Stand(G.Chest); Chest(); break;
+                case Player: Stand(G.Jack); DrawJack(); break;
+                case Duchess: Stand(G.Cat); DrawCat(); break;
+                case Creature: Stand(G.Enemies[It.Id].Pos); DrawEnemy(G.Enemies[It.Id]); break;
+                case Blast: Set->Release(); Billow(G.Blow); break;
             }
         }
+        Fly(1e6);
+        if (Staging) Set->Release();
     }
     else
     {
@@ -647,6 +671,7 @@ void ASnowHUD::DrawPump(const ASnowWalker& Walker)
         Chest();
     }
 
+    Interface=true;
     S=Safe;
     X0=(Canvas->SizeX-1672*S)/2;
     Y0=(Canvas->SizeY-941*S)/2;

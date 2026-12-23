@@ -55,6 +55,24 @@ struct PumpRoom
         double Windup() const { return Type==Cindermaw ? .92 : 1.26; }
     };
     struct Drop { Point Pos; bool Tonic=false, Active=false; };
+    // Visual only. In the later rooms the striking face on pose 32 is 97.4
+    // forward and 2.1 to the side of the ground pivot, in both outfits.
+    struct PowerStrike
+    {
+        Point Origin, Aim;
+        double Since=0;
+        bool Heavy=false, Landed=false;
+        int Kind=3;
+        double Out=97.4, Side=2.1, Floor=.588;
+        static constexpr double Burn=7/6.;
+        bool Burning(double Now) const { return Heavy && Now>=Since && Now<Since+Burn; }
+        Point At(double Forward=0,double Across=0) const
+        {
+            Forward+=Out;
+            Across+=Side;
+            return {Origin.X+Aim.X*Forward+Aim.Y*Across,Origin.Y+(Aim.Y*Forward-Aim.X*Across)*Floor};
+        }
+    } Blow;
 
     Outcome State=Playing;
     Point Jack{1200,690}, Cat{1090,715};
@@ -179,6 +197,7 @@ struct PumpRoom
     {
         if (I.Retry) { *this=Story ? FirstFloor() : PumpRoom(Run+1); return; }
         if (!(Dt > 0.0) || !std::isfinite(Dt)) return;
+        if (State!=Playing) Blow.Since-=Dt;
         if (State==Arrival)
         {
             if (I.Use) State=Playing;
@@ -343,6 +362,7 @@ private:
             {
                 Point Forward{std::cos(Aim),std::sin(Aim)};
                 bool Landed=false;
+                double Near=Reach;
                 constexpr double ReachSq=Reach*Reach;
                 for (int J=0;J<ActiveCount;++J)
                 {
@@ -356,6 +376,7 @@ private:
                     const Point Away=Unit(To);
                     E.Knock=LengthSq(Away)>0 ? Away : Forward;
                     E.Recoil=RecoilTime;
+                    Near=std::min(Near,std::sqrt(TSq));
                     Landed=true;
                     E.HP=std::max(0,E.HP-(Power ? 2 : 1));
                     if (!E.HP)
@@ -368,6 +389,7 @@ private:
                 }
                 Impact=Landed ? ImpactTime : 0;
                 Miss=Landed ? 0 : ImpactTime;
+                if (Power) Blow={Jack,Forward,Time,true,Landed,1,Landed ? std::max(72.,Near+8) : 72,0,Depth};
                 if (Story && Landed && !Alive()) State=Won;
             }
             Strike=std::max(0.,Strike-StepTime);

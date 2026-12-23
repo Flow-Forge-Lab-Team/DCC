@@ -112,10 +112,34 @@ static void strikes()
     assert(heavy.Power && heavy.StrikeBeat()==R::Windup && target.HP==3);
     heavy.Advance(.13,{});
     assert(heavy.StrikeBeat()==R::Active && target.HP==1 && target.Recoil);
+    const auto blow=heavy.Blow;
+    assert(blow.Heavy && blow.Landed && blow.Burning(heavy.Time) && !blow.Burning(heavy.Time+blow.Burn));
+    assert(std::abs(R::Gap(heavy.Jack,blow.At())-123)<1.e-6);
     heavy.Advance(.05,{0,1,false,true});
     assert(!heavy.Strike && heavy.Dodge);
     heavy.Advance(.5,{});
     assert(!heavy.Dodge && !heavy.Strike && target.HP==1);
+    target.Pos=R::Offset(heavy.Jack,{1,0},100);
+    heavy.Advance(.3,{0,0,true});
+    assert(!target.HP && heavy.Blow.Since==blow.Since && heavy.Blow.Burning(heavy.Time));
+
+    auto wide=frozen();
+    for (auto& e:wide.Enemies) e.HP=0;
+    assert(!wide.Blow.Burning(wide.Time));
+    wide.Advance(.3,{0,0,false,false,false,false,false,true});
+    assert(wide.Blow.Burning(wide.Time) && !wide.Blow.Landed);
+    assert(std::abs(R::Gap(wide.Jack,wide.Blow.At())-72)<1.e-6);
+
+    auto last=R::FirstFloor();
+    last.State=R::Playing;
+    for (auto& e:last.Enemies) e.HP=0;
+    last.Enemies[0].HP=1;
+    last.Enemies[0].Pos=R::Offset(last.Jack,{1,0},100);
+    last.Advance(.3,{0,0,false,false,false,false,false,true});
+    assert(last.State==R::Won && last.Blow.Landed && last.Blow.Burning(last.Time));
+    const double won=last.Time;
+    last.Advance(R::PowerStrike::Burn,{});
+    assert(last.Time==won && !last.Blow.Burning(last.Time));
     // The nearer creature in front takes the blow; one behind Jack, also in
     // reach, is outside the cone and shows no reaction.
     R room=frozen();
