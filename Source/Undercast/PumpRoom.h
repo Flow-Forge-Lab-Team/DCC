@@ -362,8 +362,9 @@ private:
             {
                 Point Forward{std::cos(Aim),std::sin(Aim)};
                 bool Landed=false;
-                double Near=Reach;
                 constexpr double ReachSq=Reach*Reach;
+                double Near=ReachSq;
+                Point Contact=Jack;
                 for (int J=0;J<ActiveCount;++J)
                 {
                     auto& E=Enemies[J];
@@ -376,7 +377,7 @@ private:
                     const Point Away=Unit(To);
                     E.Knock=LengthSq(Away)>0 ? Away : Forward;
                     E.Recoil=RecoilTime;
-                    Near=std::min(Near,std::sqrt(TSq));
+                    if (TSq<=Near) { Near=TSq; Contact=E.Pos; }
                     Landed=true;
                     E.HP=std::max(0,E.HP-(Power ? 2 : 1));
                     if (!E.HP)
@@ -389,7 +390,7 @@ private:
                 }
                 Impact=Landed ? ImpactTime : 0;
                 Miss=Landed ? 0 : ImpactTime;
-                if (Power) Blow={Jack,Forward,Time,true,Landed,1,Landed ? std::max(72.,Near+8) : 72,0,Depth};
+                if (Power) Blow={Contact,Forward,Time,true,Landed,1,Landed ? 0. : 72.,0,Depth};
                 if (Story && Landed && !Alive()) State=Won;
             }
             Strike=std::max(0.,Strike-StepTime);

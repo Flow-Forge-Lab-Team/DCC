@@ -263,11 +263,15 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
     constexpr int Rounds=11, Length=230, Hit=12, Miss=120;
     static const TCHAR* Names[]={TEXT("PracticeSword"),TEXT("PracticeMace"),TEXT("PracticeGreatsword"),TEXT("PracticeHammer"),
         TEXT("IntakeSword"),TEXT("NurseryMace"),TEXT("ScalesGreatsword"),TEXT("ScalesHammer"),TEXT("ConfluenceHammer"),TEXT("GalleryHammer"),TEXT("SumpFist")};
-    static const int Zones[]={-1,-1,-1,-1,0,1,2,2,3,4,-2}, Weapons[]={0,1,2,3,0,1,2,3,3,3,1}, Widths[]={17,29,60,42,17,29,60,42,42,42,23};
+    static const int Zones[]={-1,-1,-1,-1,0,1,2,2,3,4,-2}, Weapons[]={0,1,2,3,0,1,2,3,3,3,1}, Widths[]={17,29,60,42,17,29,60,42,42,42,23},
+        Backs[]={180,130,50,110,100,15,70,130,25,90,110};
     static TArray<FColor> Stills[6];
     static TArray<FVector2f> Flying[6];
     static FIntPoint Size;
-    static int Asked;
+    static int Asked, Mob;
+    static PumpRoom::PowerStrike Landed;
+    static PumpRoom::Point Stood, Target;
+    static FVector3f Framed;
     if (!DrillStep) UGameViewportClient::OnScreenshotCaptured().AddLambda([](int32 W,int32 H,const TArray<FColor>& Pixels) {
         Stills[Asked]=Pixels;
         Size={W,H};
@@ -303,7 +307,8 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         Drill.Hidden=Drill.Live=true;
         Drill.Jack.At={700,560};
         Drill.Jack.Look={.8,.6};
-        Drill.Mobs[Drill.Mobs[1].Life ? 1 : 0].At=Spillway::Along(Drill.Jack.At,Drill.Jack.Look,90);
+        Mob=Drill.Mobs[1].Life ? 1 : 0;
+        Drill.Mobs[Mob].At=Spillway::Along(Drill.Jack.At,Drill.Jack.Look,90);
         if (Sump)
         {
             InDrill=false;
@@ -314,8 +319,7 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
             FocusY=Practice.Jack.Y-42;
         }
     }
-    const bool Timed=FParse::Param(FCommandLine::Get(),TEXT("RealTime"));
-    if (Step==1 && !Timed) B={{-9000,-9000},{0,1},Sump ? Practice.Time : Drill.Time,true,false,Weapon};
+    if (Step==1 && !FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) B={{-9000,-9000},{0,1},Sump ? Practice.Time : Drill.Time,true,false,Weapon};
     if (Step==10) B={};
     if (Step==Miss)
     {
@@ -326,7 +330,9 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
     Dt=Step<Hit || (Beat>=0 && Beat<3) ? 0 : 1./60;
     Zoom=1;
     Keys={};
-    Keys.Power=Step==Hit || Step==Miss;
+    const bool Timed=FParse::Param(FCommandLine::Get(),TEXT("RealTime"));
+    Keys.Power=Step==Hit || Step==Miss || (Timed && Step>Hit && (Step-Hit)%45==0);
+    if (Timed) return;
     const bool Lit=Cast<AStage>(PC.GetViewTarget())!=nullptr;
     if ((Step==Hit && Lit) || (Step==Hit+30 && !(Lit && B.Heavy && B.Landed && B.Kind==Weapon)) || (Step==Miss-5 && Lit) ||
         (Step==Miss+30 && !(Lit && B.Heavy && !B.Landed)) || (Step==Length-1 && Lit))
@@ -335,7 +341,6 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
             Names[Round],Step,int(Lit),int(B.Heavy),int(B.Landed));
         return FPlatformMisc::RequestExitWithStatus(false,1);
     }
-    if (Timed) return;
     if (Beat==1 || Beat==3)
         IConsoleManager::Get().FindConsoleVariable(TEXT("ShowFlag.PointLights"))->Set(Beat==1 ? 0 : 2);
     const int Steps[]={9,11,Hit+Held,Hit+Held+2,Miss+Held,Miss+Held+2};
@@ -344,6 +349,13 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         Asked=I;
         Flying[I]=Cast<ASnowHUD>(PC.GetHUD())->Flying;
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Strike%s%03d"),Names[Round],Step),false,false);
+    }
+    if (Step==Hit+Held)
+    {
+        Landed=B;
+        Stood=Sump ? Practice.Jack : Drill.Jack.At;
+        Target=Sump ? Practice.Enemies[0].Pos : Drill.Mobs[Mob].At;
+        Framed=ASnowHUD::Framing(*this,Size.X,Size.Y);
     }
     if (Step!=Length-1) return;
     int Drift=0;
@@ -358,7 +370,6 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
             Glow[J]+=Bright.R+Bright.G+Bright.B-Dark.R-Dark.G-Dark.B;
         }
     }
-    const auto Framed=ASnowHUD::Framing(*this,Size.X,Size.Y);
     auto Patch=[&](int Still,Spillway::Point P) {
         const int X=Framed.X+P.X*Framed.Z, Y=Framed.Y+P.Y*Framed.Z;
         int Sum=0;
@@ -378,12 +389,10 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         }
         return Hot;
     };
-    const auto Face=B.At();
-    auto Chest=B.At(34-B.Out,-B.Side);
-    Chest.Y-=48;
-    const Spillway::Point Floor{Face.X+100,Face.Y};
+    const auto Face=Landed.At();
+    const Spillway::Point Chest{Stood.X+34*Landed.Aim.X,Stood.Y+34*Landed.Aim.Y*Landed.Floor-48}, Floor{Face.X+100,Face.Y}, Back{Target.X,Target.Y-40};
     auto Gain=[&](int Still,Spillway::Point P) { return Patch(Still,P)-Patch(Still+1,P); };
-    const int Jack=Gain(2,Chest), Deck=Gain(2,Floor), Dim=100*Glow[1]/std::max<int64>(1,Glow[0]), Dust=Patch(5,B.At(Weapon==2 ? 29 : 0));
+    const int Jack=Gain(2,Chest), Beast=Gain(2,Back), Deck=Gain(2,Floor), Dim=100*Glow[1]/std::max<int64>(1,Glow[0]), Dust=Patch(5,B.At(Weapon==2 ? 29 : 0));
     const int Struck=Flying[3].Num(), Missed=Flying[5].Num(), Hot=Drawn(3), Seen=Drawn(5);
     double Sum=0, Squares=0;
     for (const auto P:Flying[3])
@@ -393,9 +402,9 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         Squares+=Side*Side;
     }
     const int Count=std::max(1,Struck), Wide=std::sqrt(Squares/Count-FMath::Square(Sum/Count));
-    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, light %d on Jack, %d on the floor, %d%% after a miss, %d of %d sparks, %d of %d after a miss, %d wide, dust %d"),
-        Names[Round],Drift,Jack,Deck,Dim,Hot,Struck,Seen,Missed,Wide,Dust);
-    if (Drift>Stills[0].Num()/1000 || Jack<50 || Deck<30 || Dim<=0 || Dim>75 || 2*Missed>Struck || 5*Seen<=2*Missed || Hot<=Seen || (Weapon && Dust<350) ||
+    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, light %d on Jack, %d on the creature, %d on the floor, %d%% after a miss, %d of %d sparks, %d of %d after a miss, %d wide, dust %d"),
+        Names[Round],Drift,Jack,Beast,Deck,Dim,Hot,Struck,Seen,Missed,Wide,Dust);
+    if (Drift>Stills[0].Num()/1000 || Jack<50 || Beast<Backs[Round] || Deck<30 || Dim<=0 || Dim>75 || 2*Missed>Struck || 5*Seen<=2*Missed || Hot<=Seen || (Weapon && Dust<350) ||
         std::abs(Wide-Widths[Round])>5)
     {
         UE_LOG(LogTemp,Error,TEXT("Strike picture failed in %s"),Names[Round]);

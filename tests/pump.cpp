@@ -114,7 +114,7 @@ static void strikes()
     assert(heavy.StrikeBeat()==R::Active && target.HP==1 && target.Recoil);
     const auto blow=heavy.Blow;
     assert(blow.Heavy && blow.Landed && blow.Burning(heavy.Time) && !blow.Burning(heavy.Time+blow.Burn));
-    assert(std::abs(R::Gap(heavy.Jack,blow.At())-123)<1.e-6);
+    assert(!R::Gap(target.Pos,blow.At()));
     heavy.Advance(.05,{0,1,false,true});
     assert(!heavy.Strike && heavy.Dodge);
     heavy.Advance(.5,{});
@@ -122,6 +122,15 @@ static void strikes()
     target.Pos=R::Offset(heavy.Jack,{1,0},100);
     heavy.Advance(.3,{0,0,true});
     assert(!target.HP && heavy.Blow.Since==blow.Since && heavy.Blow.Burning(heavy.Time));
+
+    auto close=frozen();
+    close.Enemies[0].Pos=R::Offset(close.Jack,{1,0},40);
+    close.Enemies[1].Pos=R::Offset(close.Jack,{1,0},120);
+    close.Advance(.02,{0,0,false,false,false,false,false,true});
+    close.Enemies[0].Pos=R::Offset(close.Jack,{-1,0},30);
+    close.Advance(.28,{});
+    assert(close.Enemies[0].Recoil && close.Enemies[1].Recoil && close.Blow.Aim.X>.99);
+    assert(!R::Gap(close.Enemies[0].Pos,close.Blow.At()));
 
     auto wide=frozen();
     for (auto& e:wide.Enemies) e.HP=0;
