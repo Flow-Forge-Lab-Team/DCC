@@ -58,6 +58,7 @@ private:
     void DrillTick(APlayerController& PC,double Dt,QuietNight::Input Keys);
 #if !UE_BUILD_SHIPPING
     void DrillTest(APlayerController& PC);
+    void StrikeTest(APlayerController& PC,QuietNight::Input& Keys,double& Dt);
     int GalleryStep=0, Journey=0;
     void GalleryTest(APlayerController& PC, QuietNight::Input& Keys);
     int DrillStep=0;
@@ -83,9 +84,25 @@ class ASnowHUD : public AHUD
 {
     GENERATED_BODY()
 public:
+    ASnowHUD();
     void BeginPlay() override;
+    void Tick(float Delta) override;
     void DrawHUD() override;
+    TArray<FVector2f> Flying;
+    void DrawTexture(UTexture* Texture,float X,float Y,float W,float H,float U,float V,float DU,float DV,
+                     FLinearColor Color=FLinearColor::White,EBlendMode Mode=BLEND_Translucent,float Scale=1,
+                     bool ScalePosition=false,float Angle=0,FVector2D Pivot=FVector2D::ZeroVector);
+    void DrawRect(FLinearColor Color,float X,float Y,float W,float H) { if (Shows()) Super::DrawRect(Color,X,Y,W,H); }
+    void DrawLine(float X,float Y,float ToX,float ToY,FLinearColor Color,float Width=0)
+        { if (Shows()) Super::DrawLine(X,Y,ToX,ToY,Color,Width); }
+    void DrawText(const FString& Text,FLinearColor Color,float X,float Y,UFont* Font=nullptr,float Scale=1)
+        { if (Shows()) Super::DrawText(Text,Color,X,Y,Font,Scale); }
 private:
+    bool Shows() const { return !Staged || Staging!=Interface; }
+    UPROPERTY() TObjectPtr<class AStage> Set;
+    UPROPERTY() TObjectPtr<UTexture2D> StrikeDust;
+    TArray<FFloat16> Sparks;
+    bool Staged=false, Staging=false, Interface=false;
     void DrawPump(const ASnowWalker& Walker);
     void DrawDrill(const ASnowWalker& Walker);
     TArray<uint8> TurnFrames, HeavyFrames;

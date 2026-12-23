@@ -37,7 +37,8 @@ def shader(code, inputs, output, y=0):
     node = expression(ue.MaterialExpressionCustom, -400, y, code=code, output_type=output,
                       inputs=pins)
     for name, source in inputs.items():
-        if not graph.connect_material_expressions(source, "", node, name):
+        source, output_pin = source if isinstance(source, tuple) else (source, "")
+        if not graph.connect_material_expressions(source, output_pin, node, name):
             raise RuntimeError(f"Missing shader input {name}")
     return node
 
@@ -593,3 +594,134 @@ def paw(name, duration, weight, spacing, scrape, seed):
 paw("PawTap", .14, .95, .013, .38, 614)
 paw("PawSwipe", .16, .78, .041, .92, 1978)
 paw("PawAccent", .19, 1.42, .026, .77, 913)
+
+
+def slot(name, y):
+    return expression(ue.MaterialExpressionTextureObjectParameter, -900, y, parameter_name=name,
+                      texture=blank, sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_COLOR)
+
+
+def setting(name, y, value):
+    return expression(ue.MaterialExpressionVectorParameter, -900, y, parameter_name=name,
+                      default_value=ue.LinearColor(*value)), "RGBA"
+
+
+def attach(node, name):
+    if not graph.connect_material_expressions(node, "", output, name):
+        raise RuntimeError(f"Missing stage input {name}")
+
+
+blank = ue.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+surface = material("M_Stage")
+surface.set_editor_property("tangent_space_normal", False)
+surface.set_editor_property("pixel_depth_offset_mode", ue.PixelDepthOffsetMode.PDOM_LEGACY)
+surface.set_editor_property("two_sided", True)
+surface.set_editor_property("use_material_attributes", True)
+output = expression(ue.MaterialExpressionMakeMaterialAttributes, 0, 0)
+connect(output, prop.MP_MATERIAL_ATTRIBUTES)
+stage = dict(
+    UV=expression(ue.MaterialExpressionTextureCoordinate, -900, -200),
+    Paint=slot("Paint", 0), Shape=slot("Shape", 200), Body=slot("Body", 400),
+    Surface=slot("Surface", 600), Depth=slot("Depth", 800),
+    Frame=setting("Frame", 1000, (0, 0, 1, 1)), Pixels=setting("Pixels", 1150, (1672, 941, 1.02, .7)))
+look = """
+float2 view = (UV-.5)*Pixels.z+.5;
+float2 art = (view-Frame.xy)/Frame.zw;
+float inside = all(art>0) && all(art<1);
+int3 texel = int3(clamp(view*Pixels.xy,0,Pixels.xy-1),0);
+float4 shape = Shape.Load(texel);
+float figure = shape.z>.2;
+float relief = Texture2DSampleLevel(Depth,DepthSampler,art,0).r-.5;
+if (figure) relief = min(relief,shape.z-1);
+"""
+share = """
+light = light<=.04045 ? light/12.92 : pow(max(0,light+.055)/1.055,2.4);
+float glow = smoothstep(.42,.95,max(light.r,max(light.g,light.b)));
+float3 albedo = min(light*(figure ? 3.52 : 1.6),.82)*(1-glow);
+"""
+picture = look + "float3 light = Paint.Load(texel).rgb*inside;" + share
+attach(shader(picture + "return albedo;", stage, types.CMOT_FLOAT3), "BaseColor")
+attach(shader(picture + "return light;", stage, types.CMOT_FLOAT3, 200), "EmissiveColor")
+attach(shader(look + """
+float2 n = Texture2DSampleLevel(Surface,SurfaceSampler,art,0).rg*2-1;
+if (figure) n = Body.Load(texel).rg*2-1;
+n *= inside;
+float toward = sqrt(saturate(1-dot(n,n)));
+float2 tilt;
+sincos(Pixels.w,tilt.x,tilt.y);
+return normalize(float3(tilt.x*n.y-tilt.y*toward,n.x,tilt.y*n.y+tilt.x*toward));
+""", stage, types.CMOT_FLOAT3, 400), "Normal")
+attach(shader(look + """
+float rough = Texture2DSampleLevel(Surface,SurfaceSampler,art,0).b;
+return lerp(1,figure ? .74 : rough,inside);
+""", stage, types.CMOT_FLOAT1, 600), "Roughness")
+attach(shader(picture + """
+float body = smoothstep(.001,.04,dot(light,float3(.3,.6,.1)));
+return (figure ? .22 : .5)*body*inside;
+""", stage, types.CMOT_FLOAT1, 800), "Specular")
+attach(shader(look + "return max(0,1200+relief*2400);", stage, types.CMOT_FLOAT1, 1000),
+        "PixelDepthOffset")
+save()
+
+surface = material("M_Cutout")
+surface.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
+surface.set_editor_property("use_translucency_vertex_fog", False)
+surface.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
+cutout = dict(
+    UV=expression(ue.MaterialExpressionTextureCoordinate, -900, -200), Sheet=slot("Sheet", 0),
+    Cell=setting("Cell", 200, (0, 0, 1, 1)), Rise=setting("Rise", 350, (0, 1, 0, 0)),
+    Step=setting("Step", 500, (.001, .001, 0, 0)),
+    Pass=expression(ue.MaterialExpressionScalarParameter, -900, 650, parameter_name="Pass"))
+connect(shader("""
+if (Pass<.5) {
+    float height = Rise.x-Rise.y*(UV.y-Cell.y)/Cell.w;
+    float relief = height>0 ? -height*Rise.w : height/2400.;
+    return float3(0,0,1+Rise.z+relief-.001);
+}
+float2 low = min(Cell.xy,Cell.xy+Cell.zw), high = max(Cell.xy,Cell.xy+Cell.zw);
+float2 lean = 0;
+for (int ring=0; ring<3; ++ring)
+    for (int i=0; i<12; ++i) {
+        float2 way;
+        sincos(i*.523599+ring*.26,way.y,way.x);
+        float2 at = UV+way*Step.xy*(3+ring*ring*5+ring*4);
+        float solid = all(at>low) && all(at<high) ? Texture2DSampleLevel(Sheet,SheetSampler,at,0).a : 0;
+        lean += way*(1-solid)*(ring==0 ? .45 : .8);
+    }
+float2 n = lean/6*float2(1,-1);
+n /= max(1,length(n)/.93);
+return float3(.5+.5*n,1);
+""", cutout, types.CMOT_FLOAT3), prop.MP_EMISSIVE_COLOR)
+connect(shader("return step(.45,Texture2DSampleLevel(Sheet,SheetSampler,UV,0).a);", cutout,
+               types.CMOT_FLOAT1, 400), prop.MP_OPACITY)
+save()
+
+surface = material("M_Film")
+surface.set_editor_property("material_domain", ue.MaterialDomain.MD_POST_PROCESS)
+surface.set_editor_property("blendable_location", ue.BlendableLocation.BL_REPLACING_TONEMAPPER)
+scene, bloom = [expression(ue.MaterialExpressionSceneTexture, -900, 200*i, scene_texture_id=source)
+                for i, source in enumerate((ue.SceneTextureId.PPI_POST_PROCESS_INPUT0,
+                                            ue.SceneTextureId.PPI_POST_PROCESS_INPUT2))]
+film = dict(Scene=(scene, "Color"), Bloom=(bloom, "Color"), Paint=slot("Paint", 400), Shape=slot("Shape", 600))
+connect(shader("""
+int2 size = int2(GetSceneTextureViewSize(14).xy), pixel = min(int2(GetViewportUV(Parameters)*size),size-1);
+float here = Shape.Load(int3(pixel,0)).z;
+float3 gained = 0, taken = 0, base = 0, tint = 0;
+for (int y=-2; y<=2; ++y)
+    for (int x=-2; x<=2; ++x) {
+        if ((x+y)&1) continue;
+        int2 at = clamp(pixel+int2(x,y),0,size-1);
+        float mark = Shape.Load(int3(at,0)).z;
+        if (abs(mark-here)>.02) continue;
+        bool figure = mark>.2;
+        float3 light = Paint.Load(int3(at,0)).rgb;
+""" + share + """
+        gained += SceneTextureLookup(ViewportUVToSceneTextureUV((at+.5)/size,14),14,false).rgb-light;
+        taken += albedo;
+        if (!x && !y) { base = light; tint = albedo; }
+    }
+float3 added = tint*max(0,gained)/max(taken,1e-4)+Bloom.rgb, room = max(1e-3,1-base);
+float3 c = base+room*(1-exp(-added/room));
+return c<=.0031308 ? c*12.92 : 1.055*pow(c,1/2.4)-.055;
+""", film, types.CMOT_FLOAT3), prop.MP_EMISSIVE_COLOR)
+save()

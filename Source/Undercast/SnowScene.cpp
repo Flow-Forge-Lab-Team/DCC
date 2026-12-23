@@ -1,5 +1,6 @@
 #include "SnowScene.h"
 #include "PadLabels.h"
+#include "Stage.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -628,9 +629,52 @@ UTexture2D* ASnowHUD::CityImage(int Frame)
     return CityTexture;
 }
 
+ASnowHUD::ASnowHUD()
+{
+    PrimaryActorTick.TickGroup=TG_PostPhysics;
+}
+
+void ASnowHUD::Tick(float Delta)
+{
+    Super::Tick(Delta);
+    auto* P=Cast<ASnowWalker>(GetOwningPawn());
+    auto* PC=GetOwningPlayerController();
+    if (!P || !PC) return;
+    const auto& G=P->Drill;
+    FIntPoint Size=FIntPoint::ZeroValue;
+    bool Fresh=false, Burning=false;
+    if (P->InDrill && !P->Menu && G.Unlocked>3)
+    {
+        if (!Set) Set=GetWorld()->SpawnActor<AStage>();
+        Fresh=Set->Load(!G.StoryRoom ? TEXT("Spillway") : G.Zone==G.Scales ? TEXT("RunScales") :
+            G.Zone==G.Confluence ? TEXT("RunConfluence") : TEXT("GalleryCold"));
+        Burning=G.Hammer.Burning(G.Time) || G.LastHammer.Burning(G.Time);
+        if (Fresh || Burning) PC->GetViewportSize(Size.X,Size.Y);
+    }
+    Staged=Size.X>0 && Size.Y>0;
+    if (Set) Set->Show(*PC,Staged);
+    if (!Staged) return;
+    const TGuardValue<TObjectPtr<UCanvas>> Screen(Canvas,Set->Open(Size,P->Zoom));
+    if (Fresh) for (int I=0; I<AStage::Flares; ++I) Set->Flare(I,FVector2f(Size)/2,50,FLinearColor::White,.001f,600);
+    Staging=true;
+    DrawHUD();
+    Staging=false;
+    Set->Close();
+    Staged=Burning;
+}
+
+void ASnowHUD::DrawTexture(UTexture* Texture,float X,float Y,float W,float H,float U,float V,float DU,float DV,
+                          FLinearColor Color,EBlendMode Mode,float Scale,bool ScalePosition,float Angle,FVector2D Pivot)
+{
+    if (!Shows()) return;
+    Super::DrawTexture(Texture,X,Y,W,H,U,V,DU,DV,Color,Mode,Scale,ScalePosition,Angle,Pivot);
+    if (Staging && Texture!=Art[4]) Set->Cut(Texture,{X,Y},{W,H},FVector4f(U,V,DU,DV));
+}
+
 void ASnowHUD::DrawHUD()
 {
-    Super::DrawHUD();
+    if (!Staging) Super::DrawHUD();
+    Interface=false;
     auto* P = Cast<ASnowWalker>(GetOwningPawn());
     if (!P || !Canvas || Art.Num() < 19 || !Hall || !Clerk) return;
     if (CityTexture && P->Night.CityFrame()<0)

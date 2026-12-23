@@ -33,6 +33,8 @@ Add a row when selecting a source. Include approved concept references, audio an
 | Opening and room voices | Original Qwen cast, mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit, revision f90d617, MLX Audio 0.6.11 | Original script and locally synthesized performances | Art/Voices/VC*.wav and CastLines.h, 24 kHz mono PCM | Apartment/Surfaces, one spoken line at a time | $0, offline | Restore the 118 WAVs from Git and run scripts/mac --test. The 17 earlier takes are unchanged. For the 101 additions, local Qwen3-TTS-12Hz-1.7B-Base-8bit (mlx-community, e7dd058) used original synthetic cast references and four new VoiceDesign supporting roles. No runtime model or network access. The short rescue prompts can cut off as the player advances. Menus, objectives and item descriptions remain text only. |
 | Opening · skyline and rail collapse | Local Blender rigid bodies with projected opening paintings, procedural dust and locally synthesized stereo sound | Project work | Art/Rescue/CityFall.bin and Art/Apartment/CityFall.wav | Cast/Rescue and Apartment/Surfaces | Offline | Restore both files from Git and package normally. |
 | Warhammer · power strike | [Kimodo SOMA RP 1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) motion with hand and foot constraints, retargeted locally with two-hand grip and ground correction | Project character and equipment, NVIDIA model used offline | Art/Rescue/Heavy.bin, HeavyJacket.png and HeavyOilskin.png | Cast/Rescue | Existing Colab credits | Restore the shared index with all eight power sheets. |
+| Warhammer · lit burst | Smoke, ejecta and spark simulation, 256 × 256 × 128 cells in PyTorch | Project work | Art/Rescue/Strike.png, 200 cells of 320 × 240, and Strike.bin, 260 sparks × 70 steps of four 16-bit floats | Cast/Rescue, drawn by SpillwayScene.cpp and lit by Stage.cpp | Local run, about 25 s on the development Mac | Restore both files from Git together. They share one clock. |
+| Underworks · relief for strike light | Depth estimated offline with [DA3MONO-LARGE](https://huggingface.co/depth-anything/DA3MONO-LARGE), revision f465978, then fitted to the 36° floor by [relief.py](../scripts/relief.py) | Apache-2.0 model, project paintings | Art/Rescue/Relief, one 16-bit depth and one normal and roughness map per room | Cast/Rescue/Relief | Local run. The floor fits its plane within 6 cm | Restore from Git. Bake again after repainting a room. |
 | Sword, mace and greatsword · power strikes | Kimodo SOMA RP with numeric constraints, project rig and local grip correction | Same offline model as the hammer, project characters | Art/Rescue/Power*.png and Heavy.bin | Cast/Rescue | Existing Colab credits shared with the two effects below | Restore all four weapons together. |
 | Custodian · stamp | Simulated exhaust, dust, debris and sparks | Project work | Art/Rescue/PressSteam.png | Cast/Rescue | Same run | Restore with the stamp clocks and furnace draw. |
 | Intake · valve release | Shallow-water simulation, ballistic spray and local foam composite | Project work | Art/Rescue/Undertow.png and Current.png | Cast/Rescue | Same run | Restore both sheets with the lane projection. |
@@ -89,6 +91,12 @@ The two beds release spores 1.7 and 5.8 seconds into a ten-second cycle. `BedSpo
 
 The opening reads 274 independent 1152 × 648 JPEG frames at 24 fps from `CityFall.bin`. The first 275 little-endian 32-bit values give byte offsets from the end of the directory, including the final end offset. The score starts with the first image. At 11.4 seconds the original aftermath scene takes over. Restoring the packaged source files requires no model, network or Blender simulation.
 
+### Strike light
+
+A warhammer power strike burns for 1.17 seconds. During that time the painted scene goes to a render target instead of the screen, and [Stage.cpp](../Source/Undercast/Stage.cpp) shows it on a plane that Unreal can light. The room’s relief map and each sprite’s outline supply depth and normals. One light flashes at the contact and two follow the brighter sparks. The interface is drawn on top at full sharpness.
+
+Between strikes the game draws exactly as before and the lighting costs nothing. A miss raises the same dust with a third of the sparks and 40% of the light. Clearing the Counterweights awards the warhammer, so the lighting covers that room, the Confluence, the Pump Gallery and the practice room. `-StrikeTest` strikes and misses in each. It draws the frozen hit with and without the lights. It fails if the sparks, the dust or the light on Jack or the floor is missing, if a miss is nearly as bright as a hit, or if the idle picture moves by more than 2 of 255 in over 0.1% of pixels.
+
 ### Gameplay comparison
 
 Both columns show packaged Mac gameplay at 1920 × 1080. Open any frame to inspect the full view. The test runs with sound disabled.
@@ -99,7 +107,7 @@ Both columns show packaged Mac gameplay at 1920 × 1080. Open any frame to inspe
 | ![Cool light from the lift gate](night/Lift.png) | ![Spores above the left planter during a puffball warning](underworks/RunNursery.jpg) |
 | ![Snowy railway above the street](night/Street.png) | ![Dust covers the skyline behind the train](night/Rail.jpg) |
 
-**Warhammer.** Keep the longer hold. The head clears the wall and the [contact flash](underworks/HammerContact.jpg) lands beside the target. The handle is harder to see against the masonry, but the change in height reads at room scale.
+**Warhammer.** Keep the longer hold. The head clears the wall and the burst lights the target, Jack and the floor in [all four rooms](underworks/HammerContact.jpg). The handle is harder to see against the masonry, but the change in height reads at room scale.
 
 **Mushroom Beds.** Keep the spores near the planters. The plume above the left bed is faint against the windows, especially in a thumbnail. The violet warning ring and both players remain visible in the crowded center.
 
