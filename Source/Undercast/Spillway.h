@@ -167,11 +167,12 @@ struct Spillway
     static Point Along(Point A,Point V,double D) { return {A.X+V.X*D,A.Y+V.Y*D*Depth}; }
     // Visual only. The striking face on pose 32 is 97.4 forward and
     // 2.1 to the side of the ground pivot, in both outfits.
-    struct HammerContact
+    struct PowerStrike
     {
         Point Origin, Aim;
         double Since=0;
         bool Heavy=false, Landed=false;
+        int Kind=3;
         static constexpr double Burn=7/6.;
         bool Burning(double Now) const { return Heavy && Now>=Since && Now<Since+Burn; }
         Point At(double Forward=0,double Across=0) const
@@ -179,7 +180,7 @@ struct Spillway
             auto P=Along(Origin,Aim,97.4+Forward);
             return Along(P,{Aim.Y,-Aim.X},2.1+Across);
         }
-    } Hammer, LastHammer;
+    } Blow, LastBlow;
     // Screen-space overlap is measured in the painting, without undoing
     // the camera tilt as we do for reach. Discard this layout every frame.
     struct Sightlines
@@ -589,12 +590,12 @@ struct Spillway
         }
         if (Was<T.Contact && P.Strike>=T.Contact)
         {
-            if (Kind==3)
+            if (!Feline)
             {
                 // Match the baked view. Keep this point fixed through the recovery step.
                 double A=Bearing(P.Look)*3.141592653589793/12;
-                LastHammer=Hammer;
-                Hammer={P.At,{std::sin(A),std::cos(A)},Time,P.Power};
+                if (Blow.Heavy) LastBlow=Blow;
+                Blow={P.At,{std::sin(A),std::cos(A)},Time,P.Power,false,Kind};
             }
             bool Hit=false;
             const bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
@@ -653,8 +654,7 @@ struct Spillway
             // One cue per swing. Taking damage later in this step can reset the streak.
             if (Feline && Hit)
                 Paw=Bonus ? PawSound::Accent : P.Streak%2 ? PawSound::Tap : PawSound::Swipe;
-            if (Kind==3) Hammer.Landed=Hit;
-            if (!Feline) { Contact=true; Landed=Connected=Hit; }
+            if (!Feline) { Contact=true; Landed=Connected=Blow.Landed=Hit; }
         }
         if (P.Strike>=T.End) P.Strike=0;
     }

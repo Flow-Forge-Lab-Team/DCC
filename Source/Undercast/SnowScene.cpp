@@ -643,12 +643,12 @@ void ASnowHUD::Tick(float Delta)
     const auto& G=P->Drill;
     FIntPoint Size=FIntPoint::ZeroValue;
     bool Fresh=false, Burning=false;
-    if (P->InDrill && !P->Menu && G.Unlocked>3)
+    if (P->InDrill && !P->Menu)
     {
         if (!Set) Set=GetWorld()->SpawnActor<AStage>();
-        Fresh=Set->Load(!G.StoryRoom ? TEXT("Spillway") : G.Zone==G.Scales ? TEXT("RunScales") :
-            G.Zone==G.Confluence ? TEXT("RunConfluence") : TEXT("GalleryCold"));
-        Burning=G.Hammer.Burning(G.Time) || G.LastHammer.Burning(G.Time);
+        static const TCHAR* Rooms[]={TEXT("RunIntake"),TEXT("RunNursery"),TEXT("RunScales"),TEXT("RunConfluence"),TEXT("GalleryCold")};
+        Fresh=Set->Load(G.StoryRoom ? Rooms[G.Zone] : TEXT("Spillway"));
+        Burning=G.Blow.Burning(G.Time) || G.LastBlow.Burning(G.Time);
         if (Fresh || Burning) PC->GetViewportSize(Size.X,Size.Y);
     }
     Staged=Size.X>0 && Size.Y>0;
