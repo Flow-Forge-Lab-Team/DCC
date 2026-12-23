@@ -6,6 +6,7 @@
 #include "Components/AudioComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
@@ -259,12 +260,19 @@ void ASnowWalker::DrillTest(APlayerController& PC)
 
 void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,double& Dt)
 {
-    constexpr int Rooms=3, Length=230, Hit=12, Miss=120;
-    static const TCHAR* Names[]={TEXT("Practice"),TEXT("Confluence"),TEXT("Gallery")};
+    constexpr int Rooms=4, Length=230, Hit=12, Miss=120, Held=27;
+    static const TCHAR* Names[]={TEXT("Practice"),TEXT("Counterweights"),TEXT("Confluence"),TEXT("Gallery")};
+    static TArray<FColor> Stills[6];
+    static int Asked, Flying[6];
+    if (!DrillStep) UGameViewportClient::OnScreenshotCaptured().AddLambda([](int32 W,int32 H,const TArray<FColor>& Pixels) {
+        Stills[Asked]=Pixels;
+        FImageUtils::SaveImageByExtension(*FPaths::SetExtension(FScreenshotRequest::GetFilename(),TEXT("png")),
+            FImageView(Pixels.GetData(),W,H));
+    });
     const int Room=DrillStep/Length, Step=DrillStep++%Length;
     if (Room==Rooms)
     {
-        UE_LOG(LogTemp,Display,TEXT("Strike test passed (three rooms, hit, miss, light off between strikes)"));
+        UE_LOG(LogTemp,Display,TEXT("Strike test passed (four rooms, hit, miss, light off between strikes)"));
         return FPlatformMisc::RequestExit(false);
     }
     if (!Step)
@@ -273,10 +281,12 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         if (Room)
         {
             Drainage Start;
-            Start.Rooms=Room+2;
-            Start.Weapon=3;
+            Start.Rooms=Room+1;
+            Start.Weapon=std::min(Start.Rooms,3);
             if (Room==Rooms-1) Start.Stage=Drainage::Primed;
             Drill.Enter(true,Start,true);
+            Drill.Progress.Rooms=std::max(3,Start.Rooms);
+            Drill.SyncKit();
         }
         EnterDrill();
         RoomLine=nullptr;
@@ -284,12 +294,13 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         Drill.Hidden=Drill.Live=true;
         Drill.Jack.At={700,560};
         Drill.Jack.Look={.8,.6};
-        Drill.Mobs[1].At=Spillway::Along(Drill.Jack.At,Drill.Jack.Look,102);
+        Drill.Mobs[Drill.Mobs[1].Life ? 1 : 0].At=Spillway::Along(Drill.Jack.At,Drill.Jack.Look,102);
     }
     if (Step==1) Drill.Hammer={{-9000,-9000},{0,1},Drill.Time,true};
-    if (Step==4) Drill.Hammer={};
+    if (Step==10) Drill.Hammer={};
     if (Step==Miss) for (auto& E:Drill.Mobs) E.Life=0;
-    Dt=Step<Hit ? 0 : 1./60;
+    const int Beat=Step-(Step<Miss ? Hit : Miss)-Held;
+    Dt=Step<Hit || (Beat>=0 && Beat<3) ? 0 : 1./60;
     Keys={};
     Keys.Power=Step==Hit || Step==Miss;
     const bool Lit=Cast<AStage>(PC.GetViewTarget())!=nullptr;
@@ -302,8 +313,32 @@ void ASnowWalker::StrikeTest(APlayerController& PC,QuietNight::Input& Keys,doubl
         return FPlatformMisc::RequestExitWithStatus(false,1);
     }
     if (FParse::Param(FCommandLine::Get(),TEXT("RealTime"))) return;
-    for (int Shot:{3,6,Hit+26,Hit+32,Hit+50,Miss+32})
-        if (Step==Shot) FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Strike%s%03d"),Names[Room],Step),false,false);
+    if (Beat==1 || Beat==3)
+        IConsoleManager::Get().FindConsoleVariable(TEXT("ShowFlag.PointLights"))->Set(Beat==1 ? 0 : 2);
+    const int Steps[]={9,11,Hit+Held,Hit+Held+2,Miss+Held,Miss+Held+2};
+    for (int I=0; I<6; ++I) if (Step==Steps[I])
+    {
+        Asked=I;
+        Flying[I]=Cast<ASnowHUD>(PC.GetHUD())->Flying;
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Strike%s%03d"),Names[Room],Step),false,false);
+    }
+    if (Step!=Length-1) return;
+    auto Count=[&](int Lit,int Dark,auto Test) {
+        int Sum=0;
+        for (int I=0; I<Stills[Lit].Num(); ++I) Sum+=Test(Stills[Lit][I],Stills[Dark][I]);
+        return Sum;
+    };
+    auto Glow=[](FColor A,FColor B){ return A.R+A.G+A.B-B.R-B.G-B.B>24; };
+    const int Drift=Count(0,1,[](FColor A,FColor B){
+        return FMath::Max3(std::abs(A.R-B.R),std::abs(A.G-B.G),std::abs(A.B-B.B))>2; });
+    const int Struck=Count(2,3,Glow), Missed=Count(4,5,Glow);
+    UE_LOG(LogTemp,Display,TEXT("Strike %s: %d pixels drift, hit lights %d with %d sparks, miss lights %d with %d"),
+        Names[Room],Drift,Struck,Flying[3],Missed,Flying[5]);
+    if (Drift>Stills[0].Num()/1000 || Struck<20000 || !Missed || Missed>.8*Struck || !Flying[5] || Flying[5]>.5*Flying[3])
+    {
+        UE_LOG(LogTemp,Error,TEXT("Strike picture failed in %s"),Names[Room]);
+        FPlatformMisc::RequestExitWithStatus(false,1);
+    }
 }
 
 #include "UnderworksDriver.h"
@@ -649,6 +684,7 @@ void ASnowHUD::DrawDrill(const ASnowWalker& W)
     };
     Blow(G.LastHammer);
     Blow(G.Hammer);
+    if (Staging) Flying=Embers.Num();
     Embers.Sort([](const Ember& A,const Ember& B){ return A.Foot.Y<B.Foot.Y; });
     int Lit=0;
     auto Fly=[&](double Until) {

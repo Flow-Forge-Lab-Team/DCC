@@ -95,7 +95,7 @@ The opening reads 274 independent 1152 × 648 JPEG frames at 24 fps from `CityFa
 
 A warhammer power strike burns for 1.17 seconds. During that time the painted scene goes to a render target instead of the screen, and [Stage.cpp](../Source/Undercast/Stage.cpp) shows it on a plane that Unreal can light. The room’s relief map and each sprite’s outline supply depth and normals. One light flashes at the contact and two follow the brighter sparks. The interface is drawn on top at full sharpness.
 
-Between strikes the game draws exactly as before and the lighting costs nothing. A miss raises the same dust with a third of the sparks and 40% of the light. `-StrikeTest` strikes and misses in the practice room, the Confluence and the Pump Gallery, and checks that the lighting turns on and off.
+Between strikes the game draws exactly as before and the lighting costs nothing. A miss raises the same dust with a third of the sparks and 40% of the light. Clearing the Counterweights awards the warhammer, so the lighting covers that room, the Confluence, the Pump Gallery and the practice room. `-StrikeTest` strikes and misses in each. It draws the frozen hit with and without the lights, and fails if a miss is as bright as a hit or if the idle picture moves by more than 2 of 255 in over 0.1% of pixels.
 
 ### Gameplay comparison
 
@@ -107,7 +107,7 @@ Both columns show packaged Mac gameplay at 1920 × 1080. Open any frame to inspe
 | ![Cool light from the lift gate](night/Lift.png) | ![Spores above the left planter during a puffball warning](underworks/RunNursery.jpg) |
 | ![Snowy railway above the street](night/Street.png) | ![Dust covers the skyline behind the train](night/Rail.jpg) |
 
-**Warhammer.** Keep the longer hold. The head clears the wall and the burst lights the target, Jack and the floor in the [practice room, Confluence and Pump Gallery](underworks/HammerContact.jpg). The handle is harder to see against the masonry, but the change in height reads at room scale.
+**Warhammer.** Keep the longer hold. The head clears the wall and the burst lights the target, Jack and the floor in [all four rooms](underworks/HammerContact.jpg). The handle is harder to see against the masonry, but the change in height reads at room scale.
 
 **Mushroom Beds.** Keep the spores near the planters. The plume above the left bed is faint against the windows, especially in a thumbnail. The violet warning ring and both players remain visible in the crowded center.
 

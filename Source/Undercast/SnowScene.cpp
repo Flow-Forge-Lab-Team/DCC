@@ -646,7 +646,8 @@ void ASnowHUD::Tick(float Delta)
     if (P->InDrill && !P->Menu && G.Unlocked>3)
     {
         if (!Set) Set=GetWorld()->SpawnActor<AStage>();
-        Fresh=Set->Load(!G.StoryRoom ? TEXT("Spillway") : G.Zone==G.Confluence ? TEXT("RunConfluence") : TEXT("GalleryCold"));
+        Fresh=Set->Load(!G.StoryRoom ? TEXT("Spillway") : G.Zone==G.Scales ? TEXT("RunScales") :
+            G.Zone==G.Confluence ? TEXT("RunConfluence") : TEXT("GalleryCold"));
         Burning=G.Hammer.Burning(G.Time) || G.LastHammer.Burning(G.Time);
         if (Fresh || Burning) PC->GetViewportSize(Size.X,Size.Y);
     }
