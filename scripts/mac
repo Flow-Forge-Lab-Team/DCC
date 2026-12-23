@@ -174,4 +174,8 @@ if [[ ${1:-} == --test ]]; then
   "$app/Contents/MacOS/Undercast" -LLM -PumpTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
     -NoSplash -NoSound -stdout > "$session/pump.log" 2>&1
   grep -F 'Pump test passed' "$session/pump.log"
+
+  "$app/Contents/MacOS/Undercast" -LLM -StrikeTest -unattended -windowed -ForceRes -ResX=1920 -ResY=1080 \
+    -NoSplash -NoSound -stdout > "$session/strike.log" 2>&1
+  grep -F 'Strike test passed' "$session/strike.log"
 fi

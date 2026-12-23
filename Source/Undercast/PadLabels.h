@@ -17,7 +17,8 @@ struct PadLabels
 
     // Keep the font's advances for centering and fitting. Its fallback
     // shapes are too small to distinguish at the shared camera distance.
-    static void Draw(AHUD& Hud,const FString& Text,FLinearColor Color,float Left,float Top,
+    template<class HUD>
+    static void Draw(HUD& Hud,const FString& Text,FLinearColor Color,float Left,float Top,
                      UFont* Font,float Scale,bool Shadow=false)
     {
         int Start=0;

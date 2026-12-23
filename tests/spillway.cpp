@@ -826,9 +826,21 @@ static void TestHammerContact()
     Rear.At={G.Jack.At.X-145,G.Jack.At.Y};
     for (int I=0;I<12;++I) G.Advance(1./60,{{1,0},!I},{},true);
     assert(!G.Landed && Rear.Life==6);
+    assert(!G.Hammer.Burning(G.Time));
     G.Socket=3;
     for (int I=0;I<45 && !G.Landed;++I) G.Advance(1./60,{{1,0},false,false,!I},{},true);
     assert(G.Landed && G.Jack.Power && Rear.Life==4);
+    const auto Struck=G.Hammer;
+    assert(Struck.Landed && Struck.Since==G.Time && Struck.Burning(G.Time) && !Struck.Burning(G.Time-.01));
+    assert(Struck.Burning(G.Time+Struck.Burn-.01) && !Struck.Burning(G.Time+Struck.Burn));
+    Rear.Life=0;
+    for (int I=0;I<40;++I) G.Advance(1./60,{{},I<30},{},true);
+    assert(!G.Hammer.Heavy && !G.Hammer.Landed && G.LastHammer.Since==Struck.Since && G.LastHammer.Burning(G.Time));
+    G.Gear=0;
+    Rear.Life=6;
+    Rear.At=G.Along(G.Jack.At,G.Jack.Look,70);
+    for (int I=0;I<60 && !G.Landed;++I) G.Advance(1./60,{{},!I},{},true);
+    assert(G.Landed && !G.Hammer.Landed);
 }
 
 void TestSpillway()

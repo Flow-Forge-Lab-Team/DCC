@@ -170,12 +170,16 @@ struct Spillway
     struct HammerContact
     {
         Point Origin, Aim;
+        double Since=0;
+        bool Heavy=false, Landed=false;
+        static constexpr double Burn=7/6.;
+        bool Burning(double Now) const { return Heavy && Now>=Since && Now<Since+Burn; }
         Point At(double Forward=0,double Across=0) const
         {
             auto P=Along(Origin,Aim,97.4+Forward);
             return Along(P,{Aim.Y,-Aim.X},2.1+Across);
         }
-    } Hammer;
+    } Hammer, LastHammer;
     // Screen-space overlap is measured in the painting, without undoing
     // the camera tilt as we do for reach. Discard this layout every frame.
     struct Sightlines
@@ -589,7 +593,8 @@ struct Spillway
             {
                 // Match the baked view. Keep this point fixed through the recovery step.
                 double A=Bearing(P.Look)*3.141592653589793/12;
-                Hammer={P.At,{std::sin(A),std::cos(A)}};
+                LastHammer=Hammer;
+                Hammer={P.At,{std::sin(A),std::cos(A)},Time,P.Power};
             }
             bool Hit=false;
             const bool Bonus=(!Feline || Coop) && (P.Streak+1)%3==0;
@@ -648,6 +653,7 @@ struct Spillway
             // One cue per swing. Taking damage later in this step can reset the streak.
             if (Feline && Hit)
                 Paw=Bonus ? PawSound::Accent : P.Streak%2 ? PawSound::Tap : PawSound::Swipe;
+            if (Kind==3) Hammer.Landed=Hit;
             if (!Feline) { Contact=true; Landed=Connected=Hit; }
         }
         if (P.Strike>=T.End) P.Strike=0;

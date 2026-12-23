@@ -49,7 +49,7 @@
                 };
                 Triangle(Corner(0,0),Corner(0,1),Corner(1,1));
                 Triangle(Corner(0,0),Corner(1,1),Corner(1,0));
-                Canvas->DrawItem(Wave);
+                if (Shows()) Canvas->DrawItem(Wave);
             }
             // The horn stays upright even on the two sloped runs.
             int Frame=G.JetFrame();

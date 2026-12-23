@@ -327,6 +327,9 @@ bool ASnowWalker::PumpTick(APlayerController& PC,double Dt,QuietNight::Input& Ke
         EnterDrill();
         return true;
     }
+#if !UE_BUILD_SHIPPING
+    if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("StrikeTest"))) StrikeTest(PC,Keys,Dt);
+#endif
     if (InDrill)
     {
         if (Drill.StoryRoom && Keys.Retry)
