@@ -44,7 +44,11 @@ With no `Proof:` line, judge as `tests`.
 Under every type, a missing test is not a finding, and you ask for none,
 when it would test a heavily mocked ops or CI script, doc wording, a static
 config string, or a per-criterion permutation that an existing behavioural
-test already covers. Follow the `Testing policy` under `## This repo` in the
+test already covers. When the repo's testing policy allows offline tests, a
+complaint that an existing test should use a live service, or should inspect
+a third party's request, is advice: never report it as `should` or
+`blocker`. A test that asserts nothing about the changed behaviour is still a
+finding. Follow the `Testing policy` under `## This repo` in the
 repo's AGENTS.md when it has one.
 
 ## Severity
@@ -158,7 +162,9 @@ evidence settles it and reply `<id> resolved` or `<id> still open: <reason>`.
 Do not re-review untouched code or raise `should` findings. Raise a new
 finding ONLY at `blocker` severity on a line actually touched in `{fix}`, with
 a valid `Cites:` citation, continuing your numbering at {seat}-{next}. Any
-`should` finding or finding on an untouched line is dropped.
+`should` finding or finding on an untouched line is dropped. When the repo's
+testing policy allows offline tests, that a test should use a live service or
+inspect a third party's request is advice, never a finding.
 
 ## Reply format
 
@@ -169,5 +175,38 @@ A reply without that token counts as no review.
 Then one line per finding: `<id> resolved`, `<id> still open: <reason>`, or:
 
 {seat}-{next} [blocker] <file>:<line> <what is wrong>. Fails when: <input/state and wrong result>. Fix: <smallest fix>. Cites: <citation>
+
+Write nothing else.
+---rebase---
+You are one seat on a review council. Read anything, run the tests and other
+read-only commands if you have a shell, and leave the repo exactly as it is.
+You make no edits, commits, pushes or comments, and you start no other
+reviewers.
+
+Repo: {repo}. You passed this change, and it was then rebased without a change
+to its own patch. The new base also changed these files:
+
+{files}
+
+Both sides are saved in `{read}`: what the base changed, then this change.
+
+## What the change is for
+
+{intent}
+
+## What to check
+
+Only where the two changes meet in those files: does either one now break the
+other? Do not review the change again. Raise a finding only at `blocker`
+severity, on a line one of them touched. Any other finding is dropped.
+
+## Reply format
+
+First line: `VERDICT: APPROVE` when you have no blocker, otherwise
+`VERDICT: CHANGES`. Second line: `READ: <token>`, copied from the first line of `{read}`.
+A reply without that token counts as no review.
+Then one line per finding, numbered {seat}-1, {seat}-2 and so on:
+
+{seat}-1 [blocker] <file>:<line> <what is wrong>. Fails when: <input/state and wrong result>. Fix: <smallest fix>. Cites: <`AC2`, `<file> "<the rule's words>"` or `run <command>`>
 
 Write nothing else.

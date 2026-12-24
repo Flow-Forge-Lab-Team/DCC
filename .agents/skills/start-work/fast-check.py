@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import contextlib
 import ctypes
 import json
 import os
@@ -12,12 +13,23 @@ import sys
 import tempfile
 import time
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+    import msvcrt
+
 CONFIG = '.fast-check.json'
 KEYS = {'setup', 'command'}
 LIMIT_SECONDS = 20 * 60
 STOP_SECONDS = 10
 TAIL_BYTES = 4000
 UNCONFINED = 3
+SLOTS = '.fast-check'
+DEFAULT_SLOTS = 2
+POLL_SECONDS = 1
+REPORT_SECONDS = 60
+HOLDS_SLOT = 'FAST_CHECK_HOLDS_SLOT'
 PR_SET_CHILD_SUBREAPER = 36
 SANDBOX = '/usr/bin/sandbox-exec'
 KEPT = {'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ', 'TERM', 'DEVELOPER_DIR', 'JAVA_HOME'}
@@ -65,6 +77,64 @@ PROFILE = '''(version 1)
 
 class Failed(Exception):
     pass
+
+
+def say(message):
+    print(f'fast-check: {message}', file=sys.stderr, flush=True)
+
+
+def slot_limit(folder):
+    path = os.path.join(folder, 'slots')
+    if not os.path.exists(path):
+        return DEFAULT_SLOTS
+    with open(path, encoding='utf-8') as setting:
+        text = setting.read().strip()
+    if not re.fullmatch('[1-9][0-9]?', text):
+        raise Failed(f'{path} must hold a number from 1 to 99')
+    return int(text)
+
+
+def lock(handle):
+    try:
+        if fcntl:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except (BlockingIOError, PermissionError):
+        return False
+    return True
+
+
+def wait_for_slot(handles):
+    start = time.monotonic()
+    report = 0
+    while not any(map(lock, handles)):
+        waited = time.monotonic() - start
+        if waited >= report:
+            say(f'all {len(handles)} slots on this machine are busy, waited {waited:.0f}s')
+            report += REPORT_SECONDS
+        time.sleep(POLL_SECONDS)
+    if report:
+        say(f'got a slot after waiting {time.monotonic() - start:.0f}s')
+
+
+@contextlib.contextmanager
+def slot():
+    with contextlib.ExitStack() as held:
+        if not os.environ.get(HOLDS_SLOT):
+            folder = os.path.join(os.path.expanduser('~'), SLOTS)
+            try:
+                os.makedirs(folder, exist_ok=True)
+                handles = [held.enter_context(open(os.path.join(folder, f'slot-{n}'), 'a'))
+                           for n in range(1, slot_limit(folder) + 1)]
+                wait_for_slot(handles)
+            except OSError as error:
+                raise Failed(f'cannot use the slots in {folder}: {error}')
+        start = time.monotonic()
+        try:
+            yield
+        finally:
+            say(f'took {time.monotonic() - start:.0f}s')
 
 
 def load_config(base):
@@ -246,6 +316,17 @@ def run_step(name, command, tree, sandbox, deadline):
             raise Failed(f'{name} exited {code}:\n{tail(output)}')
 
 
+def run_command(argv):
+    process = subprocess.Popen([shutil.which(argv[0]) or argv[0], *argv[1:]],
+                               env={**os.environ, HOLDS_SLOT: '1'}, start_new_session=os.name != 'nt')
+    try:
+        code = process.wait()
+    except BaseException:
+        stop_tree(process)
+        raise
+    return code if code >= 0 else 128 - code
+
+
 def run(config, args, root):
     sandbox = Sandbox(root)
     if not sandbox.available:
@@ -265,14 +346,7 @@ def run(config, args, root):
     return 0
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description=f"Run the fast check that {CONFIG} at --base declares, on a copy of the current folder's HEAD.")
-    parser.add_argument('--base', required=True)
-    parser.add_argument('--branch', default='main', help='the default branch, which --base stands for in the copy')
-    parser.add_argument('--require-confined', action='store_true',
-                        help=f'exit {UNCONFINED} without running anything where macOS cannot confine the check')
-    args = parser.parse_args(argv)
+def run_check(args):
     root = None
     if sys.platform == 'darwin':
         try:
@@ -284,17 +358,37 @@ def main(argv=None):
     root = os.path.realpath(root)
     try:
         code = run(load_config(args.base), args, root)
-    except Failed as failure:
-        print(f'fast-check: {failure}', file=sys.stderr)
-        return 1
     finally:
         if os.name != 'nt':
             subprocess.run(['chmod', '-R', 'u+rwX', root], capture_output=True)
         shutil.rmtree(root, ignore_errors=True)
     if code == 0:
-        print('fast-check: passed', file=sys.stderr)
+        say('passed')
     return code
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=f"Run the fast check that {CONFIG} at --base declares, on a copy of the current folder's HEAD, "
+                    'or with --slot any command here as it is. Either way it first takes one of this '
+                    f"machine's slots: {DEFAULT_SLOTS}, or the number in ~/{SLOTS}/slots.")
+    parser.add_argument('--base')
+    parser.add_argument('--branch', default='main', help='the default branch, which --base stands for in the copy')
+    parser.add_argument('--require-confined', action='store_true',
+                        help=f'exit {UNCONFINED} without running anything where macOS cannot confine the check')
+    parser.add_argument('--slot', action='store_true', help='run the command after -- in a slot, without a copy or limit')
+    parser.add_argument('command', nargs='*')
+    args = parser.parse_args(argv)
+    if args.slot != bool(args.command) or args.slot == bool(args.base):
+        parser.error('give either --base <commit> or --slot -- <command>')
+    try:
+        with slot():
+            return run_command(args.command) if args.slot else run_check(args)
+    except (Failed, OSError) as failure:
+        say(failure)
+        return 1
+
+
 if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     sys.exit(main())

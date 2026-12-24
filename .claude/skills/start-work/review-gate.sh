@@ -207,12 +207,14 @@ council_record() {
 record_checks() {
   checker="$(dirname "${BASH_SOURCE[0]}")/record-check.py"
   [ -f "$checker" ] || return 2
-  record_said=$(printf '%s\n' "$1" | "$python" -I -B "$checker" "$repo" "$pr")
+  record_line=$1
+  shift
+  record_said=$(printf '%s\n' "$record_line" | "$python" -I -B "$checker" "$repo" "$pr" "$@")
   case $? in
     0) return 0 ;;
     1)
       case $record_said in
-        one-family*)
+        one-family*|carry-failed*)
           reason=$record_said
           return 1
           ;;
@@ -220,6 +222,13 @@ record_checks() {
       ;;
   esac
   return 2
+}
+
+carry_checks() {
+  [ -n "$council_line" ] || return 0
+  reason=gh-error
+  git fetch -q --no-tags origin "+refs/heads/$snap_base:refs/remotes/origin/$snap_base" || return 1
+  record_checks "$council_line" "$default" "$snap_base"
 }
 
 # record: print the council record the head's `council` status vouches for,
@@ -408,6 +417,7 @@ ready_jq='.data.repository as $r
 
 check_pr() {
   proven_sync=0
+  council_line=""
   reason=gh-error
   snap_head=""
   ci_unseen=0
@@ -681,7 +691,7 @@ finish_one() {
   fi
   echo "$reason"
   case $reason in
-    changes-requested|checks-failed|pc-failed|test-proof-failed|fast-check-failed|comments-failed|skill-copies-failed)
+    changes-requested|checks-failed|pc-failed|test-proof-failed|fast-check-failed|comments-failed|skill-copies-failed|carry-failed*)
       return 2
       ;;
     label*|pc-required|fast-check-unconfined|CLOSED|MERGED)
@@ -762,6 +772,7 @@ land_checks() {
   default=$(gh api "repos/$repo" --jq .default_branch) || return 1
   git check-ref-format "refs/heads/$default" || return 1
   git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
+  carry_checks || return 1
   prove=0
   fast_check=0
   proof_config=$(default_file .test-proof.json) || return 1
@@ -802,7 +813,7 @@ if [ "$mode" = "status" ]; then
   fi
   case $reason in
     clean) state=success ;;
-    changes-requested|checks-failed|pc-failed|label*) state=failure ;;
+    changes-requested|checks-failed|pc-failed|carry-failed*|label*) state=failure ;;
     *) state=pending ;;
   esac
   printf '%s|%s|%s\n' "$state" "$snap_head" "$reason"
@@ -862,7 +873,7 @@ while true; do
     exit 0
   else
     case $reason in
-      changes-requested|checks-failed|pc-failed)
+      changes-requested|checks-failed|pc-failed|carry-failed*)
         echo "$reason"
         exit 2
         ;;

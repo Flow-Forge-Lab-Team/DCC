@@ -7,7 +7,8 @@ branch requires the `review-gate` status under its effective protection rules
 `bash <path>/review-gate.sh <n> land <head-sha>`, run from a checkout of the
 repo, verifies every gate input on that head locally, publishes `skill-copies`
 and `review-gate` success on it and squash-merges it pinned. It runs once and
-never waits. A changed head needs a fresh council pass and PC evidence.
+waits only for a fast-check slot. A changed head needs a fresh council pass
+and PC evidence.
 
 ## Commands and results
 
@@ -25,11 +26,21 @@ never waits. A changed head needs a fresh council pass and PC evidence.
   files the default branch's `.gitattributes` marks `linguist-generated` or
   `linguist-vendored` are skipped. The PR's own marks count
   once merged. Needs Git 2.40+.
+- `carry-failed`: the council's pass was carried across a rebase and the gate's
+  own comparison does not hold, or a file `.generated-files.json` names is not
+  what its command produces. Hold a new council: `council round --base`.
 - `fast-check-failed`: the default branch's `.fast-check.json`
   (`{"setup": "<optional>", "command": "<fast check>"}`) did not pass on that
   merged tree within 20 minutes. It runs in its own clone with an empty home
   and no tokens, so `setup` installs dependencies. On a Mac a sandbox also
   blocks outside files, logins and local sockets (Docker included).
+  It first takes one of this machine's slots, shared by every repo: two, or
+  the number in `~/.fast-check/slots`. While all are busy it waits and says for
+  how long; its 20 minutes start with the slot. A slot frees when its run ends
+  or is killed.
+- `python3 <path>/fast-check.py --slot -- <command>` runs any command in one of
+  those slots, in place and with no time limit, prints the seconds it took and
+  exits with its code. Use it for a repo's own fast check or longer suite.
 - `fast-check-unconfined`: a Dependabot PR on a machine without that sandbox.
   Nothing ran; land it from the Mac.
 - `record` prints, as one line of JSON, the council record the head's

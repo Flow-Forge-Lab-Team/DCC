@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
+import hashlib
 import json
+import os
 import re
+import shlex
 import subprocess
 import sys
+import tempfile
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
@@ -19,18 +23,118 @@ RISK_LINE = re.compile(r'^[\s>*_-]*risk[*_]*\s*:[*_\s]*high\b', re.I | re.M)
 FENCE = re.compile(r'^(```|~~~)[^`]*$')
 
 
-def load_risk_paths():
-    loader = SourceFileLoader('risk_paths', str(Path(__file__).resolve().with_name('risk-paths.py')))
+def beside(name, filename):
+    loader = SourceFileLoader(name, str(Path(__file__).resolve().with_name(filename)))
     module = module_from_spec(spec_from_loader(loader.name, loader))
     loader.exec_module(module)
     return module
 
 
-RISK_PATHS = load_risk_paths()
+RISK_PATHS = beside('risk_paths', 'risk-paths.py')
+GENERATED = '.generated-files.json'
 
 
 class Failed(Exception):
     """GitHub could not answer: the gate reads gh-error."""
+
+
+class NotCarried(Exception):
+    pass
+
+
+def git(*args, ok=False):
+    done = subprocess.run(('git', '-c', 'core.quotePath=false', '-c', 'core.hooksPath=/dev/null') + args,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if ok:
+        return done.returncode == 0
+    if done.returncode:
+        raise Failed('git %s: %s' % (args[0], done.stderr.decode('utf-8', 'replace').strip()))
+    return done.stdout
+
+
+def generated_config(tip):
+    if not git('cat-file', '-e', '%s:%s' % (tip, GENERATED), ok=True):
+        return {'files': [], 'command': None}
+    try:
+        config = json.loads(git('show', '%s:%s' % (tip, GENERATED)))
+        files, command = config['files'], config['command']
+        sound = set(config) == {'files', 'command'} and isinstance(files, list) and files \
+            and all(isinstance(path, str) and path.strip('/') and not path.startswith(('/', './', ':')) for path in files) \
+            and isinstance(command, str) and command.strip()
+    except (KeyError, TypeError, ValueError):
+        sound = False
+    if not sound:
+        raise NotCarried('%s on the default branch needs a "files" list of paths and a "command" string' % GENERATED)
+    return config
+
+
+def is_generated(path, config):
+    return any(path == entry.rstrip('/') or path.startswith(entry.rstrip('/') + '/') for entry in config['files'])
+
+
+def changed_paths(base, head):
+    names = git('diff', '--name-only', '--no-renames', '--ignore-submodules=none', '-z', base, head)
+    return {name.decode('utf-8', 'surrogateescape') for name in names.split(b'\0') if name}
+
+
+def patch(base, head, path):
+    text = git('diff', '--text', '--unified=0', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv',
+               '--ignore-submodules=none', base, head, '--', ':(literal)' + path)
+    return [b'@@' if line.startswith(b'@@ ') else line for line in text.split(b'\n') if not line.startswith(b'index ')]
+
+
+def held(commit):
+    if not git('cat-file', '-e', commit + '^{commit}', ok=True) \
+            and not git('fetch', '-q', '--no-tags', 'origin', commit, ok=True):
+        raise NotCarried('commit %s cannot be fetched' % commit[:9])
+    return commit
+
+
+def rebased_tree(old_base, old_head, new_base):
+    done = subprocess.run(('git', 'merge-tree', '--write-tree', '--no-messages', '--merge-base=' + old_base,
+                           new_base, old_head), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if done.returncode > 1:
+        raise NotCarried('git cannot replay the rebase')
+    return done.stdout.split(b'\n', 1)[0].decode()
+
+
+def meets(old_head, new_head, tip, config):
+    old_base, new_base = (git('merge-base', held(head), tip).decode().strip() for head in (old_head, new_head))
+    old, new = ({path for path in changed_paths(base, head) if not is_generated(path, config)}
+                for base, head in ((old_base, old_head), (new_base, new_head)))
+    moved = changed_paths(old_base, new_base)
+    differ = {path for path in changed_paths(rebased_tree(old_base, old_head, new_base), new_head)
+              if not is_generated(path, config)}
+    differ |= {path for path in old | new
+               if patch(old_base, old_head, path) != patch(new_base, new_head, path)}
+    if differ:
+        raise NotCarried('the patch changed in %s' % RISK_PATHS.shown(min(differ)))
+    return old_base, new_base, sorted(moved & new)
+
+
+def regenerate(base, head, config, branch):
+    paths = sorted(path for path in changed_paths(base, head) if is_generated(path, config))
+    if not paths:
+        return
+    steps = ['git restore --source=%s --worktree -- %s' % (base, shlex.quote(':(literal)' + path))
+             if git('ls-tree', base, '--', ':(literal)' + path) else 'rm -f -- ' + shlex.quote(path) for path in paths]
+    said = 'git status --porcelain --untracked-files=all -- ' + ' '.join(
+        shlex.quote(':(literal)' + path.rstrip('/')) for path in config['files'])
+    left = 'left=$(%s)\nif [ -n "$left" ]; then echo "$left"; exit 1; fi' % said
+    runner = beside('fast_check', 'fast-check.py')
+    runner.load_config = lambda _: {'setup': '\n'.join([*steps, config['command']]), 'command': left}
+    here = os.getcwd()
+    with tempfile.TemporaryDirectory(prefix='carry-') as folder:
+        tree = os.path.join(folder, 'tree')
+        git('worktree', 'add', '-q', '--detach', tree, head)
+        try:
+            os.chdir(tree)
+            code = runner.main(['--base', base, '--branch', branch])
+        finally:
+            os.chdir(here)
+            git('worktree', 'remove', '--force', tree, ok=True)
+    if code:
+        raise NotCarried('%s names files its command does not reproduce: hand-edited or stale' % GENERATED)
 
 
 def token(text):
@@ -168,9 +272,9 @@ class Record:
         return bool(RISK_LINE.search(intent) or RISK_LINE.search(self.body()))
 
 
-def one_family(record):
+def one_family(record, high=False):
     """R5 and R6: a Risk: high change needs a reviewer from outside the builder's families."""
-    if not record.risk_high():
+    if not high and not record.risk_high():
         return None
     table = record.table()
     builder = set(record.body_model())
@@ -194,8 +298,61 @@ def one_family(record):
         ', changes ' + RISK_PATHS.shown(record.risky_path) if record.risky_path else '')
 
 
+def vouched(repo, head, digest):
+    shown = json.loads(gh('api', 'repos/%s/commits/%s/status' % (repo, head), '--jq', '.statuses | @json') or '[]')
+    status = next((item for item in shown if item.get('context') == 'council'), {})
+    return status.get('state') == 'success' \
+        and (status.get('description') or '').endswith(' record sha256:' + digest[:16])
+
+
+def carried_from(record):
+    claim = record.council.get('carried')
+    if not claim:
+        return None
+    listed = gh('api', 'repos/%s/issues/%s/comments' % (record.repo, record.pr), '--paginate', '--jq', '.[] | .body | @json')
+    for body in map(json.loads, (listed or '').splitlines()):
+        for line in body.split('\n'):
+            line = line.rstrip('\r')
+            if line.startswith('{"council_record":1,') \
+                    and hashlib.sha256(line.encode('utf-8')).hexdigest() == claim.get('record'):
+                parent = Record(record.repo, record.pr, line)
+                if vouched(record.repo, (parent.council.get('passed') or {}).get('head'), claim['record']):
+                    return parent
+                raise NotCarried('the pass it carries has no successful council status')
+    raise NotCarried('the record of the pass it carries is not on the PR')
+
+
+def carries(record):
+    while True:
+        parent = carried_from(record)
+        if not parent:
+            return
+        yield record, parent
+        record = parent
+
+
 def check(record):
-    return one_family(record)
+    high = record.risk_high()
+    for _, record in carries(record):
+        high = high or record.risk_high()
+    return one_family(record, high)
+
+
+def check_carry(record, default, base):
+    for child, parent in carries(record):
+        config = generated_config('refs/remotes/origin/' + default)
+        rounds = child.council['rounds']
+        head = rounds[0]['head'] if rounds else child.council['passed']['head']
+        passed = parent.council['passed']['head']
+        before, onto, shared = meets(passed, head, 'refs/remotes/origin/' + base, config)
+        if rounds and child.reviews[-1]['head'] != child.council['passed']['head']:
+            raise NotCarried('commits after the last review were not read')
+        read = rounds and set(shared) <= set(rounds[0].get('meets') or ()) \
+            and any(seat.get('verdict') for seat in rounds[0]['seats'].values())
+        if shared and not read:
+            raise NotCarried('the base changed %s and no seat read where they meet' % RISK_PATHS.shown(shared[0]))
+        regenerate(before, passed, config, default)
+        regenerate(onto, head, config, default)
 
 
 def main():
@@ -203,9 +360,16 @@ def main():
     try:
         line = sys.stdin.buffer.read().decode('utf-8').split('\n')[0].rstrip('\r')
         record = Record(repo, pr, line)
-        reason = check(record)
+        if len(sys.argv) > 3:
+            check_carry(record, *sys.argv[3:5])
+            reason = None
+        else:
+            reason = check(record)
         if record.risky_path and not reason:
             sys.stderr.write('review-gate: high risk, changes %s\n' % RISK_PATHS.shown(record.risky_path))
+    except NotCarried as why:
+        print('carry-failed: %s' % why)
+        return 1
     except Failed as failed:
         sys.stderr.write('record-check: %s\n' % failed)
         return 2
