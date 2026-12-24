@@ -39,8 +39,10 @@ and PC evidence.
   and no tokens, so `setup` installs dependencies. On a Mac a sandbox also
   blocks outside files, logins and local sockets (Docker included).
   It first takes one of this machine's slots, shared by every repo: two, or
-  the number in `~/.fast-check/slots`. While all are busy it waits its turn and
-  says how many are ahead and for how long; its 20 minutes start with the slot.
+  the number in `~/.fast-check/slots`. A merge check (`--base`) goes ahead of
+  ordinary checks that have waited less than five minutes when it joins.
+  Each group keeps arrival order. Running checks keep their slots. The wait
+  log shows how many are ahead. The 20-minute limit starts with the slot.
   A slot frees when its run ends or is killed.
 - `python3 <path>/fast-check.py --slot -- <command>` runs any command in one of
   those slots, in place, prints the seconds it took and exits with its code. Use
