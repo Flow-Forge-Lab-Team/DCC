@@ -694,7 +694,7 @@ finish_one() {
     changes-requested|checks-failed|pc-failed|test-proof-failed|fast-check-failed|comments-failed|skill-copies-failed|carry-failed*)
       return 2
       ;;
-    label*|pc-required|fast-check-unconfined|shared-units|CLOSED|MERGED)
+    label*|pc-required|fast-check-unconfined|shared-units|main-broken|CLOSED|MERGED)
       return 3
       ;;
     *)
@@ -759,7 +759,19 @@ default_file() {
   }
 }
 
+main_works() {
+  [ "$proven_sync" = 0 ] || return 0
+  "$python" -B "$(dirname "${BASH_SOURCE[0]}")/main-check.py" --repo "$repo" --pr "$pr" >&2
+  case $? in
+    0) return 0 ;;
+    3) reason=main-broken ;;
+    *) reason=gh-error ;;
+  esac
+  return 1
+}
+
 units_check() {
+  main_works || return 1
   reason=gh-error
   git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
   if [ "$proven_sync" = 0 ]; then

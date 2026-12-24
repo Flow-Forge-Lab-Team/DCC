@@ -52,8 +52,10 @@ by the keys that start its title (`KEY-1: summary`, `KEY-1, KEY-2: summary`).
 
    The helper rereads unknown mergeability. If still unknown, defer and report
    it. Rebase only for confirmed conflicts;
-   default-branch movement alone is insufficient. After any head change, rerun
-   tests and require a fresh council pass and any required PC evidence.
+   default-branch movement alone is insufficient. Then run
+   `council round --rebased`: an unchanged patch keeps its pass and needs no
+   new test run. Any other head change needs its tests, a fresh council pass
+   and any required PC evidence.
 
 5. Report selected PRs, outcomes, skipped buckets and next actions. Open PRs and
    stuck/PC handoffs remain pending; installation is not merge or verification.

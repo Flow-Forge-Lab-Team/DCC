@@ -13,16 +13,33 @@ For pc-check read [PC checks](references/pc-check.md); for sweep read
 
 ## Coordinating builders
 
-Read in parallel, write in series: subagents may search, read, run tests and
-review in any number; one writer per worktree. Two builders run at once only
-on different issues whose units do not overlap. One builder per unit holds
-across sessions, via new-issue's overlap check and step 1's; an issue that
-waits for the owner holds none.
+Read in parallel, write in series: subagents may search, read and review in
+any number; one writer per worktree, and [one test run](#when-tests-run) per
+question. Two builders run at once only on different issues whose units do not
+overlap. One builder per unit holds across sessions, via new-issue's overlap
+check and step 1's; an issue that waits for the owner holds none.
 
 A question for the owner stops only the work that needs its answer. Before you
 report that everything left is waiting, check each issue left in your list
 against [before starting](references/before-starting.md) again, and start every
 one it lets through.
+
+## When tests run
+
+Run a test only when its answer is not known yet:
+
+- **Building, and after each fix:** the repo's fast check, or the part of it
+  that AGENTS.md gives for the files you changed.
+- **Once before `gh pr ready`, only for `Risk: high`** (declared, or by path):
+  the `Full check:` in AGENTS.md, where the repo has one, on the head that
+  passed the council. A ready PR can be landed by the sweep. A failure is step 5.
+- **Not again** on code that passed: not after a rebase that left the patch
+  unchanged, and not because main moved. With `.fast-check.json`, `land` runs
+  that check itself on the merged tree: it is the gate's own proof, so it takes
+  no builder's word for it, and you don't run it for `land`.
+- **Main:** never run or wait for its full check. Where a repo has one, a job
+  runs it after merges; `land` holds with `main-broken` while it fails
+  ([when main is broken](references/review.md#when-main-is-broken)).
 
 ## 1. Read
 
@@ -44,7 +61,7 @@ per [placement](references/placement.md). Branch `<key>-<slug>`, PR title
 ## 3. Build
 
 Nothing runs on GitHub Actions: all verification is local. Build, prove the
-change per `Proof:`, and run the repo's fast check. Before pushing Commit 1,
+change per `Proof:`, and [test it](#when-tests-run). Before pushing Commit 1,
 run a pre-push self-check against every AC and every caller of changed code,
 and `python3 <path>/check-comments --base origin/<default>`, which `land` runs.
 Run every `python3 <path>/...` here and in the references with the working
@@ -63,6 +80,7 @@ judge automatically inside `council round`. Fix real findings in one commit
 what it prints into the PR body. Never wait for or request a GitHub review
 ([review evidence](references/review.md)). For Needs PC `yes` or `manual`,
 follow [PC checks](references/pc-check.md) and run `pc-sync` before readiness.
+For `Risk: high`, first run the [full check](#when-tests-run), if there is one.
 Run `gh pr ready <n>` and land it as step 6 says.
 
 ## 5. Fix
@@ -70,8 +88,10 @@ Run `gh pr ready <n>` and land it as step 6 says.
 For anything arriving after a council pass (a failed local check, PC fail,
 human review, or real Codex advice):
 
-1. Make the smallest fix (scope stays fixed); reply with the reason if wrong.
-2. Run the fast check and make one fix commit.
+1. Put a ready `Risk: high` PR back to draft (`gh pr ready <n> --undo`): the new
+   head needs step 4 again, full check included. Make the smallest fix (scope
+   stays fixed); reply with the reason if wrong.
+2. Test the fix ([when](#when-tests-run)) and make one fix commit.
 3. Review the fix with `council round --since <passed-head>`, push, run
    `council pass`, and update the PR body.
 4. For PC-required work, run `review-gate.sh <n> pc-sync` and renew the
@@ -101,7 +121,9 @@ live-checkout work, advance it per
 
 ## 7. Clean up
 
-After verified merge, run `worktree-cleanup --worktree <path>` then `--apply`
-from outside the worktree; keep any path it declines and report why. Report
+After verified merge, run `worktree-cleanup --worktree <path>` from outside the
+worktree; run `--apply` only when it reports `remove`. Keep any path it
+declines and report why: a harness-owned worktree kept only for `in use (self:`
+is clean and defers to `daily-sweep`; fix or report any other reason. Report
 merged state, tracker closeout, cleanup and remaining actions, ending with the
 repo's exact try command (e.g. `scripts/try <n>` or `scripts/try main`).

@@ -1,50 +1,4 @@
 #!/usr/bin/env python3
-"""List the worktrees under the managed roots; with --apply, remove the safe ones.
-
-Managed roots: the worktree root (AGENT_WORKTREE_ROOT, else <home>/dev/.worktrees,
-which is %USERPROFILE%\\dev\\.worktrees on Windows) and the legacy ~/worktrees and
-~/dev/worktrees.
-
-With --apply, a worktree, its local branch and its remote branch (if still
-there) are removed only when all of these hold:
-
-- its PR is merged;
-- `git status --porcelain --untracked-files=all` is empty;
-- it holds no ignored files beyond regenerable caches (dependency folders,
-  virtualenvs, bytecode, tool caches, build output, Next.js and TypeScript
-  build files, Prisma client output), since `git worktree remove` would
-  delete them;
-- HEAD equals the PR head SHA;
-- no process has its working directory inside it.
-
-Everything else is listed and kept. These are never touched: worktrees under
-~/.t3/worktrees, ~/.tb-bridge, <repo>/.claude/worktrees or <repo>/.codex/worktrees,
-any main checkout, and any live checkout named in agent-skills' repos.yaml.
-
-Branches: the run then lists every local branch of each repo that has a listed
-worktree (with --repo, of that repo). With --apply it deletes a branch only when
-its PR is merged and the branch head equals the PR head; a squash merge leaves
-the branch unmerged for Git, so `git branch -d` is no test. Every other branch
-is kept with its reason; the default branch and a branch that any worktree
-has checked out, or is rebasing or bisecting, are never deleted. It also prunes
-origin's remote-tracking refs whose remote branch is gone. --worktree skips
-this; --json lists worktrees only.
-
-Usage:
-  worktree-cleanup                     report only, deletes nothing
-  worktree-cleanup --apply             remove what is safe
-  worktree-cleanup --repo <path>       only that repo's worktrees and branches
-  worktree-cleanup --worktree <path>   only that worktree (right after a merge)
-
-Processes: lsof on macOS, /proc on Linux. On Linux, a process of yours whose
-working directory can't be read (one that is not dumpable, for example)
-makes the check unknown, so nothing is removed. Windows has no portable way to read
-another process's working directory, so there --apply tries to rename the
-folder and back right before removal; Windows refuses while anything holds it
-open. A report on Windows shows `at apply` in the IN USE column.
-
-Standard library only; Python 3 on macOS, Linux and Windows.
-"""
 import argparse
 import json
 import ntpath
@@ -89,7 +43,8 @@ def managed_roots(env=None, system=None):
     roots, seen = [], set()
     for path, label in ((resolve_root(env, system), "root"),
                         (join(home, "worktrees"), "legacy"),
-                        (join(home, "dev", "worktrees"), "legacy")):
+                        (join(home, "dev", "worktrees"), "legacy"),
+                        (join(home, ".t3", "worktrees"), "legacy")):
         key = path.rstrip("\\/").lower() if system == "Windows" else path.rstrip("/")
         if key not in seen:
             seen.add(key)
@@ -101,7 +56,7 @@ def protected_roots(env=None, system=None):
     env = os.environ if env is None else env
     system = system or platform.system()
     join, home = _join(system), home_dir(env, system)
-    return [(join(home, ".t3", "worktrees"), "T3 worktree"), (join(home, ".tb-bridge"), "tb-bridge")]
+    return [(join(home, ".tb-bridge"), "tb-bridge")]
 
 
 def live_checkouts(text):
@@ -279,8 +234,16 @@ def unknown_ignored(path):
 
 
 # -- processes --------------------------------------------------------------
+def clean_proc_name(raw):
+    text = re.sub(
+        r"\\x([0-9a-fA-F]{2})",
+        lambda m: chr(int(m.group(1), 16)) if 0x20 <= int(m.group(1), 16) <= 0x7E else " ",
+        raw,
+    )
+    return " ".join(text.split())
+
+
 def process_cwds(system):
-    """Normalized working directories of running processes, or None if unknown."""
     if system == "Windows":
         return None
     cwds = []
@@ -289,35 +252,137 @@ def process_cwds(system):
             if not pid.isdigit():
                 continue
             try:
-                cwds.append(os.readlink("/proc/%s/cwd" % pid))
+                cwd = os.readlink("/proc/%s/cwd" % pid)
             except (FileNotFoundError, ProcessLookupError):
-                continue  # the process exited
+                continue
             except PermissionError:
-                # Another user's process is out of reach, as it is for lsof.
-                # One of ours whose cwd is hidden (not dumpable, or holding
-                # capabilities we lack) could be anywhere, so the scan is
-                # unknown and nothing is removed. /proc/<pid> itself stays
-                # owned by the process's user even when it is not dumpable.
                 try:
                     if os.stat("/proc/%s" % pid).st_uid == os.getuid():
                         return None
                 except (FileNotFoundError, ProcessLookupError):
                     continue
+                continue
             except OSError:
                 return None
+            try:
+                with open("/proc/%s/comm" % pid, encoding="utf-8", errors="replace") as f:
+                    name = clean_proc_name(f.read())
+            except OSError:
+                name = ""
+            cwds.append((int(pid), name, os.path.normcase(cwd)))
     else:
-        rc, out, _ = run(["lsof", "-w", "-d", "cwd", "-Fn"])
+        rc, out, _ = run(["lsof", "-w", "-d", "cwd", "-Fpcn"])
         if rc != 0:
             return None
-        cwds = [line[1:] for line in out.splitlines() if line.startswith("n")]
-    return [os.path.normcase(c) for c in cwds]
+        pid, name = None, ""
+        for line in out.splitlines():
+            if line.startswith("p"):
+                try:
+                    pid = int(line[1:])
+                except ValueError:
+                    pid = None
+                name = ""
+            elif line.startswith("c"):
+                name = clean_proc_name(line[1:])
+            elif line.startswith("n"):
+                cwds.append((pid, name, os.path.normcase(line[1:])))
+    return cwds
 
 
-def in_use(path, cwds):
+def parent_pids(system):
+    if system == "Windows":
+        return {}
+    parents = {}
+    if system == "Linux" and os.path.isdir("/proc"):
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open("/proc/%s/stat" % pid, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            except OSError:
+                continue
+            end = text.rfind(")")
+            if end < 0:
+                continue
+            fields = text[end + 2:].split()
+            if len(fields) >= 2 and fields[1].isdigit():
+                parents[int(pid)] = int(fields[1])
+    else:
+        rc, out, _ = run(["ps", "-eo", "pid=,ppid="])
+        if rc != 0:
+            return {}
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                parents[int(parts[0])] = int(parts[1])
+    return parents
+
+
+def ancestor_pids(parents):
+    seen = {os.getpid()}
+    cur = os.getppid()
+    while cur and cur > 1 and cur not in seen:
+        seen.add(cur)
+        cur = parents.get(cur)
+    return seen
+
+
+def worktree_holders(path, cwds, parents=None):
     if cwds is None:
         return None
     target = norm(path)
-    return any(inside(c, target) for c in cwds)
+    holders = []
+    for entry in cwds:
+        if isinstance(entry, tuple):
+            pid, name, cwd = entry
+        else:
+            pid, name, cwd = None, "", entry
+        if inside(cwd, target):
+            holders.append((pid, name))
+    if not holders:
+        return ([], [])
+    parents = {} if parents is None else parents
+    ancestors = ancestor_pids(parents)
+    worktree_ancestors = {pid for pid, _ in holders if pid in ancestors}
+    children = {}
+    for pid, ppid in parents.items():
+        children.setdefault(ppid, []).append(pid)
+    visited = set(worktree_ancestors)
+    stack = list(worktree_ancestors)
+    while stack:
+        cur = stack.pop()
+        for child in children.get(cur, ()):
+            if child not in visited:
+                visited.add(child)
+                stack.append(child)
+    session = ancestors | visited
+    other_names, self_names = [], []
+    for pid, name in holders:
+        label = name or ("pid %d" % pid if pid is not None else "process")
+        if pid in session:
+            self_names.append(label)
+        else:
+            other_names.append(label)
+    return (sorted(set(other_names)), sorted(set(self_names)))
+
+
+def format_names(names):
+    return ", ".join(names[:3]) + (", ..." if len(names) > 3 else "")
+
+
+def format_in_use(other_names, self_names):
+    parts = []
+    if other_names:
+        parts.append(format_names(other_names))
+    if self_names:
+        parts.append("self: " + format_names(self_names))
+    return "in use (%s)" % "; ".join(parts) if parts else "in use"
+
+
+def in_use(path, cwds):
+    holders = worktree_holders(path, cwds)
+    return None if holders is None else bool(holders[0] or holders[1])
 
 
 def windows_dir_in_use(path):
@@ -361,6 +426,7 @@ class Context(object):
                 paths = [os.path.expanduser(p) for p in live_checkouts(f.read())]
             self.live = [norm(p) for p in paths if os.path.isabs(p)]
         self.cwds = None if system == "Windows" else process_cwds(system)
+        self.parents = {} if system == "Windows" else parent_pids(system)
         self.prs = {}
 
     def show(self, path):
@@ -468,10 +534,11 @@ def inspect_local(row, ctx):
     if ctx.system == "Windows":
         row.busy = DEFERRED
     else:
-        busy = in_use(path, ctx.cwds)
+        holders = worktree_holders(path, ctx.cwds, ctx.parents)
+        busy = None if holders is None else bool(holders[0] or holders[1])
         row.busy = {True: "yes", False: "no", None: "?"}[busy]
         if busy:
-            row.reasons.append("in use")
+            row.reasons.append(format_in_use(*holders))
         elif busy is None:
             row.reasons.append("process check unavailable")
 
@@ -547,12 +614,20 @@ def remove(row, ctx):
     if git(row.path, "rev-parse", "HEAD")[1] != row.pr_head:
         return "keep", "HEAD moved before removal"
     try:
-        busy = (windows_dir_in_use(row.path) if ctx.system == "Windows"
-                else in_use(row.path, process_cwds(ctx.system)))
+        if ctx.system == "Windows":
+            busy = windows_dir_in_use(row.path)
+            if busy is not False:
+                return "keep", "in use" if busy else "process check unavailable"
+        else:
+            cwds = process_cwds(ctx.system)
+            if cwds is None:
+                return "keep", "process check unavailable"
+            target = norm(row.path)
+            if any(inside(entry[2] if isinstance(entry, tuple) else entry, target) for entry in cwds):
+                holders = worktree_holders(row.path, cwds, parent_pids(ctx.system))
+                return "keep", format_in_use(*holders)
     except RuntimeError as e:
         return "failed", str(e)
-    if busy is not False:
-        return "keep", "in use" if busy else "process check unavailable"
     rc, out, err = git(row.main, "worktree", "remove", row.path)
     if rc != 0:
         return "failed", "git worktree remove: " + first_line(err or out)
@@ -683,7 +758,9 @@ def sweep_branches(main, repo, rows, ctx):
 
 # -- main -------------------------------------------------------------------
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        description="List the worktrees under the managed roots; with --apply, remove the safe ones."
+    )
     parser.add_argument("--apply", action="store_true", help="remove what is safe (default: report only)")
     parser.add_argument("--repo", help="only this repo's worktrees")
     parser.add_argument("--worktree", help="only this worktree")

@@ -39,12 +39,15 @@ and PC evidence.
   and no tokens, so `setup` installs dependencies. On a Mac a sandbox also
   blocks outside files, logins and local sockets (Docker included).
   It first takes one of this machine's slots, shared by every repo: two, or
-  the number in `~/.fast-check/slots`. While all are busy it waits and says for
-  how long; its 20 minutes start with the slot. A slot frees when its run ends
-  or is killed.
+  the number in `~/.fast-check/slots`. While all are busy it waits its turn and
+  says how many are ahead and for how long; its 20 minutes start with the slot.
+  A slot frees when its run ends or is killed.
 - `python3 <path>/fast-check.py --slot -- <command>` runs any command in one of
-  those slots, in place and with no time limit, prints the seconds it took and
-  exits with its code. Use it for a repo's own fast check or longer suite.
+  those slots, in place, prints the seconds it took and exits with its code. Use
+  it for a repo's own fast check or longer suite. After 30 minutes in the slot,
+  or `--limit <minutes>` given before `--`, it stops the command with everything
+  it started and exits 124: that is a failure, never a pass. Find what hangs
+  before you raise the limit.
 - `fast-check-unconfined`: a Dependabot PR on a machine without that sandbox.
   Nothing ran; land it from the Mac.
 - `record` prints, as one line of JSON, the council record the head's
@@ -69,6 +72,19 @@ still fail or hold the head.
 Read the failed logs or the review on exit 2. On 1, inspect the reason: mark a
 draft ready only after the council passes; report API errors as blockers.
 Do not leave a polling shell running when handing back.
+
+## When main is broken
+
+Where `repos.yaml` in agent-skills gives a repo a `main_check`, a job tests main
+in full after merges and posts the result as the commit status `main-check`. A
+failure is tried twice and gets one issue. From then on `land` exits 3 with
+`main-broken` and names that issue, for every PR but the one that fixes it: its
+title starts with the issue's key, or its body closes the GitHub issue.
+
+Read the issue. If nobody is on it, build it now, before anything else in the
+repo. Otherwise leave your PR ready and run `land` again once main passes: a
+hold needs no new council, rebase or test run. A repo without a `main-check`
+status is never held, nor is a proven sync.
 
 ## Current-head evidence
 
