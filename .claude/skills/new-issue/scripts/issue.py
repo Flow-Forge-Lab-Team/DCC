@@ -32,6 +32,11 @@ ANY_GOAL, ANY_CRITERION = '- Goal: x\n\n', 'AC1: x\n\n'
 TITLE = re.compile(r'\s*(?:#[ \t]+|[*_]*title[*_]*[ \t]*:[*_]*[ \t]*)(\S.*)\n*', re.I)
 NEEDS_PC = re.compile(r'[`*_]*(no\b.*|(yes|manual)\s*\(.*\S\s*(->|→)\s*[^\s)].*\))', re.I)
 SIZE = re.compile(r'[`*_]*exception\s*\(\s*[^\s)].*\)', re.I)
+HIGH_RISK = re.compile(r'[`*_]*high\b', re.I)
+RISK_KIND = re.compile(r'\b(secrets?|credentials?|payments?|live client data|production deploy(?:ment)? config\w*|'
+                       r'destructive migrations?|risky paths?)\b', re.I)
+RISK_MEANS = ('high risk means secrets, payments, live client data, production deploy config, destructive migrations, '
+              'or a risky path AGENTS.md names; anything else is normal risk, so leave the line out')
 
 WHOLE, BARE = 'the whole file', 'bare'
 DATA = 'json|jsonl|ya?ml|toml|csv|tsv|ini|cfg|txt|xml|plist|lock'
@@ -371,11 +376,18 @@ def differences(tracker, made, title, body):
         (not same, 'its handoff is not the one meant: set it by hand')) if wrong]
 
 
+def risk_warnings(text):
+    risks = [' '.join(value.split()) for value in values_of(text, 'risk')]
+    return [f'warning: `Risk: {risk}` names no high-risk kind: {RISK_MEANS}'
+            for risk in risks if HIGH_RISK.match(risk) and not RISK_KIND.search(risk)]
+
+
 def cmd_check(args):
     text = args.file.read_text(encoding='utf-8')
     problems = check(text)
     print('\n'.join('- ' + problem for problem in problems) or 'check: ok' + (
         '; `create` adds the Current handoff' if handoff.parse(text)['status'] == handoff.MISSING else ''))
+    print(''.join(warning + '\n' for warning in risk_warnings(text)), end='')
     return 2 if problems else 0
 
 

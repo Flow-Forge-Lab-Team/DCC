@@ -41,8 +41,11 @@ description: "Write one issue, in Linear or GitHub, in the shape start-work expe
 
    - Needs PC: `yes` only for the PC's private data or tools; `manual` when the
      owner checks.
-   - Risk: secrets, payments, live client data, production deploy config, a
-     migration that drops or rewrites data, or a risky path.
+   - Risk: high means secrets, payments, live client data, production deploy
+     config, destructive migrations, or a risky path AGENTS.md names. Anything
+     else is normal risk: omit the line. High: "rotates the payments secret",
+     "destructive migration drops a column". Normal: "saves a note", "lists
+     items".
    - Proof: `tests` for behaviour and bug fixes, end-to-end for an app with a
      screen; `refactor` when the existing suite proves it; `none` for docs, skill
      text, config and runbooks.

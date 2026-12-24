@@ -37,7 +37,8 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
   `.risk-paths.json`; without that file, declare the risky paths named here.
 - For PC yes or manual, run `review-gate.sh <n> pc-sync` before readiness and
   after each push; `needs-pc` holds until a person-posted current-head pass.
-- Rebase only for real conflicts (new council, plus PC check if required).
+- Rebase only for real conflicts, then `council round --rebased` (an unchanged
+  patch keeps its pass) and any PC check.
   Deploy promptly. After verified merge, run `worktree-cleanup --worktree
   <path>` then `--apply` from outside it; end the builder's final report
   with the repo's exact try command (`scripts/try <main|PR|branch>`).

@@ -46,11 +46,14 @@ Set the builder via `--builder <model>`, `COUNCIL_BUILDER`, or the PR body's
 
 `council round` automatically runs the judge from `council-table.json` on every
 raised blocker or should and prints an action (`fix`, `skip`, `ask`, or
-`no judge`) and plain sentence. Run `council judge` manually only if a round
-was left unjudged.
+`no judge`), who hits it, the harm, and a plain sentence. Run `council judge`
+manually only if a round was left unjudged.
 
 - `fix`: fix it, or dispute it with evidence.
-- `skip`: `council` auto-declines it with the judge's plain sentence by default.
+- `skip`: the judge called it false, or both rare and small with no acceptance
+  criterion broken or untested. Nothing else is skipped: a rare but serious
+  finding counts, and so does a small one people hit every day.
+  `council` auto-declines it with the judge's plain sentence by default.
   Leave it out of `--ledger` and run `council pass` if no actionable findings
   remain. Only pass `--override-skip <id>` on `council round --since` for
   private data, a secret in the diff, or a live repro showing everyday use hits it.
@@ -74,8 +77,9 @@ does what the issue asks and no more.
 - Prefer deleting or narrowing code over adding guards, options, or helpers.
 - Decline any finding that adds a new capability into a follow-up issue
   (`<id> declined: follow-up <issue>`).
-- Decline failures requiring two unusual conditions together, wider
-  compatibility, or tests for paths outside the acceptance criteria.
+- Decline failures requiring two unusual conditions together (unless the judge
+  graded the harm `serious`), wider compatibility, or tests for paths outside
+  the acceptance criteria.
 - One fix commit per round, plus a separate commit for exempt fixes (`harm=serious`
   or citing an AC where the judge did not answer `criterion=no`), staying under
   the round fix cap (larger of 60 lines or 15% of round 1 hand-written lines).
@@ -102,7 +106,8 @@ Stuck when round 3 ends with an open finding a confirmation cannot cover or
 leaves open, or after two replies on a disputed finding: add `needs-greg`,
 comment both sides in two or three lines each, notify with
 [notifications](notifications.md), and stop. Only the owner restarts a stuck
-council (`--restart-stuck "<decision>"`).
+council (`--restart-stuck "<decision>"`, with `--ledger <file>` declining each
+finding the owner accepted: `<id> declined: owner accepted: <reason>`).
 
 ## 6. After a rebase
 
@@ -111,6 +116,32 @@ editing generated skill copies by hand. When no blocker or should is open, push
 and run `council round --base origin/<default-branch> --issue <file> --rebased`
 (adding `--ledger <file>` for declined findings) to open a fresh three-round
 council on the rebased head.
+
+The same command after a pass compares the hand-written patch before and after
+the rebase:
+
+- Same patch, and the new base changed none of its files: the pass carries, no
+  seat runs. Push and run `council pass`.
+- Same patch, but the base changed a file it also touches: the seats that
+  passed it read only where the two meet, and may raise only blockers.
+- Anything else, or a one-family pass on a `Risk: high` change: a new council on
+  the whole change.
+
+A carried pass does not look at the change again: defects the first council
+missed, or a clash through a file only the base changed, are left to the fast
+check on the merged tree. `land` repeats the comparison itself.
+
+The default branch's `.generated-files.json` names files to leave out of the
+comparison: `{"files": ["docs/build.json", "gen/"], "command": "<regenerates them>"}`.
+The command runs as the fast check does (own clone, no `setup`), from the base's
+copy of those files, and must reproduce the committed ones exactly.
+
+A new council on the branch, after a rebase or a restart, starts with what the
+earlier ones settled: each finding judge-skipped or declined, with its reason.
+A finding that repeats one is dropped as already settled unless a line it cites
+changed since that finding was closed. The seat marks a repeat `Repeats: S1`;
+the same words at the same place count without the mark. Fixed and resolved findings are not
+settled. `council pass` lists the carried ones once under `Known limits`.
 
 ## Taking over
 

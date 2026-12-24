@@ -85,9 +85,9 @@ verifies the gate locally (council, record, PC, holds, skill copies,
 `review-gate` success on that head and squash-merges it pinned. A held PR
 (needs-pc, needs-greg) lands once the hold clears; daily-sweep also
 lands clean ready PRs. On a moved head return to step 5. Verify state is MERGED
-before closeout. Rebase only on a real conflict (new council + PC check if
-required). Deploy promptly per repo procedure. If the PR carried uncommitted
-live-checkout work, advance it per
+before closeout. Rebase only on a real conflict (`council round --rebased`; an
+unchanged patch keeps its pass; renew any PC check). Deploy promptly per repo
+procedure. If the PR carried uncommitted live-checkout work, advance it per
 [live-checkout recovery](references/live-checkout.md).
 
 ## 7. Clean up

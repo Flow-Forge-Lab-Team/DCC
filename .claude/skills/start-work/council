@@ -651,6 +651,7 @@ WHY = {'in-row': "the builder's row names it",
        'answers-fix': 'raised a finding the fix answers',
        'confirms-fix': 'raised a round-3 finding the confirmation asks about',
        'reads-fix': 'answered an earlier round and reads the commits since',
+       'reads-meeting': 'passed the change and reads where the new base meets it',
        'rerun': 'rerun after a failure', 'by-hand': 'seated by hand',
        'not-in-row': "the builder's row does not name it",
        'earlier-sat': 'an earlier reviewer of the row could sit',
@@ -878,7 +879,11 @@ DROPPED = {'severity': 'not a blocker or should', 'no-citation': 'no citation',
            'not-in-file': 'quotes words the file does not hold',
            'confirmation': 'a confirmation raises nothing',
            'confirm-only-severity': 'confirm-only round 2 allows blockers only',
-           'confirm-only-untouched': 'confirm-only round 2 allows findings on fix lines only'}
+           'confirm-only-untouched': 'confirm-only round 2 allows findings on fix lines only',
+           'settled': 'already settled in an earlier council'}
+
+
+REPEATS = re.compile(r'\s*\bRepeats\s*:\s*`?(S\d+)\b`?[.,;]?', re.I)
 
 
 def touched_lines(since, head):
@@ -919,6 +924,69 @@ def finding_location(text, root=''):
     while path.startswith('./'):
         path = path[2:]
     return path, int(match.group(2))
+
+
+def cited_lines(text, root=''):
+    spots = set()
+    for match in re.finditer(r'([^\s`:]+):(\d+)(?:-(\d+))?', text):
+        path, first = finding_location('%s:%s' % (match.group(1).lstrip('(["\''), match.group(2)), root)
+        if path:
+            spots |= {(path, line) for line in range(first, int(match.group(3) or first) + 1)}
+    path, line = finding_location(text, root)
+    return spots | ({(path, line)} if path else set())
+
+
+def same_words(text):
+    return ' '.join(re.sub(r':\d+(-\d+)?', '', text).lower().split())
+
+
+def held(commit):
+    return git_ok('cat-file', '-e', commit + '^{commit}') or git_ok('fetch', '-q', '--no-tags', 'origin', commit)
+
+
+def moved_line(path, line, since, head, edited=False):
+    shift = 0
+    for hunk in re.finditer(r'(?m)^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@',
+                            git('diff', '--unified=0', '--no-renames', since, head, '--', path)):
+        start, removed, onto, added = (int(1 if part is None else part) for part in hunk.groups())
+        if start <= line < start + removed:
+            return onto + line - start if edited and line - start < added else None
+        if line >= start + max(removed, 1):
+            shift += added - removed
+    return line + shift
+
+
+def place_now(item, head, root=''):
+    path, line = finding_location(item['text'], root)
+    if not path or not all(map(held, (item['raised'], item['head'], head))):
+        return None
+    line = moved_line(path, line, item['raised'], item['head'], edited=True)
+    line = line and moved_line(path, line, item['head'], head)
+    return (path, line) if line else None
+
+
+def repeated(item, text, head, root=''):
+    return same_words(item['text']) == same_words(text) \
+        and finding_location(text, root) == (place_now(item, head, root) or ())
+
+
+def cited_line_changed(text, since, head, root=''):
+    spots = cited_lines(text, root)
+    if not spots or not held(since):
+        return True
+    touched = touched_lines(since, head)
+    return any(line in touched.get(path, ()) for path, line in spots)
+
+
+def settled_check(items, head, root=''):
+    by_id = {item['id']: item for item in items or ()}
+
+    def check(text):
+        named = [by_id[name.upper()] for name in REPEATS.findall(text) if name.upper() in by_id]
+        text = REPEATS.sub('', text).strip()
+        item = named[0] if named else next((item for item in items or () if repeated(item, text, head, root)), None)
+        return text, item and item['id'], bool(item) and not cited_line_changed(text, item['head'], head, root)
+    return check
 
 
 def judge_diff(base, findings, root=''):
@@ -1001,7 +1069,7 @@ def cited(cite, criteria, head, root):
     return 'no-citation'
 
 
-def read_reply(name, reply, error, check=None, confirm_fix=None, root='', token=None):
+def read_reply(name, reply, error, check=None, confirm_fix=None, root='', token=None, settled=None):
     """A seat's result from its reply text.
 
     With `token`, a reply that does not hold it never opened the round's diff and is no review.
@@ -1025,8 +1093,15 @@ def read_reply(name, reply, error, check=None, confirm_fix=None, root='', token=
         label = ' '.join(found.group(1).split()).lower() if found else ''
         if found and label not in ('resolved', 'still open'):
             finding = {'id': first.group(1).lower(), 'severity': label, 'text': found.group(2).strip()}
+            repeats, closed = None, False
+            if settled:
+                finding['text'], repeats, closed = settled(finding['text'])
+            if repeats:
+                finding['repeats'] = repeats
             if finding['severity'] not in SEVERE:
                 why = 'severity'
+            elif closed:
+                why = 'settled'
             elif confirm_fix is not None:
                 if finding['severity'] != 'blocker':
                     why = 'confirm-only-severity'
@@ -1130,8 +1205,8 @@ def kept_out(council):
 
 
 def action(answer):
-    matters = answer['criterion'] != 'no' or (answer['who'] != 'rare' and answer['harm'] == 'serious')
-    if answer['true'] == 'no' or not matters:
+    rare_and_small = answer['criterion'] == 'no' and answer['who'] == 'rare' and answer['harm'] == 'small'
+    if answer['true'] == 'no' or rare_and_small:
         return 'skip'
     return 'ask' if answer['true'] == 'unsure' or answer['fix'] == 'large' else 'fix'
 
@@ -1297,6 +1372,7 @@ def beside(name, filename):
 
 
 SIZE = beside('change_size', 'change-size.py')
+CARRY = beside('record_check', 'record-check.py')
 
 
 def usage():
@@ -1438,7 +1514,7 @@ def fix_cap_said(council):
 
 def last_ran(councils):
     """The branch's latest council that ran a round, past one that holds only a size refusal."""
-    return next((council for council in reversed(councils) if council['rounds']), {})
+    return next((council for council in reversed(councils) if council['rounds'] or council.get('carried')), {})
 
 
 def refusals(councils):
@@ -1497,6 +1573,77 @@ def skipped_answers(council):
     return {fid: ans for fid, ans in judge_answers(council).items()
             if fid in found and found[fid]['severity'] in SEVERE
             and not found[fid]['resolved'] and ans.get('action') == 'skip'}
+
+
+def closing_ledger(council, ledger):
+    ended = council.get('passed') or council.get('stuck') or council.get('rebased')
+    return ended.get('ledger') if ended else ledger
+
+
+def reraised(council):
+    active = findings(council)
+    return {finding.get('repeats') for entry in reviews(council) if not entry.get('set_aside')
+            for seat in entry['seats'].values() for finding in seat.get('findings', [])
+            if finding['id'] in active} - {None}
+
+
+def closed_findings(council, ledger, root=''):
+    raised, closed, replaced = {}, {}, []
+    end = {'head': reviews(council)[-1]['head'], 'ledger': ledger, 'seats': {}, 'kind': 'end'}
+    for entry in reviews(council) + [end]:
+        if entry.get('set_aside'):
+            continue
+        for match in filter(None, map(OUTCOME.match, (entry.get('ledger') or '').splitlines())):
+            fid = match.group(1).lower()
+            if match.group(2).lower() == 'declined':
+                closed.setdefault(fid, {'head': entry['head']})['reason'] = match.group(3).strip()
+            else:
+                closed.pop(fid, None)
+        for name, seat in entry['seats'].items():
+            if entry['kind'] == 'full' and seat.get('verdict'):
+                gone = [fid for fid in closed if fid in raised and fid.rsplit('-', 1)[0] == name]
+                replaced += [item for item in (dict(raised[fid], finding=fid, **closed.pop(fid)) for fid in gone)
+                             if place_now(item, entry['head'], root)]
+            for finding in seat.get('findings', []):
+                raised[finding['id']] = dict(severity=finding['severity'], text=finding['text'],
+                                             raised=entry['head'])
+                replaced = [item for item in replaced if not repeated(item, finding['text'], entry['head'], root)]
+                closed.pop(finding['id'], None)
+        for fid, answer in (entry.get('judge') or {}).get('answers', {}).items():
+            if answer.get('action') == 'skip':
+                closed.setdefault(fid, {'head': entry['head'], 'reason': skip_reason(answer)})
+    return replaced + [dict(raised[fid], finding=fid, **closed[fid]) for fid, finding in findings(council).items()
+                       if fid in closed and finding['severity'] in SEVERE and not finding['resolved']]
+
+
+def settled_findings(councils, ledger=None, root=''):
+    carried = []
+    for number, council in enumerate(councils, 1):
+        if not council['rounds'] and not council.get('carried'):
+            continue
+        again = reraised(council)
+        carried = [dict(item, listed=True) for item in council.get('settled', carried) if item['id'] not in again]
+        carried += [dict(item, council=number)
+                    for item in (closed_findings(council, closing_ledger(council, ledger), root)
+                                 if council['rounds'] else [])]
+        carried = [dict(item, id='S%d' % n) for n, item in enumerate(carried, 1)]
+    return carried
+
+
+def settled_said(items):
+    if not items:
+        return ''
+    return ('\n\n## Already settled\n\nEarlier councils of this branch closed these findings. Do not raise one again '
+            'unless a line it cites has changed since. If you do, put `Repeats: <its S id>` just before `Cites:`.\n\n'
+            + '\n'.join('%s [%s] %s Closed: %s' % (item['id'], item['severity'], item['text'], item['reason'])
+                        for item in items))
+
+
+def settled_limits(council, listed=True):
+    again = reraised(council)
+    return ['- council %d %s (carried, declined): %s' % (item['council'], item['finding'], item['reason'])
+            for item in council.get('settled', [])
+            if item['id'] not in again and (listed or not item.get('listed'))]
 
 
 def parse_override_skips(raw):
@@ -1572,7 +1719,7 @@ def known_limits_lines(council, marked=None):
         else:
             taken = 'declined' if marked.get(fid) == 'declined' else (marked.get(fid) or 'open')
         lines.append('- %s (%s, %s): %s' % (fid, verdict, taken, skip_reason(ans)))
-    return lines
+    return lines + settled_limits(council)
 
 
 def post_judge_next(council, work, entry):
@@ -1834,14 +1981,23 @@ class Work:
                 else:
                     why = 'the latest council passed' if passed else 'this branch has no open council'
                 raise Refuse('--restart-stuck is only for a council stuck at three rounds: ' + why)
-            plan.update(council=None, restart={'from': council, 'reason': args.restart_stuck.strip()})
-        if args.rebased:
-            if not args.base or args.since:
-                raise Refuse('--rebased opens a whole-change council: give --base REF, not --since')
+            accepted = Path(args.ledger).read_text(encoding='utf-8') if args.ledger else ''
+            ledger, _ = merge_skip_ledger(council, '%s\n%s' % (reviews(council)[-1]['ledger'] or '', accepted))
+            plan.update(council=None, restart={'from': council, 'reason': args.restart_stuck.strip(),
+                                               'ledger': ledger})
+        if args.rebased and (not args.base or args.since):
+            raise Refuse('--rebased opens a whole-change council: give --base REF, not --since')
+        if args.rebased and not council and passed:
+            said = issue_intent(Path(args.issue).read_text(encoding='utf-8'), False, False)[0] \
+                if args.issue else args.intent or ''
+            plan['carry'] = self.carry(passed, args.base, said)
+        elif args.rebased:
             if not council or not council['rounds']:
                 raise Refuse('--rebased restarts an open council: ' + (
                     'the latest council passed, so a plain `council round --base` opens a new one'
                     if passed else 'this branch has no open council' if not council
+                    else 'the pass already carried to %s, so push and run `council pass`; with a new head, run '
+                    'a plain `council round --base`' % council['carried']['to_head'][:9] if council.get('carried')
                     else 'the open council has no round yet, so a plain `council round --base` runs one'))
             if git('merge-base', 'HEAD', args.base) == council['base']:
                 raise Refuse('--rebased needs a rebase: the merge base is still %s, the open council\'s'
@@ -1914,6 +2070,11 @@ class Work:
                     fid for fid in found
                     if marked.get(fid) in ('fixed', 'disputed') and not found[fid]['resolved'])
             plan['base'] = council['base']
+        elif plan.get('carry'):
+            carry = plan['carry']
+            plan.update(kind='fix', base=carry['to_base'], since=None, open=carry['seats'], seated='reads-meeting',
+                        meets=carry['meets'], ledger='(none: the council passed %s before the rebase)'
+                                                     % carry['from_head'][:9])
         elif args.base:
             plan['kind'], plan['base'] = 'full', git('merge-base', 'HEAD', args.base)
             if git_ok('diff', '--quiet', plan['base'], 'HEAD'):
@@ -1927,13 +2088,18 @@ class Work:
             # No target given: the latest round on this head, for a seat's rerun.
             latest = council['rounds'][-1]
             plan.update(kind=latest['kind'], base=council['base'], since=latest['since'],
-                        ledger=latest['ledger'], open=None)
+                        ledger=latest['ledger'], open=None, meets=latest.get('meets'))
             if latest.get('confirm_only'):
                 plan['_r2_candidates'] = latest.get('confirm') or []
         else:
             raise Refuse('give --base REF for the whole change, or --since SHA --ledger FILE for a fix')
         # The council this round continues; a restart or a rebase opens a new one.
         going = plan['council']
+        if going and going['rounds']:
+            plan['settled'] = going.get('settled', [])
+        else:
+            closing = plan.get('restart') or plan.get('rebase') or {}
+            plan['settled'] = settled_findings(self.state['councils'], closing.get('ledger'), self.root)
         if args.proof and not args.intent:
             raise Refuse('--proof goes with --intent: an issue declares its own Proof: line')
         # A council open before FLO-4998 has no bundle key and continues without one.
@@ -2008,6 +2174,38 @@ class Work:
             if args.since and going and not brief else None
         return plan
 
+    def carry(self, passed, ref, said):
+        now_said = dict(passed, intent='%s\n%s' % (passed['intent'], said))
+        head, record = passed['passed']['head'], published_record(self, self.state['councils'].index(passed) + 1)
+        onto = git('merge-base', 'HEAD', ref)
+        try:
+            if waits(now_said, self, command('gh')):
+                raise CARRY.NotCarried('one family reviewed this Risk: high change')
+            shown = gh_json(command('gh'), ['repos/%s/commits/%s/status' % (repo_slug(), head)]) if record else None
+            status = next((item for item in (shown or {}).get('statuses', []) if item.get('context') == 'council'), {})
+            if status.get('state') != 'success' or not (status.get('description') or '').endswith(
+                    ' record sha256:' + record['digest'][:16]):
+                raise CARRY.NotCarried('the pass has no record and successful council status on the PR')
+            rules = beside('risk_paths', 'risk-paths.py')
+            said = run(['git', 'ls-remote', '--symref', 'origin', 'HEAD'], check=False).stdout
+            default = re.search(r'^ref: refs/heads/(\S+)\tHEAD$', said, re.M).group(1)
+            config = CARRY.generated_config(self.pushed_tip(default))
+            old_base, new_base, shared = CARRY.meets(head, self.head, git('rev-parse', ref), config)
+            if old_base == new_base:
+                raise CARRY.NotCarried('the merge base is still %s' % old_base[:9])
+            CARRY.regenerate(old_base, head, config, default)
+            CARRY.regenerate(new_base, self.head, config, default)
+        except (CARRY.NotCarried, CARRY.Failed) as why:
+            print('council: the pass on %s does not carry: %s. A new council opens on the whole change'
+                  % (head[:9], why), file=sys.stderr)
+            return None
+        before = passed.get('carried') or {}
+        seats = {name for entry in reviews(passed) for name, seat in entry['seats'].items() if seat.get('verdict')}
+        return {'council': self.state['councils'].index(passed) + 1, 'record': record['digest'],
+                'from_head': head, 'from_base': old_base, 'to_base': onto, 'to_head': self.head, 'meets': shared,
+                'seats': sorted(seats) or before.get('seats', []),
+                'builder': sorted(builder_families(passed)), 'reviewers': sorted(reviewer_families(passed))}
+
     def hold_size(self, base, why, what, plan=None, declared=None):
         """The change's size. Above the limit with no exception: record the refusal and refuse."""
         lines, sizes = measure(base, self.head)
@@ -2055,7 +2253,9 @@ class Work:
         whole, _, fix = (HERE / 'council-brief.md').read_text(encoding='utf-8').partition('---fix-round---')
         fix, _, confirm = fix.partition('---confirmation---')
         confirm, _, confirm_r2 = confirm.partition('---confirm-only-r2---')
+        confirm_r2, _, meeting = confirm_r2.partition('---rebase---')
         block, earlier = '\n', []
+        intent = plan['intent'] + proof_lines(plan['proof']) + settled_said(plan['settled'])
 
         # The diff this round reviews opens with the round's token; the brief only says where it is.
         shown = 'change.diff' if plan['kind'] == 'full' else 'fix.diff'
@@ -2068,6 +2268,18 @@ class Work:
             (folder / name).write_text(first + git('diff', '%s..HEAD' % since) + '\n', encoding='utf-8')
             return '%s`, saved as `%s' % (text, folder / name)
 
+        if plan.get('meets'):
+            carry = plan.get('carry') or plan['council']['carried']
+            paths = ['--'] + [':(literal)' + path for path in plan['meets']]
+            sides = [git('diff', carry['from_base'], carry['to_base'], *paths),
+                     git('diff', carry['to_base'], self.head, *paths)]
+            (folder / shown).write_text('READ: %s\n\nWhat the base changed:\n\n%s\n\nThis change, on the new base:\n\n%s\n'
+                                        % (token, *sides), encoding='utf-8')
+            text = meeting.strip() + '\n'
+            for old, new in (('{repo}', self.root), ('{read}', str(folder / shown)), ('{seat}', seat),
+                             ('{files}', '\n'.join('- `%s`' % path for path in plan['meets'])), ('{intent}', intent)):
+                text = text.replace(old, new)
+            return text
         if plan['kind'] == 'confirm':
             # Only the change since round 3's head and the findings it confirms.
             mine = ['%s [%s] %s' % (f['id'], f['severity'], f['text'])
@@ -2098,7 +2310,7 @@ class Work:
             text = confirm_r2.strip() + '\n'
             for old, new in (('{repo}', self.root), ('{read}', str(folder / shown)),
                              ('{fix}', diff(plan['since'], 'fix.diff')),
-                             ('{intent}', plan['intent'] + proof_lines(plan['proof'])),
+                             ('{intent}', intent),
                              ('{earlier}', '\n'.join(mine) or '(none)'),
                              ('{ledger}', '\n'.join(ledger) or (plan['ledger'] or '')),
                              ('{seat}', seat), ('{next}', str(max(numbers or [0]) + 1))):
@@ -2121,7 +2333,7 @@ class Work:
                       ('{fix}', diff(plan['since'], 'fix.diff')),
                       ('{next}', str(max(numbers or [0]) + 1))]
         text = whole.replace('{round}\n', block)
-        for old, new in swaps + [('{seat}', seat), ('{intent}', plan['intent'] + proof_lines(plan['proof'])),
+        for old, new in swaps + [('{seat}', seat), ('{intent}', intent),
                                  ('{earlier}', '\n'.join(earlier) or '(none)'),
                                  ('{ledger}', plan['ledger'] or '')]:
             text = text.replace(old, new)
@@ -2180,7 +2392,7 @@ class Work:
                 # Kept, never deleted: the stuck council is the record of why.
                 stuck = restart['from']
                 stuck['stuck'] = {'head': stuck['rounds'][-1]['head'], 'restart_head': self.head,
-                                  'reason': restart['reason'], 'at': now()}
+                                  'reason': restart['reason'], 'ledger': restart['ledger'], 'at': now()}
                 council['after_stuck'] = stuck.get('after_stuck', 0) + 1
             rebase = plan.get('rebase')
             if rebase:
@@ -2194,6 +2406,14 @@ class Work:
                     council['after_stuck'] = old['after_stuck']
             self.state['councils'].append(council)
             plan['council'] = council
+        if not council['rounds'] and plan['settled']:
+            council['settled'] = plan['settled']
+        if not council['rounds']:
+            council.pop('carried', None)
+            if plan.get('carry'):
+                council['carried'] = plan['carry']
+        if plan.get('carry') and not plan['meets']:
+            return None
         if not council['rounds'] and plan['kind'] == 'full' and 'F1' in council.get('rules', ()):
             # F1: the change at round 1 sets the cap on its fixes; a review after a pass has none.
             change = plan['size']['lines'] if plan['size'] else measure(plan['base'], self.head)[0]
@@ -2214,6 +2434,8 @@ class Work:
         elif plan.get('confirm_only'):
             entry['confirm_only'] = True
             entry['confirm'] = plan.get('confirm') or []
+        if plan.get('meets'):
+            entry['meets'] = plan['meets']
         if families:
             entry['families'] = families
         if row:
@@ -2271,6 +2493,8 @@ def ending(council):
     """How the council ended, in a few words."""
     if council.get('passed'):
         return 'Passed on `%s`. %s' % (council['passed']['head'][:9], safe(council['passed'].get('line', '')))
+    if council.get('carried') and not council['rounds']:
+        return 'Open, carrying the pass on `%s`.' % council['carried']['from_head'][:9]
     if council.get('stuck'):
         return 'Stuck at `%s`; the owner restarted it: %s' % (
             council['stuck']['head'][:9], safe(council['stuck'].get('reason', '')))
@@ -2284,6 +2508,7 @@ def summary(branch, number, council, texts=True):
     """What a person reads first: the rounds, each seat and its model, each finding."""
     found = findings(council)
     ledger = ((council.get('passed') or {}).get('ledger') or (council.get('rebased') or {}).get('ledger')
+              or (council.get('stuck') or {}).get('ledger')
               or (reviews(council)[-1].get('ledger') if council['rounds'] else '') or '')
     try:
         marked = outcomes(ledger)
@@ -2300,6 +2525,11 @@ def summary(branch, number, council, texts=True):
             safe(', '.join(check['builder']) or 'unknown'), safe(', '.join(check['reviewers']) or 'none'),
             '; one family, the PR waits for a reviewer from another family' if check['waits'] else
             '; one family' if check['one_family'] else '')]
+    carried = council.get('carried')
+    if carried:
+        lines += ['', 'Carried across a rebase onto `%s` from the pass of council %d on `%s`; %s' % (
+            carried['to_base'][:9], carried['council'], carried['from_head'][:9],
+            'the base also changed: ' + safe(', '.join(carried['meets'])) if carried['meets'] else 'no seat ran')]
     for refusal in council.get('size_refused', []):
         lines += ['', 'Refused for size: %d lines on `%s` at %s' % (
             refusal['lines'], refusal['head'][:9], safe(refusal['at']))]
@@ -2343,6 +2573,9 @@ def summary(branch, number, council, texts=True):
             else:
                 lines.append('- second opinion on %s: %s%s' % (fid, answer.get('action') or 'no opinion',
                                                                ' by ' + safe(answer['model']) if answer.get('model') else ''))
+    limits = settled_limits(council, listed=False)
+    if limits:
+        lines += ['', 'Known limits carried from earlier councils:'] + ['- ' + safe(item[2:]) for item in limits]
     return '\n'.join(lines)
 
 
@@ -2770,6 +3003,18 @@ def rerun_names(given, latest, head, kind):
 def cmd_round(args):
     work = Work(load=True)
     plan = work.target(args)
+    if plan.get('carry') and not plan['carry']['meets']:
+        if git('status', '--porcelain'):
+            raise Refuse('uncommitted or untracked files: commit the work before a round')
+        work.place(plan, [])
+        council = plan['council']
+        council['intent'] = plan['intent']
+        council['family_check'] = family_check(council, waits(council, work, command('gh')))
+        work.save()
+        print('council: the pass on %s carries across the rebase onto %s: the patch is the same and the base '
+              'changed none of its files. No seat ran\nnext: push, then `council pass`'
+              % (plan['carry']['from_head'][:9], plan['carry']['to_base'][:9]))
+        return 0
     machine = Machine()
     rounds = plan['council']['rounds'] if plan['council'] else []
     # The review a rerun joins: the confirmation for one, else the latest round.
@@ -2887,7 +3132,12 @@ def cmd_round(args):
         check = lambda text: 'confirmation'
     else:
         check = lambda text: citation(text, criteria, work.head, work.root)
+    settled = settled_check(plan['settled'], work.head, work.root)
     confirm_fix = touched_lines(entry['since'], work.head) if entry.get('confirm_only') and entry.get('since') else None
+    if entry.get('meets'):
+        carry = plan['council']['carried']
+        sides = [touched_lines(since, work.head) for since in (carry['from_head'], carry['to_base'])]
+        confirm_fix = {path: set().union(*(side.get(path, ()) for side in sides)) for path in entry['meets']}
     while seats:
         # The gate holds a round whose seats an override hid or replaced (FLO-4999).
         marks = overrides(seats)
@@ -2916,7 +3166,7 @@ def cmd_round(args):
             sat_on = kept_reading(reading) if reading else (entry['seats'].get(seat['name']) or {}).get('usage')
             entry['seats'][seat['name']] = dict(
                 read_reply(seat['name'], reply, error, check, confirm_fix=confirm_fix, root=work.root,
-                           token=plan['token']),
+                           token=plan['token'], settled=settled),
                 family=seat['family'], model=seat['model'], model_by=seat.get('model_by'),
                 seconds=seconds, tries=tries, why=seat['why'], **({'usage': sat_on} if sat_on else {}))
             if plan['kind'] == 'confirm':
@@ -3129,7 +3379,8 @@ def run_judge(work, council, entry, timeout=None):
             answer = answers.get(n)
             if answer:
                 record['answers'][finding['id']] = dict(answer, judge=name, model=judge['model'])
-                print('  %s %s: %s' % (finding['id'], answer['action'], answer['plain']))
+                print('  %s %s (%s, %s): %s' % (finding['id'], answer['action'], answer['who'], answer['harm'],
+                                                answer['plain']))
             else:
                 rest.append(finding)
         if rest:
@@ -3194,7 +3445,11 @@ def cmd_pass(args):
     covering = [entry for entry in (reviews(council) if council else [])
                 if any(seat['verdict'] for seat in entry['seats'].values())
                 and git_ok('merge-base', '--is-ancestor', entry['head'], work.head)]
-    if not covering:
+    carried = (council or {}).get('carried')
+    carries = bool(carried) and not council['rounds']
+    if carries and carried['to_head'] != work.head:
+        raise Refuse('the pass carried to %s, not to HEAD: run `council round --base <branch>`' % carried['to_head'][:9])
+    if not covering and not carries:
         raise Refuse('no round on this branch covers HEAD: run `council round --base <branch>` first')
     if 'size' in council:
         work.hold_size(council['base'], council['size']['exception'], 'No pass was recorded.')
@@ -3211,7 +3466,8 @@ def cmd_pass(args):
     remote = git('ls-remote', 'origin', 'refs/heads/' + work.branch).split()
     if not remote or remote[0] != work.head:
         raise Refuse('HEAD is not on origin/%s: push first' % work.branch)
-    raw_ledger = Path(args.ledger).read_text(encoding='utf-8') if args.ledger else (reviews(council)[-1]['ledger'] or '')
+    raw_ledger = Path(args.ledger).read_text(encoding='utf-8') if args.ledger else (
+        '' if carries else reviews(council)[-1]['ledger'] or '')
     ledger, _ = merge_skip_ledger(council, raw_ledger, replace_open_skips=not args.ledger)
     marked, found = outcomes(ledger), findings(council)
     still = still_open(found, marked)
@@ -3227,7 +3483,7 @@ def cmd_pass(args):
     seats = []
     for entry in reviews(council):
         seats += [name for name, seat in entry['seats'].items() if seat['verdict'] and name not in seats]
-    reviewed = covering[-1]['head']
+    reviewed = work.head if carries else covering[-1]['head']
     if reviewed != work.head:
         # The status is merge evidence for this exact commit, so every commit
         # up to it must have been in front of a seat.
@@ -3240,7 +3496,8 @@ def cmd_pass(args):
     if waiting:
         # Not stuck: the PR continues where a reviewer of another family can sit (R5).
         # The ledger given here stays with the latest review, for a plain pass after the join.
-        reviews(council)[-1]['ledger'] = ledger
+        if not carries:
+            reviews(council)[-1]['ledger'] = ledger
         work.save()
         publish_and_say(work)
         raise Refuse('one family reviewed this Risk: high change%s: no reviewer is from outside the builder\'s '
@@ -3258,6 +3515,9 @@ def cmd_pass(args):
         sum(1 for fid in found if marked.get(fid) == 'declined'),
         ', after %d stuck council%s' % (stuck, '' if stuck == 1 else 's') if stuck else '',
         ', after %d rebase%s' % (rebases, '' if rebases == 1 else 's') if rebases else '')
+    if carries:
+        line = 'Council: %s, carried across a rebase onto %s from the pass on %s, no seat ran.' % (
+            ' + '.join(carried['seats']), carried['to_base'][:9], carried['from_head'][:9])
     print_pass(line, council, marked=marked, risky=work.risky_path())
     # The record on the PR says how the council ended, so it is published
     # passed; the pass is kept only once the status is posted too.
@@ -3302,7 +3562,7 @@ def print_pass(line, council, marked=None, risky=None):
 
 def builder_families(council):
     """The families of the council's builder: each round's lead, and a Fusion pair's sidekick."""
-    found = set()
+    found = set((council.get('carried') or {}).get('builder', ()))
     for entry in reviews(council):
         families = entry.get('families')
         if not families and entry.get('builder'):
@@ -3318,7 +3578,8 @@ def reviewer_families(council):
     # A seat the session recorded itself is the builder's own model, so it adds
     # no family.
     return {seat.get('family') for entry in reviews(council)
-            for seat in entry['seats'].values() if seat.get('verdict')} - {None, 'self-seated'}
+            for seat in entry['seats'].values() if seat.get('verdict')} - {None, 'self-seated'} \
+        | set((council.get('carried') or {}).get('reviewers', ()))
 
 
 def one_family(council):
