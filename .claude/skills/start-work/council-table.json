@@ -1,6 +1,6 @@
 {
  "about": "Who reviews and who judges a change, by the builder's family. The council script seats from this table. A row's reviewers are slots in order: every slot sits, and within a slot a later reviewer sits only when no earlier one of it can. Judges are in order, one judges. A Fusion pair gets the row of its lead's family and the fusion judges. Names map a family name or a model line's name to a family; never a version.",
- "rules": ["M3", "T4", "R1", "R3", "R4", "R5", "J3", "J5", "F1", "N6"],
+ "rules": ["M3", "T4", "R1", "R3", "R4", "R5", "R6", "J3", "J5", "F1", "N6"],
  "names": {
   "anthropic": "anthropic", "claude": "anthropic", "opus": "anthropic", "sonnet": "anthropic",
   "haiku": "anthropic", "fable": "anthropic",

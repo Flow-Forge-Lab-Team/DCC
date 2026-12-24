@@ -72,9 +72,11 @@ human review, or real Codex advice):
 4. For PC-required work, run `review-gate.sh <n> pc-sync` and renew the
    PC handoff. Reply `Fixed in <sha>` on a person's thread.
 
-If three rounds plus a round-3 confirmation aren't clean, add `needs-greg`,
-comment what's stuck, notify ([notifications](references/notifications.md)),
-and stop.
+After round 3 keep running `council round --since <last-reviewed-head> --ledger
+<file>`: it confirms the fix or opens a new council. Only when `council` says to
+follow the stuck rule, or a fix needs a scope or product decision, add
+`needs-greg`, comment what's stuck, notify
+([notifications](references/notifications.md)), and stop.
 
 ## 6. Merge
 

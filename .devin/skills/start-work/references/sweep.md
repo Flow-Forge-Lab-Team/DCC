@@ -1,10 +1,12 @@
 # Sweep (explicit request only)
 
 A fix round picked up by the sweep follows the main path: fix, a council on
-the new head, auto-merge and cleanup. Carry the existing round count; at most
-three rounds in total, then needs-greg and a notification. The round count
-comes from the council's record on the PR: a swept PR is a takeover, so its
-council continues from that record.
+the new head, auto-merge and cleanup. Carry the existing round count;
+after round 3 run `council round --since <last-reviewed-head> --ledger <file>`
+again. Add needs-greg and notify only when `council` says to follow the stuck
+rule, or a fix needs a scope or product decision. The round count comes from
+the council's record on the PR: a swept PR is a takeover, so its council
+continues from that record.
 
 
 Run only when the user requests `start-work sweep`; this installs no schedule.

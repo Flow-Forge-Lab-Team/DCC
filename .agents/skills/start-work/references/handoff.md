@@ -66,7 +66,8 @@ leaves the next step as it was needs no update.
 | `Needs PC: manual` check on this head | `pc-check` | `owner` | `local-pc` | `ready` |
 | PC fail: back to the fix loop | `review` | `agent` | `any` | `ready` |
 | Clean and ready; daily-sweep runs `land` | `merge` | `external` | `none` | `waiting` |
-| `needs-greg` after three rounds | `review` | `owner` | `any` | `ready` |
+| Round 3 left findings to fix: run `council round --since <last-reviewed-head> --ledger <file>` | `review` | `agent` | `any` | `ready` |
+| `needs-greg`: `council` said to follow the stuck rule, or a fix needs a scope or product decision | `review` | `owner` | `any` | `ready` |
 | Blocked on access the owner can grant | the blocked step | `owner` | `any` | `ready` |
 
 - `Needs PC: yes` on an issue is a future check. Write `pc-check` only once a

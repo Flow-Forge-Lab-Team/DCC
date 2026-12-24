@@ -29,11 +29,6 @@
       Judge `skip` findings auto-decline with the judge's plain sentence and
       may be omitted from the ledger; --since refuses `fixed` or `disputed`
       on a judge-skipped finding unless `--override-skip ID` is passed.
-      After round 3, --since <round 3's head> with a ledger is the council's
-      one confirmation: when every blocker and should still open was first
-      raised in round 3 and is marked fixed, the seats that raised them
-      answer only resolved or still open on the change since that head, and
-      any new finding line is dropped. Otherwise it is refused: stuck.
       --since alone, after a pass, has the builder's row review only what
       changed since that commit.
       --seats reruns, in the latest round on this head, seats that ran there
@@ -1730,7 +1725,7 @@ def post_judge_next(council, work, entry):
             for seat in entry['seats'].values() for fid, st in seat.get('followups', {}).items() if st != 'resolved'
         )
         if open_severe:
-            print('next: the confirmation left a finding open: stop and follow the stuck rule')
+            print(next_after_open_confirmation(council, work.head))
         else:
             print('next: push, then `council pass`')
         return
@@ -1781,33 +1776,49 @@ def findings(council):
     return found
 
 
-def confirming(council, found, marked, since, head):
-    """The plan of the one confirmation after round 3, or a refusal naming why the council is stuck.
-
-    Every blocker and should still open must be first raised in round 3 and
-    marked fixed; it goes to the seats that raised them.
-    """
+def after_round_three(council, found, marked, ledger, since, head):
     stuck = 'Stop and follow the stuck rule.'
-    if council.get('confirmation'):
-        raise Refuse('three rounds and the confirmation used on this change: a council has one '
-                     'confirmation. ' + stuck)
+    last = reviews(council)[-1]['head']
     still = still_open(found, marked)
-    whys = ['%s is disputed' % fid if marked.get(fid) == 'disputed' else
-            '%s was first raised in round %s' % (fid, found[fid]['round'])
-            for fid in still if marked.get(fid) != 'fixed' or found[fid]['round'] != ROUNDS]
-    if whys:
-        raise Refuse('no confirmation after three rounds: %s. A confirmation covers only a finding first '
-                     'raised in round 3 and marked fixed. %s' % ('; '.join(whys), stuck))
-    if not still:
+    skipped = skipped_answers(council)
+    unanswered = [fid for fid in still_open(found, {}) if not (fid in skipped and marked.get(fid) == 'declined')]
+    if not unanswered:
         raise Refuse('nothing to confirm after three rounds: no open finding is marked fixed. With nothing '
                      'open, run `council pass --ledger <file>`; otherwise stop and follow the stuck rule.')
-    third = council['rounds'][-1]['head']
-    if since != third:
-        raise Refuse("a confirmation reviews only the change since round 3's head: give --since %s" % third[:9])
+    confirms = still and not council.get('confirmation') and all(
+        marked.get(fid) == 'fixed' and found[fid]['round'] == ROUNDS for fid in still)
+    whys = [] if confirms else reasons_for_the_owner(council, unanswered, marked, ledger, last, head)
+    if whys:
+        raise Refuse('no confirmation and no new council after three rounds: %s. %s' % ('; '.join(whys), stuck))
+    if since != last:
+        raise Refuse('the review after round 3 starts from the last reviewed head: give --since %s' % last[:9])
     if git_ok('diff', '--quiet', since, head):
-        raise Refuse("no change since round 3's head %s to confirm" % third[:9])
-    return {'kind': 'confirm', 'open': sorted({found[fid]['seat'] for fid in still}),
-            'seated': 'confirms-fix', 'confirm': sorted(still)}
+        raise Refuse('no change since the last reviewed head %s' % last[:9])
+    if confirms:
+        return {'kind': 'confirm', 'open': sorted({found[fid]['seat'] for fid in still}),
+                'seated': 'confirms-fix', 'confirm': sorted(still)}
+    agreed = sorted(still)
+    return {'kind': 'full', 'council': None, 'since': None, 'ledger': None, 'open': None,
+            'restart': {'from': council, 'ledger': ledger, 'agreed': agreed,
+                        'reason': 'the builder fixed every open finding (%s)' % ', '.join(agreed)}}
+
+
+def reasons_for_the_owner(council, unanswered, marked, ledger, last, head):
+    if council.get('after_stuck'):
+        return ['this council already came after a stuck one']
+    fresh = set(git('rev-list', '%s..%s' % (last, head)).split())
+    fixed = {fid for commit, ids in fixed_by(ledger).items() if commit in fresh for fid in ids
+             if marked.get(fid) == 'fixed'}
+    return ['%s is %s' % (fid, marked.get(fid)) if marked.get(fid) != 'fixed' else
+            '%s is marked fixed by no commit made since the last review' % fid
+            for fid in unanswered if fid not in fixed]
+
+
+def next_after_open_confirmation(council, head):
+    if council.get('after_stuck'):
+        return 'next: the confirmation left a finding open: stop and follow the stuck rule'
+    return ('next: the confirmation left a finding open: fix it, push and run `council round --since %s '
+            '--ledger <file>`, or stop and follow the stuck rule' % head[:9])
 
 
 class Work:
@@ -2049,8 +2060,10 @@ class Work:
                             since=confirmation['since'], ledger=confirmation['ledger'],
                             open=sorted({found[fid]['seat'] for fid in confirmation['confirm'] if fid in found}))
             elif len(council['rounds']) >= ROUNDS and council['rounds'][-1]['head'] != self.head:
-                # After round 3, a fix both sides agree on gets one delta-only confirmation (FLO-4993).
-                plan.update(confirming(council, found, marked, plan['since'], self.head))
+                plan.update(after_round_three(council, found, marked, plan['ledger'], plan['since'], self.head))
+                if plan.get('restart') and not brief:
+                    self.hold_unpushed()
+                    self.hold_fixes(council, plan['restart']['ledger'], 'No round was used.')
             else:
                 plan['open'] = sorted({found[fid]['seat'] for fid in found
                                        if marked.get(fid) in ('fixed', 'disputed') and not found[fid]['resolved']})
@@ -2231,6 +2244,11 @@ class Work:
                         'The size exception does not count: it was not declared before the council '
                         'first measured or refused this change. ' if declared else '', what))
 
+    def hold_unpushed(self):
+        remote = git('ls-remote', 'origin', 'refs/heads/' + self.branch).split()
+        if not remote or remote[0] != self.head:
+            raise Refuse('HEAD is not on origin/%s: push first' % self.branch)
+
     def hold_fixes(self, council, ledger, what):
         """{lines, exempt} of the council's fixes, or None when it is not capped. Over the cap: refuse."""
         cap = council.get('fix_cap')
@@ -2394,6 +2412,10 @@ class Work:
                 stuck['stuck'] = {'head': stuck['rounds'][-1]['head'], 'restart_head': self.head,
                                   'reason': restart['reason'], 'ledger': restart['ledger'], 'at': now()}
                 council['after_stuck'] = stuck.get('after_stuck', 0) + 1
+                if restart.get('agreed'):
+                    stuck['stuck']['agreed'] = restart['agreed']
+                if restart.get('agreed') or stuck.get('self_restarted'):
+                    council['self_restarted'] = 1
             rebase = plan.get('rebase')
             if rebase:
                 # Kept, never deleted: closed as rebased, never as passed.
@@ -2402,8 +2424,9 @@ class Work:
                                   'head': old['rounds'][-1]['head'], 'restart_head': self.head,
                                   'ledger': rebase['ledger'], 'at': now()}
                 council['after_rebase'] = old.get('after_rebase', 0) + 1
-                if old.get('after_stuck'):
-                    council['after_stuck'] = old['after_stuck']
+                for key in ('after_stuck', 'self_restarted'):
+                    if old.get(key):
+                        council[key] = old[key]
             self.state['councils'].append(council)
             plan['council'] = council
         if not council['rounds'] and plan['settled']:
@@ -2420,7 +2443,9 @@ class Work:
             council['fix_cap'] = {'change': change, 'cap': SIZE.fix_cap(change)}
         confirm = plan['kind'] == 'confirm'
         if len(council['rounds']) >= ROUNDS and not confirm:
-            raise Refuse('three rounds used on this change: stop and follow the stuck rule')
+            raise Refuse('three rounds used on this change: with every open finding fixed, run `council round '
+                         '--since %s --ledger <file>`; otherwise stop and follow the stuck rule'
+                         % reviews(council)[-1]['head'][:9])
         entry = {'n': len(council['rounds']) + 1, 'kind': plan['kind'], 'head': self.head,
                  'since': plan['since'], 'ledger': plan['ledger'], 'builder': builder,
                  'seats': {}, 'absent': absent or {}}
@@ -2496,8 +2521,9 @@ def ending(council):
     if council.get('carried') and not council['rounds']:
         return 'Open, carrying the pass on `%s`.' % council['carried']['from_head'][:9]
     if council.get('stuck'):
-        return 'Stuck at `%s`; the owner restarted it: %s' % (
-            council['stuck']['head'][:9], safe(council['stuck'].get('reason', '')))
+        return 'Stuck at `%s`; %s restarted it: %s' % (
+            council['stuck']['head'][:9], 'the council itself' if council['stuck'].get('agreed') else 'the owner',
+            safe(council['stuck'].get('reason', '')))
     if council.get('rebased'):
         return 'Closed by a rebase onto `%s`.' % council['rebased']['to_base'][:9]
     return 'Open, %d of %d rounds used%s.' % (len(council['rounds']), ROUNDS,
@@ -3276,7 +3302,7 @@ def report(work, entry, folder, names, replaced=(), auto_judge=False, council=No
     if silent:
         print('next: rerun once with --seats %s; a seat that fails twice is absent' % ','.join(silent))
     elif raised and entry['kind'] == 'confirm' and not unjudged(entry):
-        print('next: the confirmation left a finding open: stop and follow the stuck rule')
+        print(next_after_open_confirmation(council, work.head))
     elif raised:
         if not auto_judge:
             if unjudged(entry):
@@ -3463,9 +3489,7 @@ def cmd_pass(args):
         # One failure is not absence: the seat gets its rerun before a pass.
         raise Refuse('%s failed once and was not rerun: `council round --seats %s` while the latest round '
                      'holds it, else `council round --base <branch>`' % (', '.join(once), ','.join(once)))
-    remote = git('ls-remote', 'origin', 'refs/heads/' + work.branch).split()
-    if not remote or remote[0] != work.head:
-        raise Refuse('HEAD is not on origin/%s: push first' % work.branch)
+    work.hold_unpushed()
     raw_ledger = Path(args.ledger).read_text(encoding='utf-8') if args.ledger else (
         '' if carries else reviews(council)[-1]['ledger'] or '')
     ledger, _ = merge_skip_ledger(council, raw_ledger, replace_open_skips=not args.ledger)
@@ -3476,7 +3500,9 @@ def cmd_pass(args):
         still += [fid for fid in council['confirmation']['confirm']
                   if fid in found and not found[fid]['resolved'] and fid not in still]
     if still and council.get('confirmation'):
-        raise Refuse('still open after the confirmation: %s. Stop and follow the stuck rule.' % ', '.join(still))
+        raise Refuse('still open after the confirmation: %s. A fix needs `council round --since %s --ledger '
+                     '<file>`; otherwise stop and follow the stuck rule.'
+                     % (', '.join(still), council['confirmation']['head'][:9]))
     if still:
         raise Refuse('still open: %s. A fixed or disputed finding needs its seat to confirm it in '
                      'a fix round; decline one only with a reason in the ledger.' % ', '.join(still))
@@ -3513,7 +3539,9 @@ def cmd_pass(args):
         ' and a confirmation' if council.get('confirmation') else '', reviewed[:9],
         sum(1 for finding in found.values() if finding['resolved']),
         sum(1 for fid in found if marked.get(fid) == 'declined'),
-        ', after %d stuck council%s' % (stuck, '' if stuck == 1 else 's') if stuck else '',
+        ', after %d stuck council%s%s' % (stuck, '' if stuck == 1 else 's',
+                                          ', 1 self-restarted' if council.get('self_restarted') else '')
+        if stuck else '',
         ', after %d rebase%s' % (rebases, '' if rebases == 1 else 's') if rebases else '')
     if carries:
         line = 'Council: %s, carried across a rebase onto %s from the pass on %s, no seat ran.' % (
@@ -3736,7 +3764,13 @@ def main(argv=None):
     def targeted(name, run):
         sub = commands.add_parser(name)
         sub.add_argument('--base')
-        sub.add_argument('--since')
+        sub.add_argument('--since', metavar='SHA', help=(
+            'review a fix since the last reviewed head (with --ledger), or a change since a pass. After round 3 it '
+            'runs the one confirmation when every open finding was first raised in round 3 and is marked fixed: the '
+            'seats that raised them answer resolved or still open, and new findings are dropped. Otherwise it closes '
+            'the council as stuck and opens a new one on the whole change (R6), when every open finding the judge '
+            'did not skip is marked fixed by a commit made since the last review, HEAD is pushed, the fixes are '
+            'within the cap and the council did not come after a stuck one. Anything else is refused: stuck'))
         sub.add_argument('--ledger')
         sub.add_argument('--issue')
         sub.add_argument('--intent')
