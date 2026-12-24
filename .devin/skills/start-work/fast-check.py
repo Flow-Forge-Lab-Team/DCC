@@ -34,8 +34,14 @@ SLOTS = '.fast-check'
 DEFAULT_SLOTS = 2
 POLL_SECONDS = 1
 REPORT_SECONDS = 60
+QUEUE = 'queue'
+PAUSED_SECONDS = 60
+SLOT_MINUTES = 30
+TIMED_OUT = 124
+PS = '/bin/ps'
 HOLDS_SLOT = 'FAST_CHECK_HOLDS_SLOT'
 PR_SET_CHILD_SUBREAPER = 36
+CREATE_SUSPENDED = 4
 SANDBOX = '/usr/bin/sandbox-exec'
 KEPT = {'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ', 'TERM', 'DEVELOPER_DIR', 'JAVA_HOME'}
 KEPT_WINDOWS = {'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
@@ -113,19 +119,109 @@ def lock(handle):
     return True
 
 
-def wait_for_slot(handles, until=None):
+def delete(path):
+    try:
+        os.unlink(path)
+    except PermissionError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def stamp(path):
+    os.utime(path, (time.monotonic(),) * 2)
+
+
+def publish(new, queue):
+    while True:
+        with open(f'{queue}.lock', 'a') as order:
+            start = time.monotonic()
+            while not lock(order) and time.monotonic() - start < PAUSED_SECONDS:
+                time.sleep(0.05)
+            start = time.monotonic()
+            path = os.path.join(queue, f'{max(map(int, filter(str.isdigit, os.listdir(queue))), default=0) + 1:020}')
+            stamp(new)
+            with contextlib.suppress(FileExistsError):
+                os.link(new, path)
+                if time.monotonic() - start < PAUSED_SECONDS or not delete(path):
+                    return path
+
+
+@contextlib.contextmanager
+def place_in_line(queue):
+    new = os.path.join(queue, f'new-{secrets.token_hex(8)}')
+    with open(new, 'a') as place:
+        if not lock(place):
+            raise OSError(f'cannot lock {new}')
+        path = publish(new, queue)
+        left = [] if delete(new) else [new]
+        try:
+            yield path
+        finally:
+            left += [] if delete(path) else [path]
+            place.close()
+            for name in left:
+                delete(name)
+
+
+def still_waits(path):
+    try:
+        with open(path, 'r+') as place:
+            seen = os.fstat(place.fileno())
+            if not lock(place):
+                return time.monotonic() - seen.st_mtime < PAUSED_SECONDS
+            if not os.path.samestat(seen, os.stat(path)) or delete(path):
+                return False
+    except (FileNotFoundError, PermissionError):
+        return False
+    delete(path)
+    return False
+
+
+def count_ahead(path):
+    queue, own = os.path.split(path)
+    return sum(still_waits(os.path.join(queue, name)) for name in os.listdir(queue) if name.isdigit() and name < own)
+
+
+def free_slot(folder):
+    limit = slot_limit(folder)
+    made = [int(name[5:]) for name in os.listdir(folder) if re.fullmatch('slot-[1-9][0-9]?', name)]
+    count = max([limit, *made])
+    free = []
+    for n in range(1, count + 1):
+        handle = open(os.path.join(folder, f'slot-{n}'), 'a')
+        if lock(handle):
+            free.append(handle)
+        else:
+            handle.close()
+    taken = free.pop(0) if count - len(free) < limit else None
+    for handle in free:
+        handle.close()
+    return taken
+
+
+def wait_for_slot(folder, until=None):
     start = time.monotonic()
     report = 0
-    while not any(map(lock, handles)):
-        waited = time.monotonic() - start
-        if until and time.monotonic() > until:
-            raise Failed(f'no slot came free in {waited:.0f}s')
-        if waited >= report:
-            say(f'all {len(handles)} slots on this machine are busy, waited {waited:.0f}s')
-            report += REPORT_SECONDS
-        time.sleep(POLL_SECONDS)
-    if report:
-        say(f'got a slot after waiting {time.monotonic() - start:.0f}s')
+    with place_in_line(os.path.join(folder, QUEUE)) as place:
+        while True:
+            with contextlib.suppress(FileNotFoundError):
+                stamp(place)
+            ahead = count_ahead(place)
+            handle = None if ahead else free_slot(folder)
+            waited = time.monotonic() - start
+            if handle:
+                if report:
+                    say(f'got a slot after waiting {waited:.0f}s')
+                return handle
+            if until and time.monotonic() > until:
+                raise Failed(f'no slot came free in {waited:.0f}s')
+            if waited >= report:
+                say(f'all {slot_limit(folder)} slots on this machine are busy, '
+                    f'{f"{ahead} ahead" if ahead else "next in line"}, waited {waited:.0f}s')
+                report += REPORT_SECONDS
+            time.sleep(POLL_SECONDS)
 
 
 @contextlib.contextmanager
@@ -134,10 +230,8 @@ def slot(until=None):
         if not os.environ.get(HOLDS_SLOT):
             folder = os.path.join(os.path.expanduser('~'), SLOTS)
             try:
-                os.makedirs(folder, exist_ok=True)
-                handles = [held.enter_context(open(os.path.join(folder, f'slot-{n}'), 'a'))
-                           for n in range(1, slot_limit(folder) + 1)]
-                wait_for_slot(handles, until)
+                os.makedirs(os.path.join(folder, QUEUE), exist_ok=True)
+                held.enter_context(wait_for_slot(folder, until))
             except OSError as error:
                 raise Failed(f'cannot use the slots in {folder}: {error}')
         start = time.monotonic()
@@ -193,22 +287,51 @@ def copy_tree(root, base, branch, commit='HEAD', until=None):
     return tree
 
 
-def descendants():
-    children = {}
-    for name in os.listdir('/proc') if os.path.isdir('/proc/self') else ():
-        try:
-            with open(f'/proc/{name}/stat', 'rb') as stat:
-                state, parent = stat.read().rpartition(b')')[2].split()[:2]
-        except OSError:
-            continue
-        if name.isdigit() and state not in (b'Z', b'X'):
-            children.setdefault(int(parent), []).append(int(name))
-    found, waiting = set(), [os.getpid()]
-    while waiting:
-        new = children.get(waiting.pop(), [])
-        found.update(new)
-        waiting += new
+def processes(mark=''):
+    found = {}
+    if os.path.isdir('/proc/self'):
+        for name in filter(str.isdigit, os.listdir('/proc')):
+            try:
+                with open(f'/proc/{name}/stat', 'rb') as stat:
+                    state, parent, group = stat.read().rpartition(b')')[2].split()[:3]
+            except OSError:
+                continue
+            if state not in (b'Z', b'X'):
+                found[int(name)] = int(parent), int(group), False
+        return found
+    with contextlib.suppress(OSError), subprocess.Popen(
+            [PS, '-axwwE', '-o', 'pid=,ppid=,pgid=,stat=,command='], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, errors='replace') as listing:
+        for line in listing.stdout:
+            pid, parent, group, state = line.split()[:4]
+            if not state.startswith('Z') and int(pid) != listing.pid:
+                found[int(pid)] = int(parent), int(group), bool(mark) and mark in line
     return found
+
+
+def descendants():
+    table = processes()
+    found = {os.getpid()}
+    while new := {pid for pid, (parent, *_) in table.items() if parent in found} - found:
+        found |= new
+    return found - {os.getpid()}
+
+
+def adopt_orphans():
+    if sys.platform == 'linux':
+        ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+
+
+def running(started, mark):
+    table = processes(mark)
+    found, groups = set(started), set(started)
+    if sys.platform == 'linux':
+        found |= {pid for pid, (parent, *_) in table.items() if parent == os.getpid()}
+    while new := {pid for pid, (parent, group, marked) in table.items()
+                  if marked or parent in found or group in groups} - found:
+        found |= new
+        groups |= {table[pid][1] for pid in new}
+    return found & set(table)
 
 
 class Sandbox:
@@ -224,8 +347,7 @@ class Sandbox:
                          os.path.realpath(git('rev-parse', '--path-format=absolute', '--git-path', 'objects',
                                               until=until))]
         self.available = sys.platform == 'darwin' and self.works()
-        if sys.platform == 'linux':
-            ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+        adopt_orphans()
         self.before = descendants()
         self.env = self.environment()
 
@@ -305,6 +427,23 @@ class Sandbox:
             time.sleep(0.05)
 
 
+def windows_job(process):
+    if os.name != 'nt':
+        return None
+    kernel = ctypes.WinDLL('kernel32')
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    job = kernel.CreateJobObjectW(None, None)
+    if not kernel.AssignProcessToJobObject(job, int(process._handle)):
+        raise Failed('Windows cannot tie the command to a job, so its processes could outlive the limit')
+    resume = ctypes.WinDLL('ntdll').NtResumeProcess
+    resume.argtypes = [ctypes.c_void_p]
+    resume(int(process._handle))
+    return functools.partial(kernel.TerminateJobObject, job, TIMED_OUT)
+
+
 def stop_tree(process):
     if os.name == 'nt':
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True)
@@ -314,6 +453,32 @@ def stop_tree(process):
         except (ProcessLookupError, PermissionError):
             pass
     process.wait()
+
+
+def send(number, pids):
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, number)
+
+
+def stop_command(process, mark, grace=0, stop_job=None):
+    if stop_job:
+        stop_job()
+    if os.name != 'nt':
+        started = {process.pid} | running({process.pid}, mark)
+        if grace:
+            send(signal.SIGTERM, started)
+        for number, seconds in ((None, grace), (signal.SIGKILL, STOP_SECONDS)):
+            until = time.monotonic() + seconds
+            while time.monotonic() < until and (left := running(started, mark)):
+                started |= left
+                if number:
+                    send(number, left)
+                process.poll()
+                time.sleep(0.05)
+        if left := running(started, mark):
+            say(f'processes it started are still running: {sorted(left)}')
+    stop_tree(process)
 
 
 def tail(output):
@@ -353,13 +518,25 @@ def run_step(name, command, tree, sandbox, deadline):
         raise Failed(f'{name} exited {code}:\n{said}')
 
 
-def run_command(argv):
+def run_command(argv, minutes):
+    mark = secrets.token_hex(16)
+    adopt_orphans()
     process = subprocess.Popen([shutil.which(argv[0]) or argv[0], *argv[1:]],
-                               env={**os.environ, HOLDS_SLOT: '1'}, start_new_session=os.name != 'nt')
+                               env={**os.environ, HOLDS_SLOT: f'{os.environ.get(HOLDS_SLOT, "")} {mark}'},
+                               creationflags=CREATE_SUSPENDED if os.name == 'nt' else 0,
+                               start_new_session=os.name != 'nt')
+    stop_job = None
     try:
-        code = process.wait()
+        stop_job = windows_job(process)
+        try:
+            code = process.wait(timeout=minutes * 60)
+        except subprocess.TimeoutExpired:
+            say(f'NOT PASSED: stopped at the {minutes:g}-minute limit, so other runs can go on. Find what hangs, '
+                'or give a longer --limit if it only needs more time')
+            stop_command(process, mark, STOP_SECONDS, stop_job)
+            return TIMED_OUT
     except BaseException:
-        stop_tree(process)
+        stop_command(process, mark, stop_job=stop_job)
         raise
     return code if code >= 0 else 128 - code
 
@@ -448,23 +625,34 @@ def reproduce(scripts, head, base):
     return results
 
 
+def limit_minutes(text):
+    minutes = float(text)
+    if not 0 < minutes <= 24 * 60:
+        raise ValueError
+    return minutes
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=f"Run the fast check that {CONFIG} at --base declares, on a copy of the current folder's HEAD, "
                     'or with --slot any command here as it is. Either way it first takes one of this '
-                    f"machine's slots: {DEFAULT_SLOTS}, or the number in ~/{SLOTS}/slots.")
+                    f"machine's slots, in turn: {DEFAULT_SLOTS}, or the number in ~/{SLOTS}/slots.")
     parser.add_argument('--base')
     parser.add_argument('--branch', default='main', help='the default branch, which --base stands for in the copy')
     parser.add_argument('--require-confined', action='store_true',
                         help=f'exit {UNCONFINED} without running anything where macOS cannot confine the check')
-    parser.add_argument('--slot', action='store_true', help='run the command after -- in a slot, without a copy or limit')
+    parser.add_argument('--slot', action='store_true', help='run the command after -- in a slot, without a copy')
+    parser.add_argument('--limit', type=limit_minutes, metavar='MINUTES',
+                        help=f'with --slot: stop the command after this long and exit {TIMED_OUT}; {SLOT_MINUTES} if not given')
     parser.add_argument('command', nargs='*')
     args = parser.parse_args(argv)
     if args.slot != bool(args.command) or args.slot == bool(args.base):
         parser.error('give either --base <commit> or --slot -- <command>')
+    if args.limit and not args.slot:
+        parser.error('--limit goes with --slot')
     try:
         with slot():
-            return run_command(args.command) if args.slot else run_check(args)
+            return run_command(args.command, args.limit or SLOT_MINUTES) if args.slot else run_check(args)
     except (Failed, OSError) as failure:
         say(failure)
         return 1
