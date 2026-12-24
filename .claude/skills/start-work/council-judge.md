@@ -20,7 +20,9 @@ Repo: {repo}
 You have no tools and read only the diff and goal above. Check each finding
 against the diff and goal without reviewing the rest of the change or raising
 new findings. If the diff alone cannot settle whether the code behaves as the
-finding claims, answer `true=unsure`.
+finding claims, answer `true=unsure`. A finding that ends `A script proved this`
+was run on the change and on the base: take the failure as real, `true=yes`, and
+answer who, harm, criterion and fix as for any other finding.
 
 Judge likelihood against the real users implied by the goal above, not against
 every input that could exist.

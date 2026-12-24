@@ -23,9 +23,10 @@ with this change measured against its goal:
   findings are published on the PR
 - code, tests or guards the goal does not need
 
-Report a class of bug once, naming every place it occurs. Reproduce a
-finding when you can: a finding with a failing command is worth more than
-a suspicion.
+Report a class of bug once, naming every place it occurs. When a script can
+show a failure, hand it over (`Script`, below): a blocker the council confirms
+must be fixed, and the judge is told when a script proved a should. A race, a security hole or lost data often has no script. Report
+it all the same: a finding without one counts as it always has.
 
 ## Proof
 
@@ -71,11 +72,30 @@ Every finding ends with one citation, in one of these forms:
 - `Cites: AC2`: an acceptance criterion above, by its id.
 - `Cites: <file> "<the rule's words>"`: a written rule in this repo, with
   the file's path from the repo root and the rule's words quoted exactly.
-- `Cites: run <command>`: a command that reproduces the failure.
+- `Cites: repro`: the script you hand over for this finding, when it breaks no
+  criterion and no written rule.
 
 The script drops a finding of any other severity, one with no citation, and
 one whose citation does not check out: an id that is not a criterion above,
-a file that does not exist, or words the file does not hold.
+a file that does not exist, words the file does not hold, or a script that is
+not there.
+
+## Script
+
+Any finding may carry one bash script, whatever it cites. Put it after the
+finding lines, in a block of its own:
+
+```repro {seat}-1
+<bash, run from the repo root>
+```
+
+The council runs it, not you, so give one even when you have no shell. It runs
+on a clean copy of the change after the repo's setup, then on a copy of the
+base, with no network but 127.0.0.1, for two minutes at most. Exit 86 only when
+the script sees the wrong result your finding describes. End any other way
+when the result is right, or when something is missing or crashes: a script
+that exits 86 for another reason proves nothing. At most 4,000 characters, and
+no private value: it is published on the PR.
 
 ## Reply format
 
@@ -86,7 +106,8 @@ Then one line per finding, numbered {seat}-1, {seat}-2 and so on:
 
 {seat}-1 [blocker|should] <file>:<line> <what is wrong>. Fails when: <the input or state, and the wrong result>. Fix: <the smallest fix>. Cites: <citation>
 
-Write nothing else: no praise, no summary, no restating the change.
+Then the scripts, if any. Write nothing else: no praise, no summary, no
+restating the change.
 ---fix-round---
 
 ## This is round {n}: review the fix only
@@ -164,7 +185,10 @@ finding ONLY at `blocker` severity on a line actually touched in `{fix}`, with
 a valid `Cites:` citation, continuing your numbering at {seat}-{next}. Any
 `should` finding or finding on an untouched line is dropped. When the repo's
 testing policy allows offline tests, that a test should use a live service or
-inspect a third party's request is advice, never a finding.
+inspect a third party's request is advice, never a finding. A new blocker may
+carry a script after the finding lines, in a block opened with ```` ```repro
+<its id> ````: bash the council runs from the repo root, exiting 86 only when it
+sees the wrong result.
 
 ## Reply format
 
@@ -198,7 +222,10 @@ Both sides are saved in `{read}`: what the base changed, then this change.
 
 Only where the two changes meet in those files: does either one now break the
 other? Do not review the change again. Raise a finding only at `blocker`
-severity, on a line one of them touched. Any other finding is dropped.
+severity, on a line one of them touched. Any other finding is dropped. A
+blocker may carry a script after the finding lines, in a block opened with
+```` ```repro <its id> ````: bash the council runs from the repo root, exiting 86
+only when it sees the wrong result.
 
 ## Reply format
 
@@ -207,6 +234,6 @@ First line: `VERDICT: APPROVE` when you have no blocker, otherwise
 A reply without that token counts as no review.
 Then one line per finding, numbered {seat}-1, {seat}-2 and so on:
 
-{seat}-1 [blocker] <file>:<line> <what is wrong>. Fails when: <input/state and wrong result>. Fix: <smallest fix>. Cites: <`AC2`, `<file> "<the rule's words>"` or `run <command>`>
+{seat}-1 [blocker] <file>:<line> <what is wrong>. Fails when: <input/state and wrong result>. Fix: <smallest fix>. Cites: <`AC2`, `<file> "<the rule's words>"` or `repro`>
 
 Write nothing else.

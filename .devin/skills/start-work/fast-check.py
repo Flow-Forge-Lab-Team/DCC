@@ -2,10 +2,12 @@
 import argparse
 import contextlib
 import ctypes
+import functools
 import json
 import os
 import re
 import secrets
+import select
 import shutil
 import signal
 import subprocess
@@ -25,6 +27,9 @@ LIMIT_SECONDS = 20 * 60
 STOP_SECONDS = 10
 TAIL_BYTES = 4000
 UNCONFINED = 3
+REPRODUCED = 86
+SCRIPT_SECONDS = 2 * 60
+SCRIPTS_SECONDS = 10 * 60
 SLOTS = '.fast-check'
 DEFAULT_SLOTS = 2
 POLL_SECONDS = 1
@@ -73,6 +78,9 @@ PROFILE = '''(version 1)
   (global-name "com.apple.trustd")
   (global-name "com.apple.trustd.agent"))
 '''
+OFFLINE = '''(deny network-outbound (remote ip) (literal "/private/var/run/mDNSResponder"))
+(allow network-outbound (remote ip "localhost:*"))
+'''
 
 
 class Failed(Exception):
@@ -105,11 +113,13 @@ def lock(handle):
     return True
 
 
-def wait_for_slot(handles):
+def wait_for_slot(handles, until=None):
     start = time.monotonic()
     report = 0
     while not any(map(lock, handles)):
         waited = time.monotonic() - start
+        if until and time.monotonic() > until:
+            raise Failed(f'no slot came free in {waited:.0f}s')
         if waited >= report:
             say(f'all {len(handles)} slots on this machine are busy, waited {waited:.0f}s')
             report += REPORT_SECONDS
@@ -119,7 +129,7 @@ def wait_for_slot(handles):
 
 
 @contextlib.contextmanager
-def slot():
+def slot(until=None):
     with contextlib.ExitStack() as held:
         if not os.environ.get(HOLDS_SLOT):
             folder = os.path.join(os.path.expanduser('~'), SLOTS)
@@ -127,7 +137,7 @@ def slot():
                 os.makedirs(folder, exist_ok=True)
                 handles = [held.enter_context(open(os.path.join(folder, f'slot-{n}'), 'a'))
                            for n in range(1, slot_limit(folder) + 1)]
-                wait_for_slot(handles)
+                wait_for_slot(handles, until)
             except OSError as error:
                 raise Failed(f'cannot use the slots in {folder}: {error}')
         start = time.monotonic()
@@ -137,8 +147,15 @@ def slot():
             say(f'took {time.monotonic() - start:.0f}s')
 
 
-def load_config(base):
-    shown = subprocess.run(['git', 'show', f'{base}:{CONFIG}'], capture_output=True, encoding='utf-8')
+def time_left(until):
+    if until is not None and time.monotonic() >= until:
+        raise Failed('the time for reviewers\' scripts ran out')
+    return None if until is None else until - time.monotonic()
+
+
+def load_config(base, until=None):
+    shown = subprocess.run(['git', 'show', f'{base}:{CONFIG}'], capture_output=True, encoding='utf-8',
+                           timeout=time_left(until))
     if shown.returncode:
         raise Failed(f'cannot read {CONFIG} at {base}: {shown.stderr.strip()}')
     try:
@@ -152,25 +169,27 @@ def load_config(base):
     return config
 
 
-def git(*args, cwd=None):
-    done = subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', *args], cwd=cwd, capture_output=True, encoding='utf-8')
+def git(*args, cwd=None, until=None):
+    done = subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', *args], cwd=cwd, capture_output=True,
+                          encoding='utf-8', timeout=time_left(until))
     if done.returncode:
         raise Failed(f'git {args[0]} failed: {done.stderr.strip()}')
     return done.stdout.strip()
 
 
-def copy_tree(root, base, branch):
+def copy_tree(root, base, branch, commit='HEAD', until=None):
     tree = os.path.join(root, 'tree')
-    head = git('rev-parse', 'HEAD')
-    base = git('rev-parse', base)
-    slug = re.search(r'([\w.-]+/[\w.-]+?)(?:\.git)?/?$', git('config', '--default', '', 'remote.origin.url'))
+    run_git = functools.partial(git, until=until)
+    head = run_git('rev-parse', commit)
+    base = run_git('rev-parse', base)
+    slug = re.search(r'([\w.-]+/[\w.-]+?)(?:\.git)?/?$', run_git('config', '--default', '', 'remote.origin.url'))
     repo = os.environ.get('GH_REPO') or (slug and slug.group(1))
-    git('clone', '--quiet', '--shared', '--no-checkout', '--template=', os.getcwd(), tree)
-    git('remote', 'remove', 'origin', cwd=tree)
+    run_git('clone', '--quiet', '--shared', '--no-checkout', '--template=', os.getcwd(), tree)
+    run_git('remote', 'remove', 'origin', cwd=tree)
     if repo:
-        git('remote', 'add', 'origin', f'https://github.com/{repo}.git', cwd=tree)
-    git('update-ref', f'refs/remotes/origin/{branch}', base, cwd=tree)
-    git('checkout', '--quiet', '--detach', head, cwd=tree)
+        run_git('remote', 'add', 'origin', f'https://github.com/{repo}.git', cwd=tree)
+    run_git('update-ref', f'refs/remotes/origin/{branch}', base, cwd=tree)
+    run_git('checkout', '--quiet', '--detach', head, cwd=tree)
     return tree
 
 
@@ -193,25 +212,28 @@ def descendants():
 
 
 class Sandbox:
-    def __init__(self, root):
+    def __init__(self, root, until=None):
         self.root = root
+        self.until = until
         self.mark = 'review-gate.' + secrets.token_hex(16)
         home = os.path.realpath(os.path.expanduser('~'))
         self.tools = {name: os.path.realpath(os.environ.get(name) or os.path.join(home, folder))
                       for name, folder in TOOL_HOMES.items()}
         self.tools = {name: path for name, path in self.tools.items() if os.path.isdir(path) and path != home}
         self.readable = [*self.tools.values(), *(os.path.join(home, folder) for folder in TOOL_FOLDERS),
-                         os.path.realpath(git('rev-parse', '--path-format=absolute', '--git-path', 'objects'))]
+                         os.path.realpath(git('rev-parse', '--path-format=absolute', '--git-path', 'objects',
+                                              until=until))]
         self.available = sys.platform == 'darwin' and self.works()
         if sys.platform == 'linux':
             ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
         self.before = descendants()
         self.env = self.environment()
 
-    def wrap(self, argv):
+    def wrap(self, argv, offline=False):
         params = {'ROOT': self.root, 'MARK': self.mark, **{f'READ{n}': path for n, path in enumerate(self.readable)}}
         reads = ' '.join(f'(subpath (param "READ{n}"))' for n in range(len(self.readable)))
-        return [SANDBOX, *(f'-D{name}={value}' for name, value in params.items()), '-p', PROFILE % reads, *argv]
+        return [SANDBOX, *(f'-D{name}={value}' for name, value in params.items()),
+                '-p', PROFILE % reads + (OFFLINE if offline else ''), *argv]
 
     def holds(self, pid):
         check = ctypes.CDLL(None).sandbox_check
@@ -225,9 +247,14 @@ class Sandbox:
         try:
             with subprocess.Popen(self.wrap(['/bin/cat']), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL) as probe:
-                probe.stdin.write(b'ready\n')
-                probe.stdin.flush()
-                return bool(probe.stdout.readline()) and self.holds(probe.pid) and not self.holds(os.getpid())
+                try:
+                    probe.stdin.write(b'ready\n')
+                    probe.stdin.flush()
+                    ready = select.select([probe.stdout], [], [], time_left(self.until))[0]
+                    return bool(ready and probe.stdout.readline()) and self.holds(probe.pid) \
+                        and not self.holds(os.getpid())
+                finally:
+                    probe.kill()
         except (OSError, AttributeError):
             return False
 
@@ -252,7 +279,8 @@ class Sandbox:
         for folder in path.split(os.pathsep):
             real = os.path.realpath(folder)
             if folder == '/usr/bin':
-                chosen = subprocess.run(['/usr/bin/xcode-select', '-p'], capture_output=True, text=True).stdout.strip()
+                chosen = subprocess.run(['/usr/bin/xcode-select', '-p'], capture_output=True, text=True,
+                                        timeout=time_left(self.until)).stdout.strip()
                 folders += [os.path.join(chosen, 'usr/bin')] if chosen else []
             if not real.startswith(HIDDEN) or any((real + '/').startswith(allowed + '/') for allowed in self.readable):
                 folders.append(folder)
@@ -294,13 +322,15 @@ def tail(output):
     return output.read().decode('utf-8', 'replace').strip()
 
 
-def run_step(name, command, tree, sandbox, deadline):
+def run_bash(options, command, tree, sandbox, deadline, offline=False):
+    if time.monotonic() >= deadline:
+        return None, ''
     bash = shutil.which('bash')
     if not bash:
         raise Failed('bash not found')
-    argv = [bash, '-ec', command]
+    argv = [bash, options, command]
     with tempfile.TemporaryFile() as output:
-        process = subprocess.Popen(sandbox.wrap(argv) if sandbox.available else argv, cwd=tree,
+        process = subprocess.Popen(sandbox.wrap(argv, offline) if sandbox.available else argv, cwd=tree,
                                    env=sandbox.env, stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=subprocess.STDOUT,
                                    start_new_session=os.name != 'nt')
@@ -308,12 +338,19 @@ def run_step(name, command, tree, sandbox, deadline):
             code = process.wait(timeout=max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             stop_tree(process)
-            raise Failed(f'{name} ran past the {LIMIT_SECONDS}-second limit:\n{tail(output)}')
+            code = None
         except BaseException:
             stop_tree(process)
             raise
-        if code:
-            raise Failed(f'{name} exited {code}:\n{tail(output)}')
+        return code, tail(output)
+
+
+def run_step(name, command, tree, sandbox, deadline):
+    code, said = run_bash('-ec', command, tree, sandbox, deadline)
+    if code is None:
+        raise Failed(f'{name} ran out of time:\n{said}')
+    if code:
+        raise Failed(f'{name} exited {code}:\n{said}')
 
 
 def run_command(argv):
@@ -346,7 +383,8 @@ def run(config, args, root):
     return 0
 
 
-def run_check(args):
+@contextlib.contextmanager
+def throwaway():
     root = None
     if sys.platform == 'darwin':
         try:
@@ -357,14 +395,57 @@ def run_check(args):
         root = tempfile.mkdtemp(prefix='fc.')
     root = os.path.realpath(root)
     try:
-        code = run(load_config(args.base), args, root)
+        yield root
     finally:
         if os.name != 'nt':
             subprocess.run(['chmod', '-R', 'u+rwX', root], capture_output=True)
         shutil.rmtree(root, ignore_errors=True)
+
+
+def run_check(args):
+    with throwaway() as root:
+        code = run(load_config(args.base), args, root)
     if code == 0:
         say('passed')
     return code
+
+
+def exit_code(script, commit, base, deadline):
+    time_left(deadline)
+    with throwaway() as root:
+        sandbox = Sandbox(root, deadline)
+        if not sandbox.available:
+            raise Failed('this machine cannot confine a reviewer\'s script, so it did not run')
+        setup = load_config(base, deadline).get('setup') if git('ls-tree', '--name-only', base, CONFIG, until=deadline) else None
+        tree = copy_tree(root, base, 'main', commit, deadline)
+        try:
+            if setup:
+                run_step('setup', setup, tree, sandbox, deadline)
+            until = min(deadline, time.monotonic() + SCRIPT_SECONDS)
+            return run_bash('-c', script, tree, sandbox, until, offline=True)[0]
+        finally:
+            sandbox.stop_left()
+
+
+def reproduce(scripts, head, base):
+    results = [{'head': None, 'base': None, 'result': 'not-run'} for _ in scripts]
+    deadline = time.monotonic() + SCRIPTS_SECONDS
+    try:
+        with slot(deadline):
+            for script, result in zip(scripts, results):
+                try:
+                    code = result['head'] = exit_code(script, head, base, deadline)
+                    if code != REPRODUCED:
+                        result['result'] = 'timed-out' if code is None else 'not-seen'
+                        continue
+                    code = result['base'] = exit_code(script, base, base, deadline)
+                    result['result'] = ('timed-out' if code is None else 'on-base' if code == REPRODUCED else
+                                        'confirmed' if code >= 0 else 'not-run')
+                except (Failed, OSError, ValueError, subprocess.TimeoutExpired) as failure:
+                    say(failure)
+    except Failed as failure:
+        say(failure)
+    return results
 
 
 def main(argv=None):
