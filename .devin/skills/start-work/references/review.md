@@ -21,6 +21,10 @@ and PC evidence.
   It also requires a PC pass when the PR needs one, matching skill copies
   against the PR tree, and `test-proof.py` passing on the head merged into
   `origin/<default>` when the default branch has `.test-proof.json`.
+- `shared-units` (exit 3): `origin/<default>` has changed a unit the PR changes
+  too since the PR branched off; each file and unit is listed. Rebase as
+  [sharing a file](before-starting.md#sharing-a-file) says. Generated copies,
+  lock files and proven syncs never count.
 - `comments-failed`: on that merged tree, the PR adds a comment, docstring or
   lint suppression; each file, line and fix is listed. Synced agent files and
   files the default branch's `.gitattributes` marks `linguist-generated` or
