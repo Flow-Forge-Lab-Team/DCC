@@ -29,9 +29,11 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
   into the PR body, run `gh pr ready <n>`, then
   `bash <path>/review-gate.sh <n> land <head-sha>`: it verifies the gate
   locally and squash-merges that exact head. After a push to a passed PR,
-  run `council round --since <passed-head>` and pass again. If three rounds
-  plus a round-3 confirmation aren't clean, add `needs-greg`, explain
-  what's stuck, notify and stop.
+  run `council round --since <passed-head>` and pass again. After
+  round 3 run `council round --since <last-reviewed-head> --ledger <file>`
+  again; only if `council` says to follow the stuck rule, or a fix needs a
+  scope or product decision, add `needs-greg`, explain what's stuck, notify
+  and stop.
 - High risk means secrets, payments, live client data, production deploy
   config or destructive migrations: declare it. The gate adds it for paths in
   `.risk-paths.json`; without that file, declare the risky paths named here.

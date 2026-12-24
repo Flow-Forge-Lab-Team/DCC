@@ -88,9 +88,19 @@ does what the issue asks and no more.
 ## 4. Reconvene
 
 For `fixed` or `disputed` findings, push and run
-`council round --since <previous round's head> --ledger <file>`. Maximum three
-rounds total, plus at most one confirmation after round 3 for findings first
-raised in round 3 and marked `fixed <sha>` in its ledger.
+`council round --since <previous round's head> --ledger <file>`. A council has
+three rounds. After round 3 the same command picks what comes next:
+
+- **Confirmation:** once per council, when every open finding was first raised
+  in round 3 and is marked `fixed <sha>`.
+- **New council on the whole change:** when any other finding is still open and
+  all of them, apart from judge skips, are marked `fixed <sha>` in commits made
+  since the last review. It needs no owner and happens once: a second stuck
+  council goes to the owner. Run it before any rebase.
+- **Stuck:** anything else, such as a disputed or declined finding.
+
+Mark a finding `fixed` only when you agree with it and the fix stays inside the
+issue. When it needs a scope or product decision, follow the stuck rule instead.
 
 ## 5. Pass
 
@@ -102,12 +112,12 @@ into the PR body. A Claude Code cloud session that cannot
 write to GitHub (exit 5) hands the pushed head to a Mac session. Any commit pushed
 after a pass needs `council round --since <passed head>` and a new pass.
 
-Stuck when round 3 ends with an open finding a confirmation cannot cover or
-leaves open, or after two replies on a disputed finding: add `needs-greg`,
+The stuck rule applies only when `council` says so, or when a fix needs a scope
+or product decision: add `needs-greg`,
 comment both sides in two or three lines each, notify with
-[notifications](notifications.md), and stop. Only the owner restarts a stuck
-council (`--restart-stuck "<decision>"`, with `--ledger <file>` declining each
-finding the owner accepted: `<id> declined: owner accepted: <reason>`).
+[notifications](notifications.md), and stop. From there only the owner restarts
+the council (`--restart-stuck "<decision>"`, with `--ledger <file>` declining
+each finding the owner accepted: `<id> declined: owner accepted: <reason>`).
 
 ## 6. After a rebase
 
