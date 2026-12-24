@@ -15,9 +15,14 @@ For pc-check read [PC checks](references/pc-check.md); for sweep read
 
 Read in parallel, write in series: subagents may search, read, run tests and
 review in any number; one writer per worktree. Two builders run at once only
-on different issues whose units do not overlap, and a coordinator starts no
-new feature builder while CI-reducing work is in flight. One builder per unit
-holds across sessions, via new-issue's overlap check and step 1's.
+on different issues whose units do not overlap. One builder per unit holds
+across sessions, via new-issue's overlap check and step 1's; an issue that
+waits for the owner holds none.
+
+A question for the owner stops only the work that needs its answer. Before you
+report that everything left is waiting, check each issue left in your list
+against [before starting](references/before-starting.md) again, and start every
+one it lets through.
 
 ## 1. Read
 
@@ -87,9 +92,11 @@ verifies the gate locally (council, record, PC, holds, skill copies,
 `review-gate` success on that head and squash-merges it pinned. A held PR
 (needs-pc, needs-greg) lands once the hold clears; daily-sweep also
 lands clean ready PRs. On a moved head return to step 5. Verify state is MERGED
-before closeout. Rebase only on a real conflict (`council round --rebased`; an
-unchanged patch keeps its pass; renew any PC check). Deploy promptly per repo
-procedure. If the PR carried uncommitted live-checkout work, advance it per
+before closeout. Rebase only on a real conflict, which
+[a unit both changed](references/before-starting.md#sharing-a-file) always is
+(`council round --rebased`; an unchanged patch keeps its pass; renew any PC
+check). Deploy promptly per repo procedure. If the PR carried uncommitted
+live-checkout work, advance it per
 [live-checkout recovery](references/live-checkout.md).
 
 ## 7. Clean up
