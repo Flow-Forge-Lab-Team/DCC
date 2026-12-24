@@ -68,8 +68,11 @@ a unit when one started while the other waited for the owner. Whichever merges
 second rebases onto `origin/main` if it conflicts. A unit both changed is a
 conflict even when Git merges it cleanly. Compare your units with what merged
 since your branch started before `gh pr ready` and before `needs-greg` comes
-off, since `daily-sweep` can land the PR from then on, and again before you run
-`land`. A conflict where both issues only added new units side by side is resolved by keeping both. In a unit both
+off, since `daily-sweep` can land the PR from then on. `land` compares them too,
+again right before it merges, and holds such a PR with `shared-units`, naming
+each file and unit: rebase as below, then hold `council round --rebased`, run
+`council pass` and `land` the new head. No label or flag skips the hold. A
+conflict where both issues only added new units side by side is resolved by keeping both. In a unit both
 changed, never guess: take `origin/main`'s version and make this issue's change
 on it again. If the two cannot both hold, that is a product decision: follow the
 [stuck rule](council.md#5-pass). Never merge the generated skill copies by hand:

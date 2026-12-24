@@ -27,7 +27,7 @@ import sys
 
 LIMIT = 1000
 MOVED = 3
-LOCKS = ('package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'go.sum', 'packages.lock.json',
+LOCKS = ('package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'go.sum', 'go.work.sum', 'packages.lock.json',
          'gradle.lockfile', '.terraform.lock.hcl')
 FIX_CAP = 60
 FIX_SHARE = 15

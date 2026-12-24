@@ -694,7 +694,7 @@ finish_one() {
     changes-requested|checks-failed|pc-failed|test-proof-failed|fast-check-failed|comments-failed|skill-copies-failed|carry-failed*)
       return 2
       ;;
-    label*|pc-required|fast-check-unconfined|CLOSED|MERGED)
+    label*|pc-required|fast-check-unconfined|shared-units|CLOSED|MERGED)
       return 3
       ;;
     *)
@@ -759,6 +759,38 @@ default_file() {
   }
 }
 
+units_check() {
+  reason=gh-error
+  git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
+  if [ "$proven_sync" = 0 ]; then
+    if ! git cat-file -e "$want^{commit}" 2>/dev/null; then
+      git fetch -q --no-tags origin "$want" || return 1
+    fi
+    "$python" -B "$(dirname "${BASH_SOURCE[0]}")/shared-units.py" "refs/remotes/origin/$default" "$want" >&2
+    case $? in
+      0) ;;
+      3)
+        reason=shared-units
+        return 1
+        ;;
+      *) return 1 ;;
+    esac
+  fi
+  reason=clean
+}
+
+take_turn() {
+  reason=gh-error
+  turns="$HOME/.review-gate"
+  mkdir -p "$turns" || return 1
+  exec 9>>"$turns/$(printf %s "$repo" | tr '/A-Z' '_a-z').lock" || return 1
+  "$python" -c 'import os
+if os.name == "posix":
+    import fcntl
+    fcntl.flock(9, fcntl.LOCK_EX)' || return 1
+  units_check
+}
+
 land_checks() {
   reason=gh-error
   if [ "$has_target" = 1 ]; then
@@ -771,7 +803,8 @@ land_checks() {
   fi
   default=$(gh api "repos/$repo" --jq .default_branch) || return 1
   git check-ref-format "refs/heads/$default" || return 1
-  git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
+  units_check || return 1
+  reason=gh-error
   carry_checks || return 1
   prove=0
   fast_check=0
@@ -830,9 +863,11 @@ fi
 # after the slow local checks, so a label, review or push that lands while
 # they run stops it; the merge is pinned to the verified head.
 if [ "$strict" = 1 ]; then
-  for step in gate local gate; do
+  for step in gate local gate units; do
     if [ "$step" = "gate" ]; then
       check_pr || true
+    elif [ "$step" = "units" ]; then
+      take_turn || true
     else
       land_checks || true
     fi
