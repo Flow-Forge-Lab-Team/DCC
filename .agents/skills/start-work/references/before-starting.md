@@ -1,7 +1,8 @@
 # Before starting
 
-First: an issue whose Current handoff is `planning` for the `owner` waits for
-the owner's answer. Do not start it or change its handoff; report it.
+First: an issue whose Current handoff has `actor` `owner`, or whose PR has
+`needs-greg`, waits for the owner. Until the owner answers, do not start it,
+continue it or change its handoff; report it.
 
 ## File overlap
 
@@ -15,6 +16,8 @@ issues that have an open PR or an open claim. Claims are issue comments; this
 prints an issue's holder and open claims, from the bundle
 [placement](placement.md) names:
 `python <bundle>/issue_claim.py status --repo <owner/name> --issue <n>`
+
+An issue that waits for the owner, as above, holds no units, so leave it out.
 
 A unit is the smallest part of a file that Notes can name:
 
@@ -49,22 +52,28 @@ Read this issue's blocking links too.
 - In a GitHub Issues repo an `open` issue from this list holds:
   `gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.html_url, .state] | @tsv'`
 
+A link holds only when this issue needs the other one's result, or the answer it
+waits for; that need holds without a link too. `new-issue` also links issues
+that only overlap: for those, the overlap check above decides.
+
 ## On an overlap or a blocker
 
-On an overlap do not start, nor while a blocker is not Done, closed, cancelled
-or a duplicate: set the Current handoff to `waiting`, the other issue as the
-reason, and report it.
+On an overlap do not start, nor while a blocker holds: set the Current handoff
+to `waiting`, the other issue as the reason, and report it.
 
 ## Sharing a file
 
-Two issues that share a file but no unit both go ahead; whichever merges
-second rebases onto `origin/main` if it conflicts. A conflict where both issues only added new
-units side by side is resolved by keeping both. A conflict inside a unit the
-other issue's Notes name means the Notes were wrong: stop, set the Current
-handoff to `waiting` with the other issue as the reason, and resume from
-`origin/main` after that issue merges. Never resolve another issue's unit by
-guesswork. Never merge the generated skill copies by hand: on a conflict in
-them, regenerate them from the resolved sources (here with
+Two issues that share a file but no unit both go ahead, and so do two that share
+a unit when one started while the other waited for the owner. Whichever merges
+second rebases onto `origin/main` if it conflicts. A unit both changed is a
+conflict even when Git merges it cleanly. Compare your units with what merged
+since your branch started before `gh pr ready` and before `needs-greg` comes
+off, since `daily-sweep` can land the PR from then on, and again before you run
+`land`. A conflict where both issues only added new units side by side is resolved by keeping both. In a unit both
+changed, never guess: take `origin/main`'s version and make this issue's change
+on it again. If the two cannot both hold, that is a product decision: follow the
+[stuck rule](council.md#5-pass). Never merge the generated skill copies by hand:
+on a conflict in them, regenerate them from the resolved sources (here with
 `scripts/sync-devin-skills.sh`) and stage them before the rebase continues,
 and regenerate them again after every rebase, committing what changes.
 

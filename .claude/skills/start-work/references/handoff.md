@@ -59,8 +59,7 @@ leaves the next step as it was needs no update.
 | New issue, ready to build | `implementation` | `agent` | `any` | `ready` |
 | New issue needs an owner decision | `planning` | `owner` | `any` | `ready` |
 | Session starts building | `implementation` | `agent` | `any` | `in-progress` |
-| An In Progress issue names the same unit | `implementation` | `agent` | `any` | `waiting` |
-| A blocking issue is not Done or closed | `implementation` | `agent` | `any` | `waiting` |
+| [Before starting](before-starting.md) finds an overlap or a blocker | `implementation` | `agent` | `any` | `waiting` |
 | Findings or failed checks to fix | `review` | `agent` | `any` | `ready` |
 | PC handoff posted for this head | `pc-check` | `agent` | `local-pc` | `ready` |
 | `Needs PC: manual` check on this head | `pc-check` | `owner` | `local-pc` | `ready` |
