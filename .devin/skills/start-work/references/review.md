@@ -38,7 +38,12 @@ and PC evidence.
   merged tree within 20 minutes. It runs in its own clone with an empty home
   and no tokens, so `setup` installs dependencies. On a Mac a sandbox also
   blocks outside files, logins and local sockets (Docker included).
-  It first takes one of this machine's slots, shared by every repo: two, or
+  A passing `--base` run records a local pass receipt under `~/.fast-check/passed/`
+  keyed by the exact tree, base, branch and `.fast-check.json` config; a later
+  `fast-check.py --base` or `land` on the same tree, base and config reuses that
+  pass without waiting for a slot or repeating the check (`--require-confined`
+  reuses only a confined pass).
+  Otherwise it first takes one of this machine's slots, shared by every repo: two, or
   the number in `~/.fast-check/slots`. A merge check (`--base`) goes ahead of
   ordinary checks that have waited less than five minutes when it joins.
   Each group keeps arrival order. Running checks keep their slots. The wait
@@ -79,12 +84,16 @@ Do not leave a polling shell running when handing back.
 
 Where `repos.yaml` in agent-skills gives a repo a `main_check`, a job tests main
 in full after merges and posts the result as the commit status `main-check`. A
-failure is tried twice and gets one issue. From then on `land` exits 3 with
-`main-broken` and names that issue, for every PR but the one that fixes it: its
-title starts with the issue's key, or its body closes the GitHub issue.
+failure is tried twice and gets one issue; when both tries fail in identifiable
+test file(s), the status names them. From then on `land` exits 3 with
+`main-broken` and names that issue for any PR whose changed files are covered
+by a failing test (or for every PR when no specific failing test could be
+identified), except the PR that fixes it: its title starts with the issue's key,
+or its body closes the GitHub issue. Unrelated PRs whose changed files are not
+covered by the failing test keep merging.
 
 Read the issue. If nobody is on it, build it now, before anything else in the
-repo. Otherwise leave your PR ready and run `land` again once main passes: a
+repo. Otherwise leave a held PR ready and run `land` again once main passes: a
 hold needs no new council, rebase or test run. A repo without a `main-check`
 status is never held, nor is a proven sync.
 

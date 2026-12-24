@@ -20,9 +20,12 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
 - Nothing runs on GitHub Actions: verify locally. Prove per `Proof:` (under
   `tests`: runtime behaviour, regressions, security or privacy boundaries,
   not mocked ops scripts, wording or static config), run the fast check and
-  self-check every AC and caller of changed code before pushing. Never run it
-  again on code that passed, nor after a rebase that left the patch unchanged.
-  A `Full check:` below runs once before `gh pr ready`, for high risk only.
+  self-check every AC and caller of changed code before pushing. After a fix
+  for a council finding, rerun only the tests that cover the fix. Never run a
+  check again on code that passed, nor after a rebase that left the patch
+  unchanged. A `Full check:` below runs once before `gh pr ready` for high risk
+  only, and is skipped where the shared `main-check` job tests main after
+  merges.
 - Push Commit 1, open a draft PR (issue link, `Model:`, `Proof:`,
   `Needs PC:`, `Risk: high` when it applies), then hold a council
   with start-work's `council round`. The council is the review; never wait

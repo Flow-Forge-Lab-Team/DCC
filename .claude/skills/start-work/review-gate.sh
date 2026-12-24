@@ -761,7 +761,8 @@ default_file() {
 
 main_works() {
   [ "$proven_sync" = 0 ] || return 0
-  "$python" -B "$(dirname "${BASH_SOURCE[0]}")/main-check.py" --repo "$repo" --pr "$pr" >&2
+  "$python" -B "$(dirname "${BASH_SOURCE[0]}")/main-check.py" --repo "$repo" --pr "$pr" \
+    --base "refs/remotes/origin/$default" --head "$want" >&2
   case $? in
     0) return 0 ;;
     3) reason=main-broken ;;
@@ -771,13 +772,16 @@ main_works() {
 }
 
 units_check() {
-  main_works || return 1
   reason=gh-error
   git fetch -q --no-tags origin "+refs/heads/$default:refs/remotes/origin/$default" || return 1
   if [ "$proven_sync" = 0 ]; then
     if ! git cat-file -e "$want^{commit}" 2>/dev/null; then
       git fetch -q --no-tags origin "$want" || return 1
     fi
+  fi
+  main_works || return 1
+  reason=gh-error
+  if [ "$proven_sync" = 0 ]; then
     "$python" -B "$(dirname "${BASH_SOURCE[0]}")/shared-units.py" "refs/remotes/origin/$default" "$want" >&2
     case $? in
       0) ;;

@@ -28,17 +28,29 @@ one it lets through.
 
 Run a test only when its answer is not known yet:
 
-- **Building, and after each fix:** the repo's fast check, or the part of it
-  that AGENTS.md gives for the files you changed.
-- **Once before `gh pr ready`, only for `Risk: high`** (declared, or by path):
-  the `Full check:` in AGENTS.md, where the repo has one, on the head that
-  passed the council. A ready PR can be landed by the sweep. A failure is step 5.
+- **Building:** the repo's fast check, or the part of it that AGENTS.md gives
+  for the files you changed. In a repo with `.fast-check.json`, running
+  `python3 <path>/fast-check.py --base origin/<default>` on your committed head
+  records a pass for that tree, base and config so `land` reuses it.
+- **After a fix for a council finding:** commit the fix first, then rerun only
+  the tests that cover the fix (passing the previous verified commit to a
+  changed-files runner, or running only the test file covering the fix), not
+  the whole suite again. If the fix touches shared code with no narrower test
+  target, run the fast check.
+- **Once before `gh pr ready`, only for `Risk: high`** (declared, or by path)
+  **in a repo without a post-merge `main-check` job**: the `Full check:` in
+  AGENTS.md, where the repo has one, on the head that passed the council. Where
+  the shared job tests main after merges (`main_check` in `repos.yaml`), do not
+  run the full check before `gh pr ready`. A ready PR can be landed by the
+  sweep. A failure is step 5.
 - **Not again** on code that passed: not after a rebase that left the patch
   unchanged, and not because main moved. With `.fast-check.json`, `land` runs
-  that check itself on the merged tree: it is the gate's own proof, so it takes
-  no builder's word for it, and you don't run it for `land`.
+  that check on the merged tree only when no pass is already recorded for the
+  same merged tree, base and config.
 - **Main:** never run or wait for its full check. Where a repo has one, a job
-  runs it after merges; `land` holds with `main-broken` while it fails
+  runs it after merges; while it fails, `land` holds with `main-broken` only
+  PRs whose changed files are covered by the failing test (or all non-fix PRs
+  when no specific failing test could be identified)
   ([when main is broken](references/review.md#when-main-is-broken)).
 
 ## 1. Read
@@ -75,12 +87,13 @@ PR, commit or finding.
 
 Run `council round --base origin/<default> --issue <file>`
 ([council](references/council.md)); blocking findings trigger the zero-tool
-judge automatically inside `council round`. Fix real findings in one commit
+judge automatically inside `council round`. Fix real findings in one commit,
+rerunning only the tests covering the fix per [When tests run](#when-tests-run)
 (normal-risk Round 2 runs confirm-only), push, run `council pass`, and paste
 what it prints into the PR body. Never wait for or request a GitHub review
 ([review evidence](references/review.md)). For Needs PC `yes` or `manual`,
 follow [PC checks](references/pc-check.md) and run `pc-sync` before readiness.
-For `Risk: high`, first run the [full check](#when-tests-run), if there is one.
+For `Risk: high`, first run the [full check](#when-tests-run) if it applies.
 Run `gh pr ready <n>` and land it as step 6 says.
 
 ## 5. Fix
@@ -89,9 +102,11 @@ For anything arriving after a council pass (a failed local check, PC fail,
 human review, or real Codex advice):
 
 1. Put a ready `Risk: high` PR back to draft (`gh pr ready <n> --undo`): the new
-   head needs step 4 again, full check included. Make the smallest fix (scope
+   head needs step 4 again (including the full check where
+   [When tests run](#when-tests-run) asks for one). Make the smallest fix (scope
    stays fixed); reply with the reason if wrong.
-2. Test the fix ([when](#when-tests-run)) and make one fix commit.
+2. Make one fix commit, then test the fix ([when](#when-tests-run), passing the
+   last verified commit to a changed-files runner).
 3. Review the fix with `council round --since <passed-head>`, push, run
    `council pass`, and update the PR body.
 4. For PC-required work, run `review-gate.sh <n> pc-sync` and renew the

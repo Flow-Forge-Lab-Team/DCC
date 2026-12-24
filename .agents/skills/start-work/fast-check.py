@@ -3,7 +3,9 @@ import argparse
 import contextlib
 import ctypes
 import functools
+import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -31,6 +33,8 @@ REPRODUCED = 86
 SCRIPT_SECONDS = 2 * 60
 SCRIPTS_SECONDS = 10 * 60
 SLOTS = '.fast-check'
+PASSED = 'passed'
+PASS_TTL_SECONDS = 7 * 24 * 3600
 DEFAULT_SLOTS = 2
 POLL_SECONDS = 1
 REPORT_SECONDS = 60
@@ -264,7 +268,7 @@ def load_config(base, until=None):
     if not (isinstance(config, dict) and 'command' in config and set(config) <= KEYS
             and all(isinstance(value, str) and value.strip() for value in config.values())):
         raise Failed(f'{CONFIG} on the default branch needs a "command" string, '
-                     'and may have a "setup" string and nothing else')
+                     'may have a "setup" string and nothing else')
     return config
 
 
@@ -276,7 +280,16 @@ def git(*args, cwd=None, until=None):
     return done.stdout.strip()
 
 
-def copy_tree(root, base, branch, commit='HEAD', until=None):
+def is_ancestor(base_sha, head_sha):
+    return not subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', 'merge-base', '--is-ancestor', base_sha, head_sha], capture_output=True).returncode
+
+
+def canonical_head(head_sha, base_sha):
+    parents = git('rev-list', '--parents', '-n', '1', head_sha).split()[1:]
+    return parents[1] if len(parents) == 2 and parents[0] == base_sha else head_sha
+
+
+def copy_tree(root, base, branch, commit='HEAD', until=None, canonical=False):
     tree = os.path.join(root, 'tree')
     run_git = functools.partial(git, until=until)
     head = run_git('rev-parse', commit)
@@ -288,7 +301,14 @@ def copy_tree(root, base, branch, commit='HEAD', until=None):
     if repo:
         run_git('remote', 'add', 'origin', f'https://github.com/{repo}.git', cwd=tree)
     run_git('update-ref', f'refs/remotes/origin/{branch}', base, cwd=tree)
-    run_git('checkout', '--quiet', '--detach', head, cwd=tree)
+    if canonical and head != base:
+        parents = run_git('rev-list', '--parents', '-n', '1', head, cwd=tree).split()[1:]
+        second = parents[1] if len(parents) == 2 and parents[0] == base else head
+        target = run_git('-c', 'user.name=fast-check', '-c', 'user.email=fast-check@local',
+                         'commit-tree', f'{head}^{{tree}}', '-p', base, '-p', second, '-m', 'fast-check', cwd=tree)
+    else:
+        target = head
+    run_git('checkout', '--quiet', '--detach', target, cwd=tree)
     return tree
 
 
@@ -546,15 +566,15 @@ def run_command(argv, minutes):
     return code if code >= 0 else 128 - code
 
 
-def run(config, args, root):
+def run(config, args, root, head_sha=None, base_sha=None, canonical=False):
     sandbox = Sandbox(root)
     if not sandbox.available:
         if args.require_confined:
             print('fast-check: not run: this machine cannot confine it', file=sys.stderr)
-            return UNCONFINED
+            return UNCONFINED, False
         print('fast-check: running without a sandbox: it can reach your files, and only Linux '
               'stops processes that detach', file=sys.stderr)
-    tree = copy_tree(root, args.base, args.branch)
+    tree = copy_tree(root, base_sha or args.base, args.branch, commit=head_sha or 'HEAD', canonical=canonical)
     deadline = time.monotonic() + LIMIT_SECONDS
     try:
         for name in ('setup', 'command'):
@@ -562,7 +582,7 @@ def run(config, args, root):
                 run_step(name, config[name], tree, sandbox, deadline)
     finally:
         sandbox.stop_left()
-    return 0
+    return 0, sandbox.available
 
 
 @contextlib.contextmanager
@@ -584,10 +604,63 @@ def throwaway():
         shutil.rmtree(root, ignore_errors=True)
 
 
-def run_check(args):
+def passed_dir():
+    return os.path.join(os.path.expanduser('~'), SLOTS, PASSED)
+
+
+def pass_key(head_sha, base_sha, branch, config):
+    tree_sha = git('rev-parse', f'{head_sha}^{{tree}}')
+    payload = json.dumps({'v': 2, 'tree': tree_sha, 'base': base_sha, 'head': canonical_head(head_sha, base_sha),
+                          'branch': branch, 'config': config}, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()
+
+
+def has_pass(key, require_confined):
+    path = os.path.join(passed_dir(), f'{key}.json')
+    try:
+        if os.path.islink(path):
+            return False
+        with open(path, encoding='utf-8') as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return False
+    at = data.get('at') if isinstance(data, dict) else None
+    return (isinstance(data, dict) and data.get('v') == 2 and data.get('key') == key
+            and isinstance(data.get('confined'), bool) and isinstance(at, (int, float))
+            and not isinstance(at, bool) and math.isfinite(at)
+            and (not require_confined or data['confined']) and 0 <= time.time() - at <= PASS_TTL_SECONDS)
+
+
+def record_pass(key, confined):
+    folder, now = passed_dir(), time.time()
+    payload = json.dumps({'v': 2, 'key': key, 'confined': bool(confined), 'at': now}, sort_keys=True)
+    with contextlib.suppress(OSError):
+        os.makedirs(folder, exist_ok=True)
+        temp = os.path.join(folder, f'.tmp-{secrets.token_hex(8)}')
+        try:
+            open(temp, 'w', encoding='utf-8').write(payload)
+            os.replace(temp, os.path.join(folder, f'{key}.json'))
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
+            raise
+        for name in (n for n in os.listdir(folder) if n.endswith('.json')):
+            with contextlib.suppress(OSError):
+                entry = os.path.join(folder, name)
+                if now - os.stat(entry).st_mtime > PASS_TTL_SECONDS:
+                    os.unlink(entry)
+
+
+def run_check(args, config=None, key=None, head_sha=None, base_sha=None, canonical=None):
+    head_sha, base_sha = head_sha or git('rev-parse', 'HEAD'), base_sha or git('rev-parse', args.base)
+    config = load_config(base_sha) if config is None else config
+    canonical = is_ancestor(base_sha, head_sha) if canonical is None else canonical
+    key = pass_key(head_sha, base_sha, args.branch, config) if canonical and key is None else key
     with throwaway() as root:
-        code = run(load_config(args.base), args, root)
+        code, confined = run(config, args, root, head_sha, base_sha, canonical)
     if code == 0:
+        if canonical and key:
+            record_pass(key, confined)
         say('passed')
     return code
 
@@ -656,8 +729,21 @@ def main(argv=None):
     if args.limit and not args.slot:
         parser.error('--limit goes with --slot')
     try:
-        with slot(merge=bool(args.base)):
-            return run_command(args.command, args.limit or SLOT_MINUTES) if args.slot else run_check(args)
+        if args.slot:
+            with slot(merge=False):
+                return run_command(args.command, args.limit or SLOT_MINUTES)
+        head_sha, base_sha = git('rev-parse', 'HEAD'), git('rev-parse', args.base)
+        config = load_config(base_sha)
+        canonical = is_ancestor(base_sha, head_sha)
+        key = pass_key(head_sha, base_sha, args.branch, config) if canonical else None
+        if key and has_pass(key, args.require_confined):
+            say(f'already passed ({key[:12]})')
+            return 0
+        with slot(merge=True):
+            if key and has_pass(key, args.require_confined):
+                say(f'already passed ({key[:12]})')
+                return 0
+            return run_check(args, config, key, head_sha, base_sha, canonical)
     except (Failed, OSError) as failure:
         say(failure)
         return 1
