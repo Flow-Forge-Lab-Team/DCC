@@ -56,9 +56,21 @@ manually only if a round was left unjudged.
   `council` auto-declines it with the judge's plain sentence by default.
   Leave it out of `--ledger` and run `council pass` if no actionable findings
   remain. Only pass `--override-skip <id>` on `council round --since` for
-  private data, a secret in the diff, or a live repro showing everyday use hits it.
+  private data or a secret in the diff.
 - `ask`, `no opinion`, or `no judge`: decide by the rules below and keep going;
   do not stop for the owner.
+
+A reviewer may hand over a script that shows a failure. Before the judge, the
+council runs it confined on the change, then on the base. When it exits 86 on
+the change and not on the base, the failure is confirmed. A confirmed blocker is
+`fix`, skips the judge, and its fix is exempt from the fix cap. Fix it, or
+dispute it with evidence when the script tests the wrong thing: `council`
+refuses to decline it, except as `owner accepted:` under the stuck rule. A
+confirmed should goes to the judge, which is told that a script proved it, and
+is answered like any other finding. Any other result, or a machine that cannot confine it (only a Mac can), leaves the finding to the
+judge as if it had no script. A record too long for one PR comment is published
+with its scripts compressed (zlib, base64), and as SHA-256 alone if that is
+still too long; `state.json` keeps the text.
 
 Check each kept finding against the code (`council` drops findings without a
 valid citation or severity before judging). Put every actionable (`fix`, `ask`,
@@ -80,8 +92,8 @@ does what the issue asks and no more.
 - Decline failures requiring two unusual conditions together (unless the judge
   graded the harm `serious`), wider compatibility, or tests for paths outside
   the acceptance criteria.
-- One fix commit per round, plus a separate commit for exempt fixes (`harm=serious`
-  or citing an AC where the judge did not answer `criterion=no`), staying under
+- One fix commit per round, plus a separate commit for exempt fixes (`harm=serious`,
+  a confirmed blocker, or citing an AC where the judge did not answer `criterion=no`), staying under
   the round fix cap (larger of 60 lines or 15% of round 1 hand-written lines).
   If over cap, cut the fix or decline into a follow-up issue before reconvening.
 

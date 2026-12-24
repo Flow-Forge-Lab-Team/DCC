@@ -169,6 +169,7 @@ gave no verdict; 5 not passed: the record or the status could not be put on
 the PR.
 """
 import argparse
+import base64
 import concurrent.futures
 import datetime
 import hashlib
@@ -183,6 +184,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import zlib
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
@@ -875,7 +877,17 @@ DROPPED = {'severity': 'not a blocker or should', 'no-citation': 'no citation',
            'confirmation': 'a confirmation raises nothing',
            'confirm-only-severity': 'confirm-only round 2 allows blockers only',
            'confirm-only-untouched': 'confirm-only round 2 allows findings on fix lines only',
-           'settled': 'already settled in an earlier council'}
+           'settled': 'already settled in an earlier council',
+           'no-script': 'cites a script it does not give'}
+REPRO = re.compile(r'^[ \t]*(`{3,}|~{3,})[ \t]*(?:(?:ba)?sh[ \t]+)?repro[ \t]+(%s)\b[^\n]*\n(.*?)(^[ \t]*\1[ \t]*$|\Z)' % FINDING_ID,
+                   re.I | re.M | re.S)
+REPRO_CHARS = 4000
+REPRO_SAID = {'confirmed': 'its script shows the failure on the change and not on the base',
+              'on-base': 'its script shows the failure on the base too',
+              'not-seen': 'its script did not show the failure',
+              'timed-out': 'its script ran out of time',
+              'too-long': 'its script is over %d characters and was not run' % REPRO_CHARS,
+              'not-run': 'its script could not be run on both the change and the base'}
 
 
 REPEATS = re.compile(r'\s*\bRepeats\s*:\s*`?(S\d+)\b`?[.,;]?', re.I)
@@ -1034,13 +1046,17 @@ def criterion_ids(intent):
     return {match.group(1).upper() for match in map(CRITERION.match, (intent or '').splitlines()) if match}
 
 
-def citation(text, criteria, head, root):
+def citation(text, criteria, head, root, commands=False):
     """None when the finding's citation checks out by form, else the code of why it is dropped.
 
     The text may use the word earlier: each `Cites:` is tried, the last first.
     """
     starts = [match.end() for match in re.finditer(r'\bCites\s*:', text, re.I)] or [len(text)]
     whys = [cited(text[start:].strip(), criteria, head, root) for start in reversed(starts)]
+    if commands:
+        whys = ['no-citation' if why == 'no-script' else why for why in whys]
+        if any(re.match(r'\s*run\s+`*[^`\s]', text[start:], re.I) for start in starts):
+            return None
     return None if None in whys else whys[0]
 
 
@@ -1049,8 +1065,8 @@ def cited(cite, criteria, head, root):
     criterion = re.fullmatch(r'`?(AC\d+)`?\W*', cite, re.I)
     if criterion:
         return None if criterion.group(1).upper() in criteria else 'not-a-criterion'
-    if re.match(r'run\s+`*[^`\s]', cite, re.I):
-        return None
+    if re.fullmatch(r'`?repro`?\W*', cite, re.I):
+        return 'no-script'
     rule = re.fullmatch(r'`?([^\s`"\u201c]+?)(?::\d+)?`?\s*:?\s*["\u201c](.*\S.*)["\u201d]\W*', cite)
     if rule:
         path = rule.group(1)
@@ -1062,6 +1078,14 @@ def cited(cite, criteria, head, root):
         words, held = ' '.join(rule.group(2).split()), ' '.join(shown.stdout.split())
         return None if words in held else 'not-in-file'
     return 'no-citation'
+
+
+def older_rules(council):
+    if not council or not council['rounds'] or 'R7' in council.get('rules', ()):
+        return ''
+    return ('\n## Scripts in this council\n\nThis council opened before reviewers could hand over a script. It runs none '
+            'and drops `Cites: repro`, whatever this brief says above. Cite a command that reproduces a failure as '
+            '`Cites: run <command>`.\n')
 
 
 def read_reply(name, reply, error, check=None, confirm_fix=None, root='', token=None, settled=None):
@@ -1076,11 +1100,14 @@ def read_reply(name, reply, error, check=None, confirm_fix=None, root='', token=
     """
     # Print modes can glue the reply onto narration, so nothing here assumes
     # a marker starts its line. The last verdict in the text is the answer.
-    verdicts = re.findall(r'VERDICT\W*(APPROVE|CHANGES)\b', reply)
+    scripts = {match.group(2).lower(): match.group(3) for match in REPRO.finditer(reply)
+               if match.group(3).strip() and match.group(4)}
+    text = REPRO.sub('', reply)
+    verdicts = re.findall(r'VERDICT\W*(APPROVE|CHANGES)\b', text)
     verdict = verdicts[-1] if verdicts else None
     own = r'(?<![\w-])(%s-\d+)' % re.escape(name)
     findings, dropped, followups = [], [], {}
-    for line in reply.splitlines():
+    for line in text.splitlines():
         # A line is read at its first id of this seat: a finding there, or a follow-up.
         first = re.search(own, line, re.I)
         rest = line[first.end():] if first else ''
@@ -1108,9 +1135,13 @@ def read_reply(name, reply, error, check=None, confirm_fix=None, root='', token=
                         why = check(finding['text']) if check else None
             else:
                 why = check(finding['text']) if check else None
-            if why:
+            script = scripts.get(finding['id'])
+            if why and not (why == 'no-script' and script and len(script) <= REPRO_CHARS):
                 dropped.append(dict(finding, reason=why))
             else:
+                if script:
+                    finding['repro'] = {'script': script} if len(script) <= REPRO_CHARS else \
+                        {'head': None, 'base': None, 'result': 'too-long'}
                 findings.append(finding)
             continue
         follow = re.match(r'\W+(resolved|still open)\b', rest, re.I)
@@ -1367,6 +1398,7 @@ def beside(name, filename):
 
 
 SIZE = beside('change_size', 'change-size.py')
+FAST = beside('fast_check', 'fast-check.py')
 CARRY = beside('record_check', 'record-check.py')
 
 
@@ -1465,7 +1497,7 @@ def exempt_ids(council):
             for finding in seat.get('findings', []):
                 texts[finding['id']] = finding.get('text') or ''
     return {fid for fid, text in texts.items()
-            if (answers.get(fid) or {}).get('harm') == 'serious'
+            if (answers.get(fid) or {}).get('harm') == 'serious' or (answers.get(fid) or {}).get('confirmed')
             or (cites_criterion(text, criteria) and (answers.get(fid) or {}).get('criterion') != 'no')}
 
 
@@ -1641,6 +1673,19 @@ def settled_limits(council, listed=True):
             if item['id'] not in again and (listed or not item.get('listed'))]
 
 
+def hold_confirmed(council, ledger):
+    found, reasons = findings(council), {}
+    for match in filter(None, map(OUTCOME.match, (ledger or '').splitlines())):
+        reasons[match.group(1).lower()] = match.group(3) if match.group(2).lower() == 'declined' else None
+    held = [fid for fid, answer in judge_answers(council).items()
+            if answer.get('confirmed') and not found[fid]['resolved'] and reasons.get(fid)
+            and not reasons[fid].lower().startswith('owner accepted:')]
+    if held:
+        raise Refuse('cannot decline %s: its script shows the failure on the change and not on the base. Fix it, or '
+                     'dispute it with evidence. Only the owner can accept it, by the stuck rule: '
+                     '`<id> declined: owner accepted: <reason>`.' % ', '.join(held))
+
+
 def parse_override_skips(raw):
     """Parse repeatable / comma-separated --override-skip finding ids into a lowercase set."""
     out = set()
@@ -1658,6 +1703,7 @@ def merge_skip_ledger(council, ledger, override_skip=(), enforce_skip=False, rep
     skipped = skipped_answers(council)
     override_ids = parse_override_skips(override_skip)
     marked = outcomes(ledger)
+    hold_confirmed(council, ledger)
     if enforce_skip:
         blocked = [
             (fid, ans) for fid, ans in skipped.items()
@@ -1668,7 +1714,7 @@ def merge_skip_ledger(council, ledger, override_skip=(), enforce_skip=False, rep
             details = '; '.join('%s (%s)' % (fid, skip_reason(ans)) for fid, ans in blocked)
             raise Refuse('cannot fix or dispute judge-skipped finding without --override-skip: %s. '
                          'Leave skipped findings out (they auto-decline) and run `council pass`, or pass '
-                         '`--override-skip <id>` only for a secret, private data, or a verified live repro.'
+                         '`--override-skip <id>` only for a secret or private data.'
                          % details)
     to_replace = set()
     added = []
@@ -2493,11 +2539,38 @@ COMMENT_LIMIT = 65536
 UNSAFE = {char: '\\u%04x' % ord(char) for char in '<>&`@'}
 
 
+def scripts_as(change, value):
+    if isinstance(value, dict) and ('script' in value or 'script_zlib' in value):
+        return change(value)
+    if isinstance(value, dict):
+        return {key: scripts_as(change, part) for key, part in value.items()}
+    return [scripts_as(change, part) for part in value] if isinstance(value, list) else value
+
+
+def compressed(repro):
+    if 'script' not in repro:
+        return repro
+    script = repro['script'].encode('utf-8')
+    return dict({key: part for key, part in repro.items() if key != 'script'},
+                script_sha256=hashlib.sha256(script).hexdigest(),
+                script_zlib=base64.b64encode(zlib.compress(script, 9)).decode('ascii'))
+
+
+def hashed(repro):
+    return {key: part for key, part in repro.items() if key != 'script_zlib'}
+
+
 def record_line(branch, number, council):
     """The script-readable record: one line of JSON, ASCII only."""
-    text = json.dumps({'council_record': 1, 'branch': branch, 'council': number,
-                       'record': council}, separators=(',', ':'))
-    return ''.join(UNSAFE.get(char, char) for char in text)
+    def said(record):
+        text = json.dumps({'council_record': 1, 'branch': branch, 'council': number,
+                           'record': record}, separators=(',', ':'))
+        return ''.join(UNSAFE.get(char, char) for char in text)
+    line, most = said(council), COMMENT_LIMIT * 3 // 4
+    if len(line) > most:
+        council = scripts_as(compressed, council)
+        line = said(council)
+    return line if len(line) <= most else said(scripts_as(hashed, council))
 
 
 def digest(line):
@@ -2585,6 +2658,8 @@ def summary(branch, number, council, texts=True):
                            'resolved' if found[fid]['resolved'] else marked.get(fid, 'open'))
                 text = ' ' + safe(finding.get('text', '')) if texts else ''
                 lines.append('  - %s [%s]%s **%s**' % (fid, finding.get('severity'), text, outcome))
+                if repro_said(finding):
+                    lines.append('    - ' + repro_said(finding))
             for fid, state in seat.get('followups', {}).items():
                 lines.append('  - %s %s' % (fid, state))
             if dropped_said(seat):
@@ -2594,6 +2669,8 @@ def summary(branch, number, council, texts=True):
                   ] if entry.get('usage') else []
         lines += judge_runs(entry.get('judge') or {})
         for fid, answer in (entry.get('judge') or {}).get('answers', {}).items():
+            if answer.get('confirmed'):
+                continue
             if answer.get('no_judge'):
                 lines.append('- second opinion on %s: no judge (%s)' % (fid, safe(answer.get('why') or 'not recorded')))
             else:
@@ -3009,7 +3086,8 @@ def cmd_builder(args):
 
 def cmd_brief(args):
     work = Work()
-    print(work.brief(work.target(args, brief=True), args.seat), end='')
+    plan = work.target(args, brief=True)
+    print(work.brief(plan, args.seat) + older_rules(plan['council']), end='')
 
 
 def rerun_names(given, latest, head, kind):
@@ -3157,7 +3235,8 @@ def cmd_round(args):
         # A confirmation raises nothing: every new finding line is dropped (FLO-4993).
         check = lambda text: 'confirmation'
     else:
-        check = lambda text: citation(text, criteria, work.head, work.root)
+        commands = 'R7' not in plan['council'].get('rules', ())
+        check = lambda text: citation(text, criteria, work.head, work.root, commands)
     settled = settled_check(plan['settled'], work.head, work.root)
     confirm_fix = touched_lines(entry['since'], work.head) if entry.get('confirm_only') and entry.get('since') else None
     if entry.get('meets'):
@@ -3171,7 +3250,7 @@ def cmd_round(args):
             entry.setdefault('overrides', {}).update(marks)
         folder = work.round_folder(plan, names)
         plan['token'] = secrets.token_hex(8)
-        briefs = {seat['name']: work.brief(plan, seat['name']) for seat in seats}
+        briefs = {seat['name']: work.brief(plan, seat['name']) + older_rules(plan['council']) for seat in seats}
         before = (work.head, '')
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(seats)) as pool:
             futures = {seat['name']: pool.submit(
@@ -3212,6 +3291,7 @@ def cmd_round(args):
     keep_readings(entry, machine)
     council['family_check'] = family_check(council, waits(council, work, command('gh')))
     work.save()
+    run_repros(work, council, entry)
     auto_judge = bool(unjudged(entry))
     report(work, entry, folder, ran, replaced, auto_judge=auto_judge, council=council)
     if auto_judge:
@@ -3290,6 +3370,8 @@ def report(work, entry, folder, names, replaced=(), auto_judge=False, council=No
         for finding in seat['findings']:
             raised = True
             print('  %s [%s] %s' % (finding['id'], finding['severity'], finding['text']))
+            if repro_said(finding):
+                print('    ' + repro_said(finding))
         if dropped_said(seat):
             print('  ' + dropped_said(seat))
         for fid, state in seat['followups'].items():
@@ -3318,6 +3400,70 @@ def report(work, entry, folder, names, replaced=(), auto_judge=False, council=No
                       'when nothing is fixed or disputed' % work.head[:9])
     else:
         print('next: push, then `council pass`')
+
+
+def repro_said(finding):
+    repro = finding.get('repro') or {}
+    codes = ', '.join('%s exit %s' % (where, repro[key]) for key, where in (('head', 'change'), ('base', 'base'))
+                      if repro.get(key) is not None)
+    said, must = REPRO_SAID.get(repro.get('result'), ''), ': it must be fixed'
+    if repro.get('result') == 'confirmed' and finding.get('severity') == 'blocker':
+        said += must
+    elif repro.get('held'):
+        said += '; an earlier one did' + must
+    return said + (' (%s)' % codes if codes else '')
+
+
+def confirm(entry, finding):
+    entry.setdefault('judge', {'answers': {}, 'runs': []})['answers'][finding['id']] = {
+        'action': 'fix', 'judge': 'script', 'confirmed': True, 'plain': REPRO_SAID['confirmed'] + ': it must be fixed'}
+
+
+CITES = re.compile(r'\s*\bCites\s*:.*', re.I | re.S)
+
+
+def keep_confirmed(council, entry, root):
+    before = dict(council, rounds=[past for past in council['rounds'] if past is not entry])
+    found, answers = findings(before), judge_answers(before)
+    holds = {}
+    for past in reviews(before):
+        for name, seat in past['seats'].items() if not past.get('set_aside') else ():
+            for finding in seat.get('findings', []):
+                holds[finding['id']] = name, {'text': CITES.sub('', finding['text']), 'raised': past['head'],
+                                              'head': past['head']}, finding.get('repro')
+    known = [held for fid, held in holds.items() if (answers.get(fid) or {}).get('confirmed')
+             and not found[fid]['resolved']]
+    for name, seat in entry['seats'].items():
+        for finding in seat.get('findings', []):
+            text = CITES.sub('', finding['text'])
+            again = next((repro for raiser, item, repro in known if raiser == name and finding['severity'] == 'blocker'
+                          and repeated(item, text, entry['head'], root)), None)
+            if again:
+                finding['repro'] = dict(finding['repro'], held=True) if finding.get('repro') else {
+                    'head': again['head'], 'base': again['base'], 'result': 'confirmed', 'carried': True}
+                confirm(entry, finding)
+
+
+def run_repros(work, council, entry):
+    if 'R7' not in council.get('rules', ()):
+        return
+    keep_confirmed(council, entry, work.root)
+    work.save()
+    waiting = [finding for seat in entry['seats'].values() for finding in seat.get('findings', [])
+               if (finding.get('repro') or {}).get('script') and 'result' not in finding['repro']]
+    if not waiting:
+        return
+    results = FAST.reproduce([finding['repro']['script'] for finding in waiting], entry['head'], council['base'])
+    for finding, result in zip(waiting, results):
+        finding['repro'].update(result)
+        if result['result'] == 'confirmed' and finding['severity'] == 'blocker':
+            confirm(entry, finding)
+    work.save()
+
+
+def proven(finding):
+    return ' (A script proved this: %s.)' % REPRO_SAID['confirmed'] \
+        if (finding.get('repro') or {}).get('result') == 'confirmed' else ''
 
 
 def run_judge(work, council, entry, timeout=None):
@@ -3382,7 +3528,7 @@ def run_judge(work, council, entry, timeout=None):
         prompt = (HERE / 'council-judge.md').read_text(encoding='utf-8')
         for old, new in (('{repo}', work.root), ('{diff}', raw_diff),
                          ('{intent}', council['intent'] + proof_lines(council.get('proof'))),
-                         ('{findings}', '\n'.join('f%d %s' % (n, finding['text'])
+                         ('{findings}', '\n'.join('f%d %s%s' % (n, finding['text'], proven(finding))
                                                   for n, finding in enumerate(left_open, 1)))):
             prompt = prompt.replace(old, new)
         seat = dict(judge, zero_tool=True)
@@ -3431,6 +3577,7 @@ def cmd_judge(args):
         raise Refuse('no round to judge: run `council round --base <branch>` first')
     # The latest review: a reviewer that joined the confirmation may raise findings there (R5).
     entry = reviews(council)[-1]
+    run_repros(work, council, entry)
     if not unjudged(entry):
         print('council judge: nothing to judge')
         return 0
