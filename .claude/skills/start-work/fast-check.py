@@ -36,6 +36,7 @@ POLL_SECONDS = 1
 REPORT_SECONDS = 60
 QUEUE = 'queue'
 PAUSED_SECONDS = 60
+MERGE_PRIORITY_SECONDS = 300
 SLOT_MINUTES = 30
 TIMED_OUT = 124
 PS = '/bin/ps'
@@ -133,14 +134,18 @@ def stamp(path):
     os.utime(path, (time.monotonic(),) * 2)
 
 
-def publish(new, queue):
+def publish(new, queue, merge):
     while True:
         with open(f'{queue}.lock', 'a') as order:
             start = time.monotonic()
             while not lock(order) and time.monotonic() - start < PAUSED_SECONDS:
                 time.sleep(0.05)
             start = time.monotonic()
-            path = os.path.join(queue, f'{max(map(int, filter(str.isdigit, os.listdir(queue))), default=0) + 1:020}')
+            rank = int((start + (0 if merge else MERGE_PRIORITY_SECONDS)) * 1_000_000)
+            occupied = set(os.listdir(queue))
+            while f'{rank:020}' in occupied:
+                rank += 1
+            path = os.path.join(queue, f'{rank:020}')
             stamp(new)
             with contextlib.suppress(FileExistsError):
                 os.link(new, path)
@@ -149,12 +154,12 @@ def publish(new, queue):
 
 
 @contextlib.contextmanager
-def place_in_line(queue):
+def place_in_line(queue, *, merge=False):
     new = os.path.join(queue, f'new-{secrets.token_hex(8)}')
     with open(new, 'a') as place:
         if not lock(place):
             raise OSError(f'cannot lock {new}')
-        path = publish(new, queue)
+        path = publish(new, queue, merge)
         left = [] if delete(new) else [new]
         try:
             yield path
@@ -201,10 +206,10 @@ def free_slot(folder):
     return taken
 
 
-def wait_for_slot(folder, until=None):
+def wait_for_slot(folder, until=None, *, merge=False):
     start = time.monotonic()
     report = 0
-    with place_in_line(os.path.join(folder, QUEUE)) as place:
+    with place_in_line(os.path.join(folder, QUEUE), merge=merge) as place:
         while True:
             with contextlib.suppress(FileNotFoundError):
                 stamp(place)
@@ -225,13 +230,13 @@ def wait_for_slot(folder, until=None):
 
 
 @contextlib.contextmanager
-def slot(until=None):
+def slot(until=None, *, merge=False):
     with contextlib.ExitStack() as held:
         if not os.environ.get(HOLDS_SLOT):
             folder = os.path.join(os.path.expanduser('~'), SLOTS)
             try:
                 os.makedirs(os.path.join(folder, QUEUE), exist_ok=True)
-                held.enter_context(wait_for_slot(folder, until))
+                held.enter_context(wait_for_slot(folder, until, merge=merge))
             except OSError as error:
                 raise Failed(f'cannot use the slots in {folder}: {error}')
         start = time.monotonic()
@@ -636,7 +641,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description=f"Run the fast check that {CONFIG} at --base declares, on a copy of the current folder's HEAD, "
                     'or with --slot any command here as it is. Either way it first takes one of this '
-                    f"machine's slots, in turn: {DEFAULT_SLOTS}, or the number in ~/{SLOTS}/slots.")
+                    f"machine's slots (--base has {MERGE_PRIORITY_SECONDS}s priority): {DEFAULT_SLOTS}, or the number in ~/{SLOTS}/slots.")
     parser.add_argument('--base')
     parser.add_argument('--branch', default='main', help='the default branch, which --base stands for in the copy')
     parser.add_argument('--require-confined', action='store_true',
@@ -651,7 +656,7 @@ def main(argv=None):
     if args.limit and not args.slot:
         parser.error('--limit goes with --slot')
     try:
-        with slot():
+        with slot(merge=bool(args.base)):
             return run_command(args.command, args.limit or SLOT_MINUTES) if args.slot else run_check(args)
     except (Failed, OSError) as failure:
         say(failure)
