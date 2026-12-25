@@ -901,14 +901,20 @@ if [ "$strict" = 1 ]; then
     echo gh-error
     exit 1
   fi
-  merge_out=$(gh pr merge "$pr" --squash --match-head-commit "$want" 2>&1)
-  merge_status=$?
-  now=$(gh pr view "$pr" --json state --jq .state || true)
-  if [ "$merge_status" -eq 0 ] && [ "$now" != "MERGED" ]; then
-    sleep 5
-    now=$(gh pr view "$pr" --json state --jq .state || true)
-  fi
-  if [ "$now" = "MERGED" ]; then
+  merge_out=$(gh pr merge "$pr" --squash --match-head-commit "$want" 2>&1) || true
+  now=$(gh pr view "$pr" --json state,headRefOid --jq 'if .state and .headRefOid then "\(.state) \(.headRefOid)" else empty end') || now=""
+  for delay in 2 3 5; do
+    case $now in
+      "OPEN $want"|"")
+        sleep "$delay"
+        now=$(gh pr view "$pr" --json state,headRefOid --jq 'if .state and .headRefOid then "\(.state) \(.headRefOid)" else empty end') || now=""
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+  if [ "$now" = "MERGED $want" ]; then
     echo "merged $want"
     exit 0
   fi
