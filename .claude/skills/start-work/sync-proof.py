@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 
 SOURCE = 'Flow-Forge-Lab-Team/agent-skills'
+INITIAL_DEPTH = 2
+DEEPEN_STEPS = (8, 32, 128, 512)
 
 
 def run(*args, cwd=None):
@@ -33,6 +35,55 @@ def load_sync(lib):
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
+
+
+def exact_merge_base(root, base_sha, head_sha, shallow):
+    try:
+        bases = run('git', 'merge-base', '--all', base_sha, head_sha, cwd=root).splitlines()
+    except subprocess.CalledProcessError:
+        return None
+    if not bases:
+        return None
+    shallow_commits = set(shallow.read_text().split()) if shallow.is_file() else set()
+    if shallow_commits:
+        if len(bases) > 1:
+            return None
+        above = set(run('git', 'rev-list', base_sha, head_sha, '--not', bases[0], cwd=root).splitlines())
+        if not shallow_commits.isdisjoint(above):
+            return None
+    return run('git', 'merge-base', base_sha, head_sha, cwd=root)
+
+
+def fetch_target(remote, root, base_sha, head_sha):
+    root = Path(root)
+    run('git', 'init', '-q', str(root))
+    run('git', 'remote', 'add', 'origin', str(remote), cwd=root)
+    configure_git_auth(root)
+    refs = list(dict.fromkeys((base_sha, head_sha)))
+    run('git', 'fetch', '--no-tags', f'--depth={INITIAL_DEPTH}', 'origin', *refs, cwd=root)
+    shallow = root / '.git/shallow'
+    base = exact_merge_base(root, base_sha, head_sha, shallow)
+    if base is not None:
+        return base
+    for step in DEEPEN_STEPS:
+        before = shallow.read_bytes() if shallow.is_file() else b''
+        if not before:
+            break
+        run('git', 'fetch', '--no-tags', f'--deepen={step}', 'origin', *refs, cwd=root)
+        base = exact_merge_base(root, base_sha, head_sha, shallow)
+        if base is not None:
+            return base
+        after = shallow.read_bytes() if shallow.is_file() else b''
+        if after == before:
+            break
+    else:
+        if shallow.is_file() and shallow.read_bytes():
+            run('git', 'fetch', '--no-tags', '--unshallow', 'origin', *refs, cwd=root)
+            base = exact_merge_base(root, base_sha, head_sha, shallow)
+            if base is not None:
+                return base
+    run('git', 'merge-base', base_sha, head_sha, cwd=root)
+    raise ValueError('shallow history hides possible merge base')
 
 
 def prove(root, lib, entry, base, head):
@@ -63,10 +114,7 @@ def main():
             entry = {'repo': SOURCE}
         if entry is None:
             return 1
-        run('gh', 'repo', 'clone', repo, str(root), '--', '--no-checkout', '--filter=blob:none')
-        configure_git_auth(root)
-        run('git', 'fetch', 'origin', view['base']['sha'], expected_head, cwd=root)
-        base = run('git', 'merge-base', view['base']['sha'], expected_head, cwd=root)
+        base = fetch_target('https://github.com/' + repo + '.git', root, view['base']['sha'], expected_head)
         return 0 if prove(root, lib, entry, base, expected_head) else 1
 
 
