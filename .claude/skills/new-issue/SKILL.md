@@ -49,7 +49,7 @@ description: "Write one issue, in Linear or GitHub, in the shape start-work expe
    - Proof: `tests` for behaviour and bug fixes, end-to-end for an app with a
      screen; `refactor` when the existing suite proves it; `none` for docs, skill
      text, config and runbooks.
-   - Size: over 1,000 lines that cannot be split.
+   - Size: over 1,000 lines, not counting deleted files, that cannot be split.
    - Files: a path without [units](../start-work/references/before-starting.md#file-overlap)
      means the whole file. `Files: none` when no repo changes.
    - A bug's Notes name the PR that introduced it,
