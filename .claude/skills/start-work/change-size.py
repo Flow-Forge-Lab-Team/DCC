@@ -1,26 +1,4 @@
 #!/usr/bin/env python3
-"""Count a change's hand-written lines, the size the council holds to LIMIT.
-
-  change-size.py [--attributes FILE] [--agent-files FILE] [--added] [DIFF]
-
-Reads a unified git diff (DIFF, or stdin) and prints the count, then each
-counted file with its lines, most first. A changed line is an added or a
-removed line. With --added it prints instead the added lines of files that
-are not tests, the count of a council's fixes (FLO-4996), then each file.
-Left out:
-- a file that .gitattributes marks linguist-generated;
-- a lock file;
-- a file in a folder agent-files.txt lists (`<folder>/**`): the synced skill copies;
-- the unchanged lines of a renamed file: a diff made with -M shows only its changed lines;
-- a run of three or more lines removed in one place and added unchanged in another.
---attributes and --agent-files give those two files as the base commit holds
-them, never as the change has them, so a change cannot leave out its own lines.
-A test file is one with a folder named in TEST_FOLDERS on its path, or a name
-like test_*, *_test.*, *.test.* or *.spec.*.
-The fixes a council takes are capped at FIX_CAP lines or FIX_SHARE percent of
-the change at round 1, whichever is larger: fix_cap() gives it.
-This reads text only and runs nothing from the diff.
-"""
 import argparse
 import re
 import sys
@@ -106,10 +84,6 @@ def path_of(line, prefix):
 
 
 def files(diff):
-    """[path, [run, ...]] for each file with hunks.
-
-    A run is (sign, [line, ...], [number, ...]): an added line's number in the new file.
-    """
     out, old, new, left = [], None, None, None
     lines = diff.split('\n')
     i = 0
@@ -122,7 +96,7 @@ def files(diff):
             old = path_of(line, 'a/')
         elif line.startswith('+++ '):
             new = path_of(line, 'b/')
-            out.append([new or old or '', []])
+            out.append([new or old or '', [], new is None])
         else:
             hunk = HUNK.match(line)
             if not hunk or not out:
@@ -160,17 +134,18 @@ def tally(diff, attributes='', agent_files=''):
     A moved block counts in neither.
     """
     generated, folders = rules(attributes, agent_files)
-    kept = [(path, runs) for path, runs in files(diff) if not left_out(path, generated, folders)]
+    kept = [(path, runs, deleted) for path, runs, deleted in files(diff) if not left_out(path, generated, folders)]
     sizes = {}
-    for path, runs in kept:
-        sizes[path] = sizes.get(path, 0) + sum(len(lines) for _, lines, _ in runs)
-    added = [(path, lines, numbers) for path, runs in kept for sign, lines, numbers in runs if sign == '+']
+    for path, runs, deleted in kept:
+        if not deleted:
+            sizes[path] = sizes.get(path, 0) + sum(len(lines) for _, lines, _ in runs)
+    added = [(path, lines, numbers) for path, runs, _ in kept for sign, lines, numbers in runs if sign == '+']
     used = [[False] * len(lines) for _, lines, _ in added]
     windows = {}
     for a, (_, lines, _) in enumerate(added):
         for j in range(len(lines) - MOVED + 1):
             windows.setdefault(tuple(lines[j:j + MOVED]), []).append((a, j))
-    for path, runs in kept:
+    for path, runs, deleted in kept:
         for text in (lines for sign, lines, _ in runs if sign == '-'):
             i = 0
             while i <= len(text) - MOVED:
@@ -189,7 +164,8 @@ def tally(diff, attributes='', agent_files=''):
                     continue
                 for step in range(k):
                     used[a][j + step] = True
-                sizes[path] -= k
+                if not deleted:
+                    sizes[path] -= k
                 sizes[added[a][0]] -= k
                 i += k
     fresh = {}
@@ -218,11 +194,18 @@ def added(diff, attributes='', agent_files=''):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('diff', nargs='?')
-    parser.add_argument('--attributes', help='.gitattributes as the base commit holds it')
-    parser.add_argument('--agent-files', help='agent-files.txt as the base commit holds it')
-    parser.add_argument('--added', action='store_true', help='count the added lines of files that are not tests')
+    parser = argparse.ArgumentParser(
+        description=f"Count a unified git diff's hand-written added and removed lines, the size the council holds to "
+                    f'{LIMIT}, then list each counted file, most lines first. Left out: a file the diff deletes (lines '
+                    'removed from a file that stays do count), files .gitattributes marks linguist-generated, lock '
+                    'files, the synced skill copies agent-files.txt lists, the unchanged lines of a file renamed '
+                    f'under -M, and a run of {MOVED} or more lines moved unchanged, also out of a deleted file. Reads '
+                    'text only and runs nothing from the diff.')
+    parser.add_argument('diff', nargs='?', help='the diff; stdin without it')
+    parser.add_argument('--attributes', help='.gitattributes as the base commit holds it, never as the change does')
+    parser.add_argument('--agent-files', help='agent-files.txt as the base commit holds it, never as the change does')
+    parser.add_argument('--added', action='store_true', help="count the added lines of files that are not tests: a council's fixes, capped at "
+                             f'{FIX_CAP} lines or {FIX_SHARE} percent of the change, whichever is larger')
     args = parser.parse_args(argv)
 
     def read(path):
