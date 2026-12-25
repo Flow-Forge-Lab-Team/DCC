@@ -772,8 +772,27 @@ def codex_isolation(folder):
                 target == candidate or target.startswith(candidate + os.sep) for target in (folder_real, cwd_real)):
             deny.append(candidate)
             seen.add(candidate)
+    allow = [folder_real]
+    codex_cmd = command('codex')
+    exe = codex_cmd[0] if codex_cmd else None
+    if exe and os.sep not in exe:
+        exe = shutil.which(exe)
+    if exe:
+        exe_real = Path(os.path.realpath(exe))
+        deny_paths = [Path(d) for d in deny]
+        matched = [d for d in deny_paths if exe_real != d and exe_real.parts[:len(d.parts)] == d.parts]
+        if matched:
+            denied = max(matched, key=lambda p: len(p.parts))
+            install_dir = denied
+            for part in exe_real.relative_to(denied).parts:
+                install_dir = install_dir / part
+                if not any(d.parts[:len(install_dir.parts)] == install_dir.parts for d in deny_paths):
+                    candidate = str(install_dir)
+                    if candidate not in allow:
+                        allow.append(candidate)
+                    break
     # List the current round folder after council_dir so change.diff remains readable while sibling rounds stay denied.
-    rules = ['"%s"="deny"' % codex_escape(p) for p in deny] + ['"%s"="read"' % codex_escape(folder_real)]
+    rules = ['"%s"="deny"' % codex_escape(p) for p in deny] + ['"%s"="read"' % codex_escape(p) for p in allow]
     return [*common, '-c', 'default_permissions="council"',
             '-c', 'permissions.council={extends=":read-only",filesystem={%s}}' % ','.join(rules)]
 
