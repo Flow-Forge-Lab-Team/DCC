@@ -7,6 +7,10 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
 
 `new-issue` writes issues; `start-work` executes them through a local merge.
 
+- When asked to ship multiple issues or clear a backlog, use start-work's
+  backlog procedure. Delegate independent work in parallel within capacity,
+  refill slots as they free up and keep going until the requested scope is
+  shipped or blocked. A stop for an owner decision applies only to affected work.
 - **Issue first (default):** before editing files for a feature, fix or
   refactor that names no issue or PR, file one in this repo's tracker
   (`Tracker:` below) with `new-issue` and execute it via `start-work`. Skip

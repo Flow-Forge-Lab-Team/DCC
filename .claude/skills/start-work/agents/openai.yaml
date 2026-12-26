@@ -1,4 +1,4 @@
 interface:
   display_name: "Start Work"
-  short_description: "Implement, review and finish one issue"
-  default_prompt: "Use $start-work to carry this issue through checks, independent review and the merge gate."
+  short_description: "Ship one issue or a scoped backlog"
+  default_prompt: "Use $start-work to carry the requested work through checks, independent review and the merge gate."
