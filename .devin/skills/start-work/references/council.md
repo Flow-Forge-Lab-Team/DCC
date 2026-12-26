@@ -17,15 +17,21 @@ writing code. Use the issue, existing decisions, callers, tests and the
 actual API contract. For example, if approval depends on a version, verify
 the write can enforce that version even when another writer intervenes.
 
-- Who can act, what can they see and which side effects did they authorize?
-- What happens on stale data, retries, partial failure or lost access?
-  Can the system recover without duplicating an external action?
-- Which acceptance criterion or safety boundary is easiest to break?
-  Use that case to guide the existing proof and self-check.
+Use only the examples relevant to the change. Reuse known answers.
 
-Check only relevant risks. Reuse known answers. If the evidence leaves a
-material scope or product choice open, pause the affected behavior before
-building it. Ask the owner with the options, recommendation and tradeoff,
+- Across components, trace one real value from writer to final consumer.
+- Can a stale, failed or partial read look like verified absence?
+- For saves, restores and retries, what survives an interruption or a newer
+  edit? Can recovery after partial failure repeat an external action?
+- Who can see or change what? Which effects did they authorize? On cleanup
+  or lost access, check alternate routes, saved copies and queued work.
+- In EarlyFlock language handling, contrast a request with similar words
+  quoted or negated. Would both trigger the same action?
+
+Use the most vulnerable criterion or safety boundary to guide the existing
+proof and self-check. If the evidence leaves a material scope or product
+choice open, pause the affected behavior before building it.
+Ask the owner with the options, recommendation and tradeoff,
 set the owner handoff and continue independent work. No extra review round,
 document or test run is required by this check.
 
