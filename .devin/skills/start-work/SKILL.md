@@ -75,12 +75,13 @@ per [placement](references/placement.md). Branch `<key>-<slug>`, PR title
 ## 3. Build
 
 Before complex work, [check assumptions](references/council.md#before-building).
-Nothing runs on GitHub Actions: all verification is local. Build, prove the
-change per `Proof:`, and [test it](#when-tests-run). Before pushing Commit 1,
-run a pre-push self-check against every AC and every caller of changed code,
-and `python3 <path>/check-comments --base origin/<default>`, which `land` runs.
-Run every `python3 <path>/...` here and in the references with the working
-interpreter: `python3`, or `python` on Windows.
+Build, prove per `Proof:` and [test locally](#when-tests-run) (no Actions).
+Before pushing Commit 1, check every AC and caller of changed code. For a
+regression, what broken implementation could still pass? Exercise the real
+entry point. Establish the trigger and expected result independently. For
+example, copying the production alert list hides a missing alert.
+Run `python3 <path>/check-comments --base origin/<default>` as `land` does.
+Use `python` for `python3` on Windows throughout this skill and references.
 Push Commit 1 and open a draft PR (issue link, `Model:`, `Proof:`,
 `Needs PC:`, and `Risk: high` when applicable; `Closes #<n>` for GitHub
 issues), then hold the council. Never put private data in any log, issue,
