@@ -1,18 +1,20 @@
 ---
 name: start-work
-description: "Take an issue through a draft PR, current-head review, fixes, a local gate merge and guarded cleanup. Use when asked to start, continue or finish an issue or PR, run pc-check, or sweep stalled PRs."
+description: "Ship a scoped backlog or multiple issues continuously, or take one issue through a draft PR, current-head review, fixes, a local gate merge and guarded cleanup. Use when asked to start, continue or finish an issue or PR, run pc-check, or sweep stalled PRs."
 ---
 
 # Start work
 
 ## Inputs
 
-Input: issue key/number, a PR to continue, `pc-check [<n>]`, or explicit `sweep`.
-For pc-check read [PC checks](references/pc-check.md); for sweep read
-[sweep](references/sweep.md). Otherwise follow the main path below.
+For `pc-check [<n>]` read [PC checks](references/pc-check.md). For explicit
+`sweep` read [sweep](references/sweep.md). To ship multiple issues, clear
+a backlog or finish a project, use [backlog](references/backlog.md).
+For one issue or PR follow the main path below.
 
 ## Coordinating builders
 
+For each execution record [stage times](references/backlog.md#stage-times).
 Read in parallel, write in series: subagents may search, read and review in
 any number; one writer per worktree, and [one test run](#when-tests-run) per
 question. Two builders run at once only on different issues whose units do not
@@ -72,6 +74,7 @@ per [placement](references/placement.md). Branch `<key>-<slug>`, PR title
 
 ## 3. Build
 
+Before complex work, [check assumptions](references/council.md#before-building).
 Nothing runs on GitHub Actions: all verification is local. Build, prove the
 change per `Proof:`, and [test it](#when-tests-run). Before pushing Commit 1,
 run a pre-push self-check against every AC and every caller of changed code,
@@ -87,7 +90,8 @@ PR, commit or finding.
 
 Run `council round --base origin/<default> --issue <file>`
 ([council](references/council.md)); blocking findings trigger the zero-tool
-judge automatically inside `council round`. Fix real findings in one commit,
+judge automatically inside `council round`. For round 2 follow
+[Reconvene](references/council.md#4-reconvene). Fix real findings in one commit,
 rerunning only the tests covering the fix per [When tests run](#when-tests-run)
 (normal-risk Round 2 runs confirm-only), push, run `council pass`, and paste
 what it prints into the PR body. Never wait for or request a GitHub review

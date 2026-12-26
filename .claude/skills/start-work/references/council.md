@@ -10,6 +10,25 @@ exit codes. `council-brief.md` beside the script is what every seat is told:
 what to look for, the severity definitions and the reply format. Grade
 findings against it.
 
+## Before building
+
+For complex work, check the assumptions that could change the design before
+writing code. Use the issue, existing decisions, callers, tests and the
+actual API contract. For example, if approval depends on a version, verify
+the write can enforce that version even when another writer intervenes.
+
+- Who can act, what can they see and which side effects did they authorize?
+- What happens on stale data, retries, partial failure or lost access?
+  Can the system recover without duplicating an external action?
+- Which acceptance criterion or safety boundary is easiest to break?
+  Use that case to guide the existing proof and self-check.
+
+Check only relevant risks. Reuse known answers. If the evidence leaves a
+material scope or product choice open, pause the affected behavior before
+building it. Ask the owner with the options, recommendation and tradeoff,
+set the owner handoff and continue independent work. No extra review round,
+document or test run is required by this check.
+
 ## 1. Freeze
 
 Commit the work (`scripts/check` green, `git status --short` clean). Save the
@@ -98,6 +117,13 @@ does what the issue asks and no more.
   If over cap, cut the fix or decline into a follow-up issue before reconvening.
 
 ## 4. Reconvene
+
+On entering round 2, check whether the first findings share a mistaken
+assumption. Compare disputed behavior with the acceptance criteria, prior
+decisions and actual API or caller guarantees. Address the common cause
+in the same fix where possible. Give evidence for disputes and route real
+product choices through the stuck rule. Preserve the ledger, fix cap and
+review mode, including confirm-only review where applicable.
 
 For `fixed` or `disputed` findings, push and run
 `council round --since <previous round's head> --ledger <file>`. A council has
