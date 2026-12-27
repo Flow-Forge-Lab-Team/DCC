@@ -19,12 +19,15 @@ the write can enforce that version even when another writer intervenes.
 
 Use only the examples relevant to the change. Reuse known answers.
 
-- Across components, trace one real value from writer to final consumer.
+- Across components, trace one real value through encoding, storage and
+  final use. Can the writer omit a field the reader requires?
 - Can a stale, failed or partial read look like verified absence?
-- For saves, restores and retries, what survives an interruption or a newer
-  edit? Can recovery after partial failure repeat an external action?
-- Who can see or change what? Which effects did they authorize? On cleanup
-  or lost access, check alternate routes, saved copies and queued work.
+- Trace an interrupted save, restore or retry. Does a newer edit or
+  cancellation win? Can recovery repeat an external action?
+  Can an unrelated lookup invalidate a draft?
+- Who authorized each read, change or effect? On cleanup or lost access,
+  trace each persisted state through every route. Can a saved copy or
+  scheduled job survive a reset?
 - In EarlyFlock language handling, contrast a request with similar words
   quoted or negated. Would both trigger the same action?
 
