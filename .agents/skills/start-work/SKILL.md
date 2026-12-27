@@ -77,9 +77,9 @@ per [placement](references/placement.md). Branch `<key>-<slug>`, PR title
 Before complex work, [check assumptions](references/council.md#before-building).
 Build, prove per `Proof:` and [test locally](#when-tests-run) (no Actions).
 Before pushing Commit 1, check every AC and caller of changed code. For a
-regression, what broken implementation could still pass? Exercise the real
-entry point. Establish the trigger and expected result independently. For
-example, copying the production alert list hides a missing alert.
+regression, name a broken implementation that could still pass. Close that
+gap in the existing proof. Drive the real entry point with an independent
+trigger and expected result. Never supply the behavior under test yourself.
 Run `python3 <path>/check-comments --base origin/<default>` as `land` does.
 Use `python` for `python3` on Windows throughout this skill and references.
 Push Commit 1 and open a draft PR (issue link, `Model:`, `Proof:`,
