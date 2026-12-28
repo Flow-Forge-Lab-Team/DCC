@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Council: independent reviewers read one change before it is pushed.
+HELP = """Council: independent reviewers read one change before it is pushed.
 
   council seats [--builder MODEL]
       List the seats this machine has. With --builder, print the builder's row of the seat table, the reviewers of it that
@@ -13,8 +13,7 @@
       it is larger. A plan that cannot be read leaves its line to its CLI, and
       the output says usage was not read. SWE builds only as a model `devin
       models list` marks Free. --json prints the same as data. With no line
-      left it exits 3. It advises: a round refuses only a builder the table
-      marks as never building.
+      left it exits 3. Studio Grok Build (Grok 4.7 Medium) is explicit only.
   council round (--base REF | --since SHA --ledger FILE) [--issue FILE | --intent TEXT --proof TYPE]
                 [--seats NAMES] [--timeout SECONDS] [--restart-stuck REASON]
                 [--rebased [--ledger FILE]] [--override-skip ID] [--builder MODEL]
@@ -130,8 +129,9 @@ readings its seats were chosen on, with no account identity. Sol sits through th
 Sol its catalog (`codex debug models`) lists, else as the newest GPT Sol medium
 Devin's login lists (seat sol); SWE is the newest Free SWE medium model Devin lists; Claude
 sits through the claude CLI as its opus alias at medium effort; Gemini through the Antigravity
-CLI (agy) at medium effort as the newest Neon medium (else high) `agy models` lists. The script names no model
-version. When a list cannot be read the seat runs the CLI's own default model,
+CLI (agy) at medium effort as the newest Neon medium (else high) `agy models` lists. Grok 4.7 Medium builds require
+GPT-6.2 Sol Medium listed by Codex or Devin, even on reruns. For other builders,
+when a list cannot be read the seat runs the CLI's own default model,
 and the round records that the script did not choose it. Every platform seats
 the same way. A fix round reaches a seat's reviewer through whichever CLI
 provides it here; with no CLI for a seat it needs, a fix round is refused and
@@ -150,7 +150,7 @@ COUNCIL_CODEXBAR_CMD and COUNCIL_GH_CMD replace a command with a JSON list (an e
 A round records, in `overrides`, each seat an override hid or replaced.
 COUNCIL_CODEX_MODEL, COUNCIL_CLAUDE_MODEL and COUNCIL_GEMINI_MODEL choose a
 model, and each seat's `model_by` in the round records how its model was
-chosen (newest, alias, override or cli-default); COUNCIL_REPO names the
+chosen (required, newest, alias, override or cli-default); COUNCIL_REPO names the
 owner/name for the status. A Codex, Claude or Gemini seat may take 540
 seconds and a Devin seat 1500, and each judge 540; --timeout or
 COUNCIL_TIMEOUT sets the seconds.
@@ -262,7 +262,7 @@ def command(name):
 
 # --- seats -----------------------------------------------------------------
 
-def devin_seats(devin):
+def devin_seats(devin, required_sol=None):
     listing = run(devin + ['models', 'list'], check=False).stdout
     ids, free = [], set()
     for line in re.sub(r'\x1b\[[0-9;]*m', '', listing).splitlines():
@@ -279,7 +279,7 @@ def devin_seats(devin):
     sol, swe, priced = [], [], False
     for model in ids:
         match = re.fullmatch(r'gpt-(\d+(?:-\d+)*)-sol-medium', model)
-        if match:
+        if match and (not required_sol or model in required_sol):
             sol.append((version(match.group(1)), model))
         match = re.fullmatch(r'swe-(\d+(?:-\d+)*)(?:-(high|max|medium))?', model)
         if match and model not in free:
@@ -294,7 +294,7 @@ def devin_seats(devin):
     seats = []
     if sol:
         seats.append({'name': 'sol', 'family': 'openai', 'kind': 'devin', 'cmd': cmd,
-                      'model': max(sol)[1], 'model_by': 'newest'})
+                      'model': max(sol)[1], 'model_by': 'required' if required_sol else 'newest'})
     if swe:
         seats.append({'name': 'swe', 'family': 'cognition', 'kind': 'devin', 'cmd': cmd,
                       'model': max(swe)[2], 'model_by': 'newest'})
@@ -359,6 +359,7 @@ def table():
 
 def place_builder(text):
     """{'lead': family} or, for a Fusion pair, {'lead': family, 'sidekick': family}."""
+    explicit_grok(text)
     names = table()['names']
     parts = re.split(r'\+|\bsidekick\b', text.lower())
     families = []
@@ -468,6 +469,25 @@ class Machine:
     def __init__(self):
         self.listed, self.found, self.readings = None, {}, {}
 
+    def require_sol(self, row):
+        required = row.get('required_sol')
+        current, _ = self.found.get('sol', (None, None))
+        if current and current.get('model_by') == 'required':
+            if required:
+                return
+            del self.found['sol']
+        if not required:
+            return
+        codex = command('codex')
+        if codex and required[0] in (codex_models(codex) or ()):
+            seat = dict(name='codex', family='openai', kind='codex', cmd=codex, model=required[0], model_by='required')
+        else:
+            devin = command('devin')
+            seat = next((s for s in devin_seats(devin, required) if s['name'] == 'sol'), None) if devin else None
+        if not seat:
+            raise Refuse('Grok 4.7 Medium requires GPT-6.2 Sol Medium, unavailable on this machine', 3)
+        self.found['sol'] = seat, None
+
     def reading(self, plan):
         if plan not in self.readings:
             self.readings[plan] = read_plan(plan)
@@ -548,6 +568,7 @@ def choose(row, machine, gone=(), barred=(), seated=()):
     already sits in the round, so its plan is not read again (AC5).
     """
     reviewers = table()['reviewers']
+    machine.require_sol(row)
     seats, absent, named = [], {}, set()
     for slot in row['reviewers']:
         sat, failed = None, False
@@ -2998,17 +3019,25 @@ PASSED = {'other-size': 'it builds only a %s issue', 'no-quota': 'its plan has n
           'line-week': 'its own week is used up'}
 
 
-def never_builds(text):
-    """The line the builder model names that the table marks as never building, or None."""
-    never = table()['builders']['never_builds_or_reviews']
-    return next((word for word in re.findall(r'[a-z]+', text.lower()) if word in never), None)
+def explicit_grok(text):
+    if not {'grok', 'xai'}.intersection(re.findall(r'[a-z]+', text.lower())):
+        return False
+    if not re.fullmatch(
+            r'(?:studio grok build[ (:/-]+)?(?:xai[ /-]+)?grok[ -]+4[.-]7[ -]+medium\)?', text.strip(), re.I):
+        raise Refuse('Studio Grok Build requires an explicit Grok 4.7 Medium builder')
+    return True
 
 
-def refuse_never(text):
-    line = never_builds(text)
-    if line:
-        raise Refuse('the builder model %r is %s, a line the seat table marks as never building or reviewing: '
-                     'a change it built gets no council. Nothing ran' % (text, line))
+def check_grok_review(entry):
+    builder = entry.get('builder') or ''
+    if not explicit_grok(builder) and 'xai' not in (entry.get('families') or {}).values():
+        return
+    required = table()['rows']['xai']['required_sol']
+    if (place_builder(builder) != {'lead': 'xai'} or entry.get('families') != {'lead': 'xai'}
+            or not entry['seats'] or any(
+                reviewer_of(name) != 'sol' or seat.get('family') != 'openai' or seat.get('model') not in required
+                for name, seat in entry['seats'].items())):
+        raise Refuse('Grok 4.7 Medium requires independent GPT-6.2 Sol Medium review')
 
 
 def builder_reading(plan):
@@ -3148,9 +3177,16 @@ def cmd_round(args):
         # A fix round goes to the seats that raised what it answers, a rerun to the
         # seats that failed: each through whichever CLI provides its reviewer here.
         rerun = wanted is not None or plan.get('open') is None
-        if rerun:
+        if rerun or work.joins(plan, plan['open']):
             # AC6: a rerun keeps the round's recorded builder.
-            refuse_never((last or {}).get('builder') or '')
+            check_grok_review(last or {})
+            families = (last or {}).get('families')
+        else:
+            text = builder_model(args, work)
+            families = place_builder(text)
+        if families and families['lead'] == 'xai':
+            row = 'xai'
+            machine.require_sol(table()['rows'][row])
         if wanted is not None:
             names = sorted(wanted)
         else:
@@ -3158,6 +3194,8 @@ def cmd_round(args):
                 if rerun else plan['open']
         seats, missing = [], []
         for name in names:
+            if row == 'xai' and reviewer_of(name) != 'sol':
+                raise Refuse('Grok 4.7 Medium requires GPT-6.2 Sol Medium for fixes', 3)
             seat = machine.seat(reviewer_of(name))[0] if reviewer_of(name) else None
             if seat:
                 seats.append(dict(seat, name=name, why='rerun' if rerun else plan.get('seated')))
@@ -3201,10 +3239,12 @@ def cmd_round(args):
             last = work.latest(plan)
             joined = work.joins(plan, [seat['name'] for seat in seats])
         if joined:
-            refuse_never(known)
+            check_grok_review(latest)
+            if families['lead'] == 'xai':
+                original = next(iter(latest['seats']))
+                seats = [dict(seat, name=original) for seat in seats]
         if not joined:
             # AC6: a join keeps the round's recorded builder; a new round is judged by its own.
-            refuse_never(text)
             families = place_builder(text)
             seats, absent = choose(table()['rows'][families['lead']], machine, barred=kept_out(plan['council']))
         row = families['lead']
@@ -3225,6 +3265,8 @@ def cmd_round(args):
                          % ', '.join(sorted(replaced)))
         why = '; '.join('%s: %s' % (name, away_said(item)) for name, item in sorted((absent or {}).items())
                         if item['why'] not in ('not-in-row', 'earlier-sat'))
+        if row == 'xai':
+            raise Refuse('Grok 4.7 Medium requires GPT-6.2 Sol Medium (%s)' % why, 3)
         raise Refuse('no reviewer of the builder\'s row can run on this machine (%s), so the council cannot be '
                      'held here: set the issue\'s Current handoff for a builder on a machine that has the '
                      'row\'s reviewers, and stop' % (why or 'none'), 3)
@@ -3232,7 +3274,6 @@ def cmd_round(args):
     # Before any seat runs: a new round needs its builder's model, placed by the table.
     if not joining:
         text = text or builder_model(args, work)
-        refuse_never(text)
         families = families or place_builder(text)
     # A seat that failed in the round it joins is rerun; one that answered there sits again.
     failed = {name for name, seat in last['seats'].items() if seat['verdict'] is None} if joining else set()
@@ -3631,6 +3672,8 @@ def cmd_pass(args):
     if work.branch == 'HEAD':
         raise Refuse('detached HEAD: check out the branch')
     last = last_ran(work.state['councils'])
+    for entry in reviews(last) if last else ():
+        check_grok_review(entry)
     if last.get('passed') and last['passed']['head'] == work.head:
         return repass(work, last)
     council = work.council()
@@ -3916,7 +3959,7 @@ def refresh_gate(gh, slug, branch, line=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog='council', description=__doc__,
+    parser = argparse.ArgumentParser(prog='council', description=HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
     seats = commands.add_parser('seats')

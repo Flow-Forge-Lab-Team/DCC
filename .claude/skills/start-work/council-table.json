@@ -6,7 +6,8 @@
   "haiku": "anthropic", "fable": "anthropic",
   "openai": "openai", "gpt": "openai", "sol": "openai", "astra": "openai", "codex": "openai",
   "google": "google", "gemini": "google", "neon": "google",
-  "cognition": "cognition", "swe": "cognition"
+  "cognition": "cognition", "swe": "cognition",
+  "grok": "xai", "xai": "xai"
  },
  "reviewers": {
   "sol": {"family": "openai", "seats": ["codex", "sol"], "how": "the Codex CLI at medium effort, else Devin's newest Sol at medium"},
@@ -15,6 +16,7 @@
   "swe": {"family": "cognition", "seats": ["swe"], "how": "Devin's newest Free SWE model at medium effort"}
  },
  "rows": {
+  "xai": {"reviewers": [["sol"]], "judges": ["gemini", "claude"], "required_sol": ["gpt-6.2-sol", "gpt-6-2-sol-medium"]},
   "anthropic": {"reviewers": [["sol", "gemini", "swe", "claude"]], "judges": ["gemini", "claude"]},
   "google": {"reviewers": [["sol", "claude", "swe"]], "judges": ["claude"]},
   "openai": {"reviewers": [["claude", "gemini", "swe"]], "judges": ["gemini", "claude"]},
@@ -22,11 +24,10 @@
  },
  "fusion": {"judges": []},
  "builders": {
-  "about": "Who builds next (M1, M2, M4, M6): `council builder` offers the first line of the order whose CLI is installed here and whose plan is not empty. A Claude line whose own week is used up is passed over. A line under `only` builds only an issue of that size: small at `small_lines` estimated changed lines or fewer, larger above that or with no estimate. `openai_line` is the OpenAI builder line. SWE builds only as a model its login marks Free. A line in `never_builds_or_reviews` is refused as a round's builder. Model lines, never a version.",
+  "about": "Who builds next (M1, M2, M4, M6): `council builder` offers the first line of the order whose CLI is installed here and whose plan is not empty. A Claude line whose own week is used up is passed over. A line under `only` builds only an issue of that size: small at `small_lines` estimated changed lines or fewer, larger above that or with no estimate. `openai_line` is the OpenAI builder line. SWE builds only as a model its login marks Free. Studio Grok Build is explicit only. Grok 4.7 Medium requires GPT-6.2 Sol Medium review.",
   "order": ["opus", "fable", "neon", "openai_line", "swe"],
   "only": {"neon": "small", "openai_line": "larger"},
   "small_lines": 200,
-  "openai_line": "sol",
-  "never_builds_or_reviews": ["grok"]
+  "openai_line": "sol"
  }
 }
