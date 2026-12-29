@@ -915,8 +915,8 @@ DROPPED = {'severity': 'not a blocker or should', 'no-citation': 'no citation',
            'not-a-criterion': 'cites no criterion of the brief', 'no-file': 'cites a file not at the head',
            'not-in-file': 'quotes words the file does not hold',
            'confirmation': 'a confirmation raises nothing',
-           'confirm-only-severity': 'confirm-only round 2 allows blockers only',
-           'confirm-only-untouched': 'confirm-only round 2 allows findings on fix lines only',
+           'confirm-only-severity': 'confirm-only review allows blockers only',
+           'confirm-only-untouched': 'confirm-only review allows findings on fix lines only',
            'settled': 'already settled in an earlier council',
            'no-script': 'cites a script it does not give'}
 REPRO = re.compile(r'^[ \t]*(`{3,}|~{3,})[ \t]*(?:(?:ba)?sh[ \t]+)?repro[ \t]+(%s)\b[^\n]*\n(.*?)(^[ \t]*\1[ \t]*$|\Z)' % FINDING_ID,
@@ -2164,8 +2164,7 @@ class Work:
                     raise Refuse('nothing to reconvene: no finding is fixed or disputed. '
                                  'Run `council pass --ledger <file>`')
                 plan['kind'] = 'fix'
-                # Defer normal-risk confirm-only R2 selection until plan['intent'] is loaded below.
-                plan['_r2_candidates'] = sorted(
+                plan['_fix_candidates'] = sorted(
                     fid for fid in found
                     if marked.get(fid) in ('fixed', 'disputed') and not found[fid]['resolved'])
             plan['base'] = council['base']
@@ -2189,7 +2188,7 @@ class Work:
             plan.update(kind=latest['kind'], base=council['base'], since=latest['since'],
                         ledger=latest['ledger'], open=None, meets=latest.get('meets'))
             if latest.get('confirm_only'):
-                plan['_r2_candidates'] = latest.get('confirm') or []
+                plan['_fix_candidates'] = latest.get('confirm') or []
         else:
             raise Refuse('give --base REF for the whole change, or --since SHA --ledger FILE for a fix')
         # The council this round continues; a restart or a rebase opens a new one.
@@ -2221,28 +2220,34 @@ class Work:
             raise Refuse('give --issue FILE or --intent TEXT')
         if args.intent and going and going['rounds']:
             plan['bundle'] = going.get('bundle')
-        # Normal-risk Round 2 runs confirm-only on fixed/disputed R1 findings
-        # after current issue intent is loaded, anchored to Round 1's head (AC2).
-        r2_candidates = plan.pop('_r2_candidates', None)
-        if r2_candidates is not None and going and going['rounds']:
+        fix_candidates = plan.pop('_fix_candidates', None)
+        if fix_candidates is not None and going and going['rounds']:
             latest_r = going['rounds'][-1]
             is_high = bool(RISK_LINE.search(plan.get('intent') or '')
                            or risk_high(going, self, command('gh')))
-            if latest_r['head'] == self.head and latest_r.get('confirm_only'):
+            retry = plan['open'] is None or getattr(args, 'seats', None) is not None or self.joins(plan, plan['open'])
+            if retry and latest_r.get('confirm_only'):
                 if is_high:
                     latest_r.pop('confirm_only', None)
                 else:
                     if args.since and plan['since'] != latest_r['since']:
-                        raise Refuse("confirm-only round 2 reviews the change since round 1's head: give --since %s"
-                                     % latest_r['since'][:9])
+                        raise Refuse("confirm-only retry needs --since %s" % latest_r['since'][:9])
                     plan.update(confirm_only=True, confirm=latest_r.get('confirm') or [],
                                 since=latest_r['since'])
-            elif (len(going['rounds']) == 1 and latest_r['head'] != self.head
-                  and plan.get('seated') == 'answers-fix' and not is_high):
-                if plan['since'] != latest_r['head']:
-                    raise Refuse("confirm-only round 2 reviews the change since round 1's head: give --since %s"
-                                 % latest_r['head'][:9])
-                plan.update(confirm_only=True, confirm=r2_candidates)
+            elif not retry and plan.get('seated') == 'answers-fix' and not is_high:
+                pending = set(plan['open'])
+                for reviewed in reversed(going['rounds']):
+                    if reviewed.get('set_aside'):
+                        continue
+                    pending.difference_update(name for name, seat in reviewed['seats'].items() if seat.get('verdict'))
+                    if not pending:
+                        break
+                if pending:
+                    raise Refuse('no reviewed head for ' + ', '.join(sorted(pending)))
+                if plan['since'] != reviewed['head']:
+                    raise Refuse("confirm-only review starts at the previous reviewed head: give --since %s"
+                                 % reviewed['head'][:9])
+                plan.update(confirm_only=True, confirm=fix_candidates)
         # The bundle the branch's first council read is the branch's (N6): no issue joins it later.
         first = next((entry for entry in self.state['councils'] if 'bundle' in entry), None)
         if need_bundle and first and not brief and sorted(plan['bundle'] or []) != sorted(first['bundle'] or []):
@@ -2356,8 +2361,8 @@ class Work:
         folder = self.round_folder(plan, [seat])
         whole, _, fix = (HERE / 'council-brief.md').read_text(encoding='utf-8').partition('---fix-round---')
         fix, _, confirm = fix.partition('---confirmation---')
-        confirm, _, confirm_r2 = confirm.partition('---confirm-only-r2---')
-        confirm_r2, _, meeting = confirm_r2.partition('---rebase---')
+        confirm, _, fix_check = confirm.partition('---confirm-only-r2---')
+        fix_check, _, meeting = fix_check.partition('---rebase---')
         block, earlier = '\n', []
         intent = plan['intent'] + proof_lines(plan['proof']) + settled_said(plan['settled'])
 
@@ -2398,7 +2403,7 @@ class Work:
                              ('{earlier}', '\n'.join(mine) or '(none)'), ('{ledger}', '\n'.join(ledger))):
                 text = text.replace(old, new)
             return text
-        if plan.get('confirm_only') and confirm_r2.strip():
+        if plan.get('confirm_only') and fix_check.strip():
             council = plan['council'] or {'rounds': []}
             numbers = [int(f['id'].rsplit('-', 1)[1]) for entry in council['rounds']
                        for key in ('findings', 'dropped')
@@ -2411,7 +2416,7 @@ class Work:
             ids = {line.split(' ', 1)[0] for line in mine}
             lines = ((line, OUTCOME.match(line)) for line in (plan['ledger'] or '').splitlines())
             ledger = [line for line, match in lines if match and match.group(1).lower() in ids]
-            text = confirm_r2.strip() + '\n'
+            text = fix_check.strip() + '\n'
             for old, new in (('{repo}', self.root), ('{read}', str(folder / shown)),
                              ('{fix}', diff(plan['since'], 'fix.diff')),
                              ('{intent}', intent),

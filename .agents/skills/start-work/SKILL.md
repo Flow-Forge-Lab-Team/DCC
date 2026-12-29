@@ -14,6 +14,7 @@ For one issue or PR follow the main path below.
 
 ## Coordinating builders
 
+Use one coordinator across sessions for each backlog.
 For each execution record [stage times](references/backlog.md#stage-times).
 Read in parallel, write in series: subagents may search, read and review in
 any number; one writer per worktree, and [one test run](#when-tests-run) per
@@ -94,7 +95,7 @@ Run `council round --base origin/<default> --issue <file>`
 judge automatically inside `council round`. For round 2 follow
 [Reconvene](references/council.md#4-reconvene). Fix real findings in one commit,
 rerunning only the tests covering the fix per [When tests run](#when-tests-run)
-(normal-risk Round 2 runs confirm-only), push, run `council pass`, and paste
+(normal-risk rounds 2–3 confirm fixes), push, run `council pass`, and paste
 what it prints into the PR body. Never wait for or request a GitHub review
 ([review evidence](references/review.md)). For Needs PC `yes` or `manual`,
 follow [PC checks](references/pc-check.md) and run `pc-sync` before readiness.

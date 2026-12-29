@@ -7,10 +7,19 @@ ambiguous scope before claiming work. Do not start an unrelated sweep.
 
 ## Choose work
 
+Use one coordinator for the scoped queue across sessions. Check for an
+existing coordinator first. Send it new priorities and dependencies. On
+handoff, confirm who owns each open PR, claim, watch and pending decision
+before retiring duplicate monitoring. Leave active builders in place.
+
 1. Read the tracker, open PRs, claims, handoffs and active worktrees. Track
    each scoped issue, its dependencies, current builder, PR and next action.
    Finish eligible existing PRs first, then unblock dependencies, then take
-   independent work in priority order. Keep planned bundles together.
+   independent work in priority order. Among equally urgent choices prefer
+   the one that unlocks the most ready work. Keep planned bundles together.
+   Before assignment, use new-issue to split oversized work into small,
+   independently testable and shippable issues. Keep changes that must
+   land together in the same release.
 2. Immediately before each assignment, recheck [before starting](before-starting.md)
    including takeover, owner holds, blocking links and unit overlap. Include
    assignments already made in this run. Serialize claims and verify them
@@ -23,6 +32,16 @@ ambiguous scope before claiming work. Do not start an unrelated sweep.
    in parallel within host and user limits. If delegation is unavailable,
    work serially. Builders report status to the coordinator and do not
    dispatch another backlog.
+
+Prefer independent areas when assigning builders. Identify shared contracts,
+registries and cleanup paths before assigning work. For competing edits,
+finish the current PR first and sequence the dependent landings. Shared
+files with independent units can proceed under the usual overlap rules.
+
+Check approved designs and decisions while builders work. Where mockups
+need approval, prepare remaining options together for one owner review.
+Send ready decisions promptly if waiting for others would stall work.
+Keep affected screens on hold until approved.
 
 ## Keep work moving
 
@@ -56,6 +75,17 @@ active and remaining counts, delays and decisions. Before stopping, recheck
 every remaining issue. Finish when all scoped work has verified merges and
 closeout or each remaining item has a concrete blocker. Report each blocker,
 who can resolve it and the next action. Respect cancellation and host limits.
+
+## Verify the integrated result
+
+Use the [check rules](../SKILL.md#when-tests-run) for every PR. Keep
+mandatory checks in place and rerun only affected tests after each fix.
+At closeout, identify the integrated revision containing the final merges.
+Reuse full verification covering that revision. Where a shared main job
+owns it, report its result or pending status and leave execution to that
+job. Otherwise run the repo's full check once on that revision if defined
+and still outstanding. Report failures and remaining coverage gaps.
+Never count a pending or blocked check as a pass.
 
 ## Stage times
 
