@@ -1,16 +1,16 @@
 ---
 name: start-work
-description: "Ship a scoped backlog or multiple issues continuously, or take one issue through a draft PR, current-head review, fixes, a local gate merge and guarded cleanup. Use when asked to start, continue or finish an issue or PR, run pc-check, or sweep stalled PRs."
+description: "Ship a scoped backlog or multiple issues continuously, or take one issue through a draft PR, current-head review, fixes, a local gate merge and guarded cleanup. Use when asked to start, continue or finish an issue or PR, run pc-check, sweep stalled PRs, or run a pre-release batch with final verification before main."
 ---
 
 # Start work
 
 ## Inputs
 
-For `pc-check [<n>]` read [PC checks](references/pc-check.md). For explicit
-`sweep` read [sweep](references/sweep.md). To ship multiple issues, clear
-a backlog or finish a project, use [backlog](references/backlog.md).
-For one issue or PR follow the main path below.
+Use [backlog](references/backlog.md) for multiple issues, including explicit
+[pre-release](references/backlog.md#pre-release) requests. For `pc-check`
+see [PC checks](references/pc-check.md). For [sweep](references/sweep.md),
+require an explicit request. Otherwise follow the single-issue path below.
 
 ## Coordinating builders
 
@@ -29,7 +29,7 @@ one it lets through.
 
 ## When tests run
 
-Run a test only when its answer is not known yet:
+Test once per question. Pre-release requires final checks before readiness.
 
 - **Building:** the repo's fast check, or the part of it that AGENTS.md gives
   for the files you changed. In a repo with `.fast-check.json`, running
@@ -40,7 +40,7 @@ Run a test only when its answer is not known yet:
   changed-files runner, or running only the test file covering the fix), not
   the whole suite again. If the fix touches shared code with no narrower test
   target, run the fast check.
-- **Once before `gh pr ready`, only for `Risk: high`** (declared, or by path)
+- **Default mode, once before ready for high risk** (declared or by path)
   **in a repo without a post-merge `main-check` job**: the `Full check:` in
   AGENTS.md, where the repo has one, on the head that passed the council. Where
   the shared job tests main after merges (`main_check` in `repos.yaml`), do not
@@ -91,10 +91,10 @@ PR, commit or finding.
 ## 4. Ready
 
 Run `council round --base origin/<default> --issue <file>`
-([council](references/council.md)); blocking findings trigger the zero-tool
-judge automatically inside `council round`. For round 2 follow
-[Reconvene](references/council.md#4-reconvene). Fix real findings in one commit,
-rerunning only the tests covering the fix per [When tests run](#when-tests-run)
+([council](references/council.md)). The zero-tool judge runs automatically.
+Where binding, leave dismissed nits and scope alone. Wait on missing rulings.
+[Reconvene](references/council.md#4-reconvene) only for actionable findings.
+Fix in one commit and retest per [When tests run](#when-tests-run)
 (normal-risk rounds 2–3 confirm fixes), push, run `council pass`, and paste
 what it prints into the PR body. Never wait for or request a GitHub review
 ([review evidence](references/review.md)). For Needs PC `yes` or `manual`,

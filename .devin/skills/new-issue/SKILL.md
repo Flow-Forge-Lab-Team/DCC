@@ -15,8 +15,8 @@ description: "Write one issue, in Linear or GitHub, in the shape start-work expe
 3. Read enough code to name each file and unit the issue changes and to make each
    criterion checkable. Record decisions under Notes; only undecided product
    behaviour goes to the owner, as `--question`.
-   One issue is one PR of about 400 hand-written changed lines that passes its
-   tests alone. Split off risky work.
+   By default, plan one independently tested PR of about 400 hand-written
+   changed lines per issue. Split off risky work.
 4. Write the issue in this shape:
 
    ```text
@@ -49,7 +49,8 @@ description: "Write one issue, in Linear or GitHub, in the shape start-work expe
    - Proof: `tests` for behaviour and bug fixes, end-to-end for an app with a
      screen; `refactor` when the existing suite proves it; `none` for docs, skill
      text, config and runbooks.
-   - Size: over 1,000 lines, not counting deleted files, that cannot be split.
+   - Size: over 1,000 lines, excluding deleted files, that cannot be split
+     or need integrated verification in a planned pre-release bundle.
    - Files: a path without [units](../start-work/references/before-starting.md#file-overlap)
      means the whole file. `Files: none` when no repo changes.
    - A bug's Notes name the PR that introduced it,
@@ -73,7 +74,11 @@ description: "Write one issue, in Linear or GitHub, in the shape start-work expe
    - Without a Linear key, save the project's Todo and In Progress issues through
      the connector for `overlaps --issues <json>`, then create, link and read back
      what `create --dry-run` prints.
-   - Bundle only issues that must land in one PR, never risky with unrelated work.
+   - Bundle issues that must land together or belong to an explicit
+     [pre-release batch](../start-work/references/backlog.md#pre-release).
+     For that mode, plan larger compatible bundles and declare the size
+     exception up front for integrated verification. Keep the same proof
+     type in a bundle. Never group risky work with unrelated changes.
      Create them, add `Bundle: <KEY>, <KEY>` with every key to each before
      any starts, then `check` one file that holds them all.
 6. Report the issue link. Don't start the work unless asked; then

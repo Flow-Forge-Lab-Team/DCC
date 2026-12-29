@@ -70,6 +70,30 @@ Set the builder via `--builder <model>`, `COUNCIL_BUILDER`, or the PR body's
   `council round --base origin/<default-branch>` joins the first one into the
   latest round without consuming a round, then run `council pass`.
 
+### Binding arbitration
+
+Keep using `start-work` in every harness. A project opts in by committing
+`.agent/council.json` on the review base. A change cannot set its own policy.
+
+- `{"arbiter":"binding"}` requires a fresh zero-tool ruling from a judge
+  outside the builder and review seats. The judge sees the goal, scope,
+  criteria, proof, relevant diff and numbered findings with reproduction
+  evidence. Each reply must identify this request and cover every number.
+- `{"arbiter":"t3"}` additionally requires T3 Antigravity for either Claude
+  role. For route diagnostics in T3, refresh `orchestrator_capabilities`
+  with `search=opus` and pass its providers array as JSON in
+  `COUNCIL_T3_CATALOG` for that command. The catalog can only describe a
+  target. Use the latest numbered Opus on Pro at `thought_level=medium`.
+  Only a fresh exhausted Claude/GPT quota window before reset selects Ultra.
+  Never substitute standalone Claude, another model or an alias.
+
+T3 currently offers neither a tool-free isolated judge nor verified execution
+effort. Council refuses an unavailable reviewer and records `no judge` for
+an unavailable arbiter. A configured model, a child reply or a hand-copied
+answer cannot establish a vote. Keep the decision pending across harnesses.
+Retry `council judge` on the reviewed head when the capability is available.
+Do not decline, re-review or pass around a pending ruling.
+
 ## 3. Answer
 
 `council round` automatically runs the judge from `council-table.json` on every
@@ -78,15 +102,16 @@ raised blocker or should and prints an action (`fix`, `skip`, `ask`, or
 manually only if a round was left unjudged.
 
 - `fix`: fix it, or dispute it with evidence.
-- `skip`: the judge called it false, or both rare and small with no acceptance
-  criterion broken or untested. Nothing else is skipped: a rare but serious
-  finding counts, and so does a small one people hit every day.
-  `council` auto-declines it with the judge's plain sentence by default.
-  Leave it out of `--ledger` and run `council pass` if no actionable findings
-  remain. Only pass `--override-skip <id>` on `council round --since` for
-  private data or a secret in the diff.
-- `ask`, `no opinion`, or `no judge`: decide by the rules below and keep going;
-  do not stop for the owner.
+- `skip` auto-declines with the judge's reason. Leave it out of the ledger.
+  In binding mode, `nit` means harmless polish and `scope` means an unrequested
+  capability. Both are final. No fix, dispute, approval, ticket or extra round.
+  Work only on actionable items. If none remain, run `council pass`.
+  A real defect counts even if rare or small. Only for a fix removing private
+  data or a secret, use `--override-skip <id>:privacy` on the fix round.
+- Without opt-in, false findings and rare small problems with no criterion
+  broken or untested still skip. The privacy override remains `--override-skip <id>`.
+- Decide `ask` by the rules below. Apply those rules to `no judge` and
+  `no opinion` only without opt-in. Binding councils wait for that decision.
 
 A reviewer may hand over a script that shows a failure. Before the judge, the
 council runs it confined on the change, then on the base. When it exits 86 on
@@ -95,7 +120,7 @@ the change and not on the base, the failure is confirmed. A confirmed blocker is
 dispute it with evidence when the script tests the wrong thing: `council`
 refuses to decline it, except as `owner accepted:` under the stuck rule. A
 confirmed should goes to the judge, which is told that a script proved it, and
-is answered like any other finding. Any other result, or a machine that cannot confine it (only a Mac can), leaves the finding to the
+stays actionable in binding mode. Otherwise it is answered as usual. Any other result, or a machine that cannot confine it (only a Mac can), leaves the finding to the
 judge as if it had no script. A record too long for one PR comment is published
 with its scripts compressed (zlib, base64), and as SHA-256 alone if that is
 still too long; `state.json` keeps the text.
@@ -115,9 +140,9 @@ valid citation or severity before judging). Put every actionable (`fix`, `ask`,
 does what the issue asks and no more.
 
 - Prefer deleting or narrowing code over adding guards, options, or helpers.
-- Decline any finding that adds a new capability into a follow-up issue
+- Outside binding mode, decline a request for a new capability into a follow-up issue
   (`<id> declined: follow-up <issue>`).
-- Decline failures requiring two unusual conditions together (unless the judge
+- Outside binding mode, decline failures requiring two unusual conditions together (unless the judge
   graded the harm `serious`), wider compatibility, or tests for paths outside
   the acceptance criteria.
 - One fix commit per round, plus a separate commit for exempt fixes (`harm=serious`,

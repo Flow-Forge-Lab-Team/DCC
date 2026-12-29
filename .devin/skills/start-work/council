@@ -71,16 +71,16 @@ HELP = """Council: independent reviewers read one change before it is pushed.
       Print the brief a seat receives.
   council judge [--timeout SECONDS]
       Have the judges of the builder's row in the seat table, in order, give a
-      second opinion on the latest round's blocking findings. It prints fix,
+      ruling in the latest round. Opted-in nit and scope rulings are final. It prints fix,
       skip or ask for each one. A judge that cannot answer (its CLI is
       missing, its plan reads empty, it is Claude below its line, it is
       Gemini at its reserve, its run fails, times out or gives no readable
       answer) passes the findings to the next one in the
       same command. Gemini does not judge a council in which it sat as a
       reviewer. Claude judges as a new process in an empty folder, with
-      reading tools and no hooks. When no judge can answer, each finding is
-      recorded as `no judge` with why, and the builder decides it by the
-      rules in references/council.md.
+      no tools or hooks. When no judge can answer, each finding is
+      recorded as `no judge` with why. Binding councils wait for a ruling.
+      See references/council.md for project settings and privacy overrides.
   council pass [--ledger FILE]
       Put the record on the PR, post the `council` commit status for HEAD
       with a link to that record and its digest, and print the PR line. Any
@@ -352,6 +352,57 @@ def chosen(variable, pick):
     return (model, 'newest') if model else (None, 'cli-default')
 
 
+def arbiter_policy(base):
+    path = '.agent/council.json'
+    if not git('ls-tree', '--name-only', base, '--', path):
+        return None
+    try:
+        policy = json.loads(git('show', base + ':' + path))
+    except ValueError:
+        policy = None
+    if policy not in ({'arbiter': 'binding'}, {'arbiter': 't3'}):
+        raise Refuse('invalid .agent/council.json on the base: expected arbiter binding or t3')
+    return policy['arbiter']
+
+
+def t3_opus(providers, accounts, now):
+    pro, ultra = 'antigravity', 'antigravity_antigravity_ultra'
+    provider = pro
+    plans = [a for a in accounts if a.get('driver') == 'antigravity' and a.get('displayName') == 'Antigravity Pro']
+    if len(plans) == 1:
+        limits = plans[0].get('limits') or {}
+        checked = usage().stamp(limits.get('checkedAt'))
+        for window in limits.get('windows') or []:
+            if (window.get('id') in ('3p-5h', '3p-weekly') and window.get('usedPercent') == 100
+                    and checked and 0 <= now - checked <= 600 and (usage().stamp(window.get('resetsAt')) or 0) > now):
+                provider = ultra
+    plans = [p for p in providers if p.get('providerInstanceId') == provider
+             and p.get('driverKind') == 'antigravity' and p.get('canRunChildTask') is True]
+    if len(plans) != 1 or plans[0].get('omittedModels'):
+        return provider, None
+    models = {m['id']: m for m in plans[0]['models']}
+    model = newest(models, r'claude-opus-(\d+(?:-\d+)*)')
+    if model and any(o.get('id') == 'thought_level' and 'medium' in o.get('values', [])
+                     for o in models[model].get('options') or []):
+        return provider, model
+    return provider, None
+
+
+def t3_unavailable(role):
+    isolation = 'zero-tool diff-only arbitration' if role == 'arbiter' else 'isolated read-only review'
+    missing = 'T3 cannot enforce %s or attest executed effort' % isolation
+    if not os.environ.get('T3CODE_THREAD_ID'):
+        return 'T3 Antigravity required for %s, unavailable in this harness' % role
+    try:
+        catalog = json.loads(os.environ.get('COUNCIL_T3_CATALOG', '[]'))
+        limits = json.loads(listed(['t3', 'usage', 'limits']) or '{}')
+        provider, model = t3_opus(catalog, limits.get('accounts', []), time.time())
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return missing + ' (invalid catalog or usage)'
+    target = '%s %s thought_level=medium' % (provider, model or 'Opus unavailable')
+    return '%s (%s)' % (missing, target)
+
+
 def table():
     """The seat table beside this script: rows by builder family, the reviewers, the rule names."""
     return json.loads((HERE / 'council-table.json').read_text(encoding='utf-8'))
@@ -466,7 +517,8 @@ class Machine:
     A plan is read once per command, and only when a review opens or a judge runs (AC5).
     """
 
-    def __init__(self):
+    def __init__(self, policy=None):
+        self.policy = policy
         self.listed, self.found, self.readings = None, {}, {}
 
     def require_sol(self, row):
@@ -505,6 +557,8 @@ class Machine:
         With read_usage, a reviewer whose plan reads empty cannot sit (R1, M4); a plan
         that cannot be read leaves it to its CLI, as before usage was read.
         """
+        if reviewer == 'claude' and self.policy == 't3':
+            raise Refuse(t3_unavailable('reviewer'), 3)
         if reviewer not in self.found:
             self.found[reviewer] = self.look(reviewer)
         seat, why = self.found[reviewer]
@@ -1217,7 +1271,7 @@ def dropped_said(seat):
 # --- the second opinion ----------------------------------------------------
 
 QUESTIONS = {'true': ('yes', 'no', 'unsure'), 'who': ('everyday', 'rare', 'hostile'),
-             'harm': ('serious', 'small'), 'criterion': ('broken', 'untested', 'no'),
+             'harm': ('serious', 'small', 'nit', 'scope'), 'criterion': ('broken', 'untested', 'no'),
              'fix': ('small', 'large')}
 
 
@@ -1230,11 +1284,44 @@ def unjudged(entry):
             if finding['severity'] in SEVERE and finding['id'] not in asked]
 
 
+def pending_rulings(council):
+    if not council or not council.get('arbiter'):
+        return []
+    waiting = []
+    for entry in reviews(council):
+        if entry.get('set_aside'):
+            continue
+        answers = entry.get('judge', {}).get('answers', {})
+        for name, seat in entry['seats'].items():
+            if council['arbiter'] == 't3' and name == 'claude':
+                raise Refuse(t3_unavailable('reviewer'))
+            for finding in seat.get('findings', []):
+                fid = finding['id']
+                answer = answers.get(fid, {})
+                proven_blocker = (finding['severity'] == 'blocker' and answer.get('confirmed')
+                                  and answer.get('judge') == 'script' and answer.get('action') == 'fix'
+                                  and proven(finding))
+                if finding['severity'] not in SEVERE or proven_blocker:
+                    continue
+                if not answer.get('action') or answer.get('binding') != ruling_key(entry, finding) or (
+                        council['arbiter'] == 't3' and (entry.get('row') == 'google' or answer.get('judge') == 'claude')):
+                    waiting.append(fid)
+    return waiting
+
+
+def ruling_key(entry, finding):
+    data = [entry['head'], entry.get('n'), finding['id'], finding['text']]
+    return hashlib.sha256(json.dumps(data).encode()).hexdigest()
+
+
 def need_judge(council):
     """Refuse while the latest round has a blocking finding `council judge` has not run on."""
+    waiting = pending_rulings(council)
+    if waiting:
+        raise Refuse('pending independent ruling: %s. Run council judge on the reviewed head' % ', '.join(waiting))
     missing = unjudged(reviews(council)[-1]) if council and council['rounds'] else []
     if missing:
-        raise Refuse('run `council judge` first: no second opinion yet on '
+        raise Refuse('run `council judge` first: no arbiter ruling yet on '
                      + ', '.join(finding['id'] for finding in missing))
 
 
@@ -1267,18 +1354,33 @@ def judged(council):
 
 def kept_out(council):
     """Reviewers that may not sit in this council: Gemini once it has judged it (J3)."""
+    if council and council.get('arbiter'):
+        return judged(council)
     return {'gemini'} & judged(council) if council else set()
 
 
-def action(answer):
-    rare_and_small = answer['criterion'] == 'no' and answer['who'] == 'rare' and answer['harm'] == 'small'
-    if answer['true'] == 'no' or rare_and_small:
+def action(answer, binding=False):
+    if binding:
+        if answer['true'] == 'no' and answer['criterion'] == 'no':
+            return 'skip'
+        if answer['criterion'] != 'no' or answer['who'] == 'hostile':
+            return 'fix'
+        if answer['true'] == 'unsure':
+            return 'ask'
+        if answer['harm'] in ('nit', 'scope'):
+            return 'skip'
+    elif answer['true'] == 'no' or (answer['criterion'] == 'no' and answer['who'] == 'rare'
+                                     and answer['harm'] == 'small'):
         return 'skip'
     return 'ask' if answer['true'] == 'unsure' or answer['fix'] == 'large' else 'fix'
 
 
-def read_judge(reply):
+def read_judge(reply, request=None, count=None):
     """number -> answer, for each line that answers every question."""
+    if request:
+        first, _, reply = reply.strip().partition('\n')
+        if first.strip() != request or len(reply.splitlines()) != count:
+            return {}
     answers = {}
     for line in reply.splitlines():
         match = re.search(r'(?<!\w)f(\d+)\s*\|(.*)$', line)
@@ -1288,7 +1390,11 @@ def read_judge(reply):
         answer = dict(field.lower().split('=', 1) for field in fields[:-1] if '=' in field)
         if len(fields) == len(QUESTIONS) + 1 and fields[-1] and set(answer) == set(QUESTIONS) \
                 and all(answer[key] in allowed for key, allowed in QUESTIONS.items()):
-            answers[int(match.group(1))] = dict(answer, plain=fields[-1], action=action(answer))
+            if not request and answer['harm'] in ('nit', 'scope'):
+                continue
+            answers[int(match.group(1))] = dict(answer, plain=fields[-1], action=action(answer, bool(request)))
+    if request and set(answers) != set(range(1, count + 1)):
+        return {}
     return answers
 
 
@@ -1744,6 +1850,13 @@ def merge_skip_ledger(council, ledger, override_skip=(), enforce_skip=False, rep
     override_ids = parse_override_skips(override_skip)
     marked = outcomes(ledger)
     hold_confirmed(council, ledger)
+    if council.get('arbiter'):
+        for fid in skipped:
+            if marked.get(fid) in ('fixed', 'disputed') and not replace_open_skips:
+                if fid + ':privacy' not in override_ids or marked[fid] != 'fixed':
+                    raise Refuse('cannot fix or dispute %s. Only a privacy fix permits --override-skip %s:privacy'
+                                 % (fid, fid))
+                override_ids.add(fid)
     if enforce_skip:
         blocked = [
             (fid, ans) for fid, ans in skipped.items()
@@ -1763,7 +1876,10 @@ def merge_skip_ledger(council, ledger, override_skip=(), enforce_skip=False, rep
             continue
         cur = marked.get(fid)
         if cur == 'declined':
-            continue
+            if not council.get('arbiter'):
+                continue
+            to_replace.add(fid)
+            marked.pop(fid)
         if fid not in marked or (replace_open_skips and fid.lower() not in override_ids):
             if fid in marked:
                 to_replace.add(fid.lower())
@@ -1799,12 +1915,18 @@ def known_limits_lines(council, marked=None):
             taken = 'fixed (overridden)' if verdict == 'skip' else 'fixed'
         else:
             taken = 'declined' if marked.get(fid) == 'declined' else (marked.get(fid) or 'open')
+        if verdict == 'skip' and ans.get('harm') in ('nit', 'scope'):
+            verdict = ans['harm']
         lines.append('- %s (%s, %s): %s' % (fid, verdict, taken, skip_reason(ans)))
     return lines + settled_limits(council)
 
 
 def post_judge_next(council, work, entry):
     """Print actionable vs skipped next-step guidance after judging or a confirmable round."""
+    waiting = pending_rulings(council)
+    if waiting:
+        print('next: pending independent ruling on %s. Retry council judge on this head' % ', '.join(waiting))
+        return
     if entry.get('kind') == 'confirm':
         open_severe = any(
             fid in findings(council) and findings(council)[fid]['severity'] in SEVERE and not findings(council)[fid]['resolved']
@@ -2061,6 +2183,8 @@ class Work:
         if not brief:
             self.risky_path()
         council = self.council()
+        if not brief and council and council.get('arbiter'):
+            need_judge(council)
         plan = {'council': council, 'ledger': None, 'since': None}
         # A council closed as stuck never passed: it is neither open nor passed.
         last = last_ran(self.state['councils'])
@@ -2520,6 +2644,8 @@ class Work:
                         council[key] = old[key]
             self.state['councils'].append(council)
             plan['council'] = council
+        if plan.get('arbiter'):
+            council['arbiter'] = plan['arbiter']
         if not council['rounds'] and plan['settled']:
             council['settled'] = plan['settled']
         if not council['rounds']:
@@ -2717,10 +2843,13 @@ def summary(branch, number, council, texts=True):
             if answer.get('confirmed'):
                 continue
             if answer.get('no_judge'):
-                lines.append('- second opinion on %s: no judge (%s)' % (fid, safe(answer.get('why') or 'not recorded')))
+                lines.append('- arbiter on %s: no judge (%s)' % (fid, safe(answer.get('why') or 'not recorded')))
             else:
-                lines.append('- second opinion on %s: %s%s' % (fid, answer.get('action') or 'no opinion',
-                                                               ' by ' + safe(answer['model']) if answer.get('model') else ''))
+                ruling = answer.get('action') or 'no opinion'
+                if ruling == 'skip' and answer.get('harm') in ('nit', 'scope'):
+                    ruling = 'skip (%s): %s' % (answer['harm'], safe(skip_reason(answer)))
+                lines.append('- arbiter on %s: %s%s' % (fid, ruling,
+                                                      ' by ' + safe(answer['model']) if answer.get('model') else ''))
     limits = settled_limits(council, listed=False)
     if limits:
         lines += ['', 'Known limits carried from earlier councils:'] + ['- ' + safe(item[2:]) for item in limits]
@@ -3160,6 +3289,13 @@ def rerun_names(given, latest, head, kind):
 def cmd_round(args):
     work = Work(load=True)
     plan = work.target(args)
+    plan['arbiter'] = arbiter_policy(plan['base'])
+    active = plan['council']
+    if active and active['rounds'] and active.get('arbiter'):
+        if plan['arbiter'] != active['arbiter'] or plan['intent'] != active['intent']:
+            raise Refuse('keep the approved scope and arbiter policy for this council')
+    if plan.get('carry') and plan['arbiter'] != last_ran(work.state['councils']).get('arbiter'):
+        raise Refuse('arbiter policy changed: open a fresh council with --base')
     if plan.get('carry') and not plan['carry']['meets']:
         if git('status', '--porcelain'):
             raise Refuse('uncommitted or untracked files: commit the work before a round')
@@ -3172,7 +3308,7 @@ def cmd_round(args):
               'changed none of its files. No seat ran\nnext: push, then `council pass`'
               % (plan['carry']['from_head'][:9], plan['carry']['to_base'][:9]))
         return 0
-    machine = Machine()
+    machine = Machine(plan['arbiter'])
     rounds = plan['council']['rounds'] if plan['council'] else []
     # The review a rerun joins: the confirmation for one, else the latest round.
     last = work.latest(plan)
@@ -3276,6 +3412,9 @@ def cmd_round(args):
                      'held here: set the issue\'s Current handoff for a builder on a machine that has the '
                      'row\'s reviewers, and stop' % (why or 'none'), 3)
     joining = work.joins(plan, names)
+    if (not joining and plan['arbiter'] and rounds and plan['kind'] == 'full'
+            and skipped_answers(active) and not plan.get('other_family')):
+        raise Refuse('binding dismissals stand: pass or review actionable fixes with --since')
     # Before any seat runs: a new round needs its builder's model, placed by the table.
     if not joining:
         text = text or builder_model(args, work)
@@ -3310,6 +3449,10 @@ def cmd_round(args):
         confirm_fix = {path: set().union(*(side.get(path, ()) for side in sides)) for path in entry['meets']}
     while seats:
         # The gate holds a round whose seats an override hid or replaced (FLO-4999).
+        if plan['arbiter'] == 't3' and (entry.get('families') or {}).get('lead') == 'google':
+            for seat in seats:
+                if reviewer_of(seat['name']) != 'sol' or not re.fullmatch(SOL + r'(?:-medium)?', seat['model'] or ''):
+                    raise Refuse('T3 Gemini changes require a listed Sol Medium or isolated Antigravity Opus review', 3)
         marks = overrides(seats)
         if marks:
             entry.setdefault('overrides', {}).update(marks)
@@ -3527,8 +3670,9 @@ def run_repros(work, council, entry):
 
 
 def proven(finding):
+    repro = finding.get('repro') or {}
     return ' (A script proved this: %s.)' % REPRO_SAID['confirmed'] \
-        if (finding.get('repro') or {}).get('result') == 'confirmed' else ''
+        if repro.get('result') == 'confirmed' or repro.get('held') else ''
 
 
 def run_judge(work, council, entry, timeout=None):
@@ -3538,7 +3682,11 @@ def run_judge(work, council, entry, timeout=None):
         return False
     record = entry.setdefault('judge', {'answers': {}, 'runs': []})
     machine, left_open, whys = Machine(), list(found), []
+    policy = council.get('arbiter')
     names = list(judges_of(council))
+    if policy:
+        names = [name for name in names if name not in sat_in(council)
+                 and table()['reviewers'][name]['family'] not in builder_families(council)]
     if os.name != 'posix' and 'claude' in names:
         # Windows PC uses Claude primary with Gemini fallback; Mac keeps table order (Gemini -> Claude).
         names = ['claude'] + [n for n in names if n != 'claude']
@@ -3561,6 +3709,9 @@ def run_judge(work, council, entry, timeout=None):
         if not left_open:
             break
         judge, why = None, None
+        if name == 'claude' and policy == 't3':
+            whys.append(t3_unavailable('arbiter'))
+            break
         if name == 'gemini' and 'gemini' in sat_in(council):
             why = 'sat-in-council'
         elif name not in ('gemini', 'claude'):
@@ -3591,6 +3742,11 @@ def run_judge(work, council, entry, timeout=None):
         folder = base / name
         folder.mkdir(parents=True, exist_ok=True)
         prompt = (HERE / 'council-judge.md').read_text(encoding='utf-8')
+        prompt, _, extra = prompt.partition('---binding---')
+        request = None
+        if policy:
+            request = 'Ruling ' + secrets.token_hex(12)
+            prompt += extra.replace('{request}', request)
         for old, new in (('{repo}', work.root), ('{diff}', raw_diff),
                          ('{intent}', council['intent'] + proof_lines(council.get('proof'))),
                          ('{findings}', '\n'.join('f%d %s%s' % (n, finding['text'], proven(finding))
@@ -3601,20 +3757,24 @@ def run_judge(work, council, entry, timeout=None):
                                            TIMEOUT[judge['kind']] if timeout is None else timeout)
         if (git('rev-parse', 'HEAD'), git('status', '--porcelain')) != (work.head, ''):
             raise Refuse('the judge changed the checkout. Restore it and rerun.')
-        answers = {} if error else read_judge(reply)
+        answers = {} if error else read_judge(reply, request, len(left_open))
         error = error or (None if answers else 'no readable answer')
         run_record.update(seconds=seconds, error=error)
         if name == 'gemini':
             # A fresh read: the one the choice was made on is from before the judge ran.
             run_record['week_left_after'] = week_share(read_plan('gemini'))
         record['runs'].append(run_record)
-        print('second opinion on %s: %s  %ds%s' % ('round %d' % entry['n'] if 'n' in entry else 'the confirmation',
+        print('arbiter on %s: %s  %ds%s' % ('round %d' % entry['n'] if 'n' in entry else 'the confirmation',
                                                    judge['model'] or "the CLI's default model", seconds,
                                                    '  ' + error if error else ''))
         rest = []
         for n, finding in enumerate(left_open, 1):
             answer = answers.get(n)
             if answer:
+                if policy:
+                    answer['binding'] = ruling_key(entry, finding)
+                    if proven(finding):
+                        answer['action'] = 'fix'
                 record['answers'][finding['id']] = dict(answer, judge=name, model=judge['model'])
                 print('  %s %s (%s, %s): %s' % (finding['id'], answer['action'], answer['who'], answer['harm'],
                                                 answer['plain']))
@@ -3629,6 +3789,7 @@ def run_judge(work, council, entry, timeout=None):
         for finding in left_open:
             record['answers'][finding['id']] = {'action': None, 'judge': None, 'no_judge': True, 'why': why}
             print('  %s no judge: %s' % (finding['id'], why))
+    if left_open and not policy:
         print('no judge answered %s: decide each by the rules in references/council.md, step 3'
               % ', '.join(finding['id'] for finding in left_open))
     work.save()
@@ -3642,8 +3803,15 @@ def cmd_judge(args):
         raise Refuse('no round to judge: run `council round --base <branch>` first')
     # The latest review: a reviewer that joined the confirmation may raise findings there (R5).
     entry = reviews(council)[-1]
+    if arbiter_policy(council['base']) != council.get('arbiter'):
+        raise Refuse('arbiter policy does not match the review base')
     run_repros(work, council, entry)
+    if council.get('arbiter') and entry['head'] == work.head:
+        answers = entry.get('judge', {}).get('answers', {})
+        for fid in pending_rulings(council):
+            answers.pop(fid, None)
     if not unjudged(entry):
+        need_judge(council)
         print('council judge: nothing to judge')
         return 0
     if git('status', '--porcelain'):
@@ -3679,6 +3847,10 @@ def cmd_pass(args):
     last = last_ran(work.state['councils'])
     for entry in reviews(last) if last else ():
         check_grok_review(entry)
+    if last.get('base') and arbiter_policy(last['base']) != last.get('arbiter'):
+        raise Refuse('arbiter policy does not match the review base')
+    if last.get('arbiter'):
+        need_judge(last)
     if last.get('passed') and last['passed']['head'] == work.head:
         return repass(work, last)
     council = work.council()

@@ -19,7 +19,7 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
   `Risk: high (<why>)` when applicable. Move Linear work to In Progress; use
   branch `<key>-<slug>` and PR title `<key>: <summary>` (every key for a
   planned `Bundle:`; never bundle `Risk: high` with unrelated work). One
-  issue, one branch, one PR, in the harness's worktree or
+  issue or planned bundle per branch and PR, in the harness's worktree or
   `<dev-root>/.worktrees/<repo>/<branch>`.
 - Nothing runs on GitHub Actions: verify locally. Prove per `Proof:` (under
   `tests`: runtime behaviour, regressions, security or privacy boundaries,
@@ -27,9 +27,12 @@ Undercast is a Mac-first Unreal Engine game. See README.md and M0.md.
   self-check every AC and caller of changed code before pushing. After a fix
   for a council finding, rerun only the tests that cover the fix. Never run a
   check again on code that passed, nor after a rebase that left the patch
-  unchanged. A `Full check:` below runs once before `gh pr ready` for high risk
-  only, and is skipped where the shared `main-check` job tests main after
-  merges.
+  unchanged. By default run `Full check:` once before readiness for high
+  risk only, skipping it where the shared `main-check` tests main after merge.
+  In explicit `start-work pre-release` mode keep incomplete work on the
+  batch branch. At every risk level, even with `main-check`, require a full
+  suite pass on the final integrated candidate before marking any PR ready.
+  Keep drafts blocked if verification is missing, stale or failed.
 - Push Commit 1, open a draft PR (issue link, `Model:`, `Proof:`,
   `Needs PC:`, `Risk: high` when it applies), then hold a council
   with start-work's `council round`. The council is the review; never wait
