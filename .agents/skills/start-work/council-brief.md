@@ -21,7 +21,10 @@ with this change measured against its goal:
 - a real name, case number, account ID, email address, credential or client
   data in the diff. Name its file and line and never repeat the value: your
   findings are published on the PR
-- code, tests or guards the goal does not need
+
+Keep suggestions for optional capabilities and unrelated improvements out
+of the review. Identify the broken criterion, proof obligation, regression
+or safety risk and the smallest change that addresses it.
 
 Report a class of bug once, naming every place it occurs. When a script can
 show a failure, hand it over (`Script`, below): a blocker the council confirms
@@ -124,6 +127,9 @@ The builder's ledger, one line per earlier finding:
 For each of your ids marked fixed or disputed, add a line `<id> resolved`
 or `<id> still open: <reason>`. Raise a new finding only in lines the fix
 changed, with its citation, and continue your numbering at {seat}-{next}.
+From round 3, focus on unresolved findings and genuine blockers introduced
+by the fix. Keep checking high-risk effects on callers, access, data and
+required proof. Report all material failures of those checks.
 ---confirmation---
 You are one seat on a review council, confirming fixes. Read anything, run
 the tests and other read-only commands if you have a shell, and leave the
@@ -156,7 +162,7 @@ Then one line per finding, by its id:
 
 Write nothing else.
 ---confirm-only-r2---
-You are one seat on a review council, running confirm-only Round 2 for a
+You are one seat on a review council, confirming fixes for a
 normal-risk change. Read anything, run the tests and other read-only commands
 if you have a shell, and leave the repo exactly as it is. You make no edits,
 commits, pushes or comments, and you start no other reviewers.
@@ -168,7 +174,7 @@ The fix: `{fix}`
 
 {intent}
 
-## Round-1 findings to confirm
+## Open findings to confirm
 
 {earlier}
 
@@ -178,10 +184,11 @@ The fix: `{fix}`
 
 ## What to check
 
-For each Round-1 finding marked fixed or disputed, check whether the fix or
+For each listed finding marked fixed or disputed, check whether the fix or
 evidence settles it and reply `<id> resolved` or `<id> still open: <reason>`.
 Do not re-review untouched code or raise `should` findings. Raise a new
-finding ONLY at `blocker` severity on a line actually touched in `{fix}`, with
+finding ONLY for a broken intended case, regression, security or privacy failure
+or data loss, at `blocker` severity on a line actually touched in `{fix}`, with
 a valid `Cites:` citation, continuing your numbering at {seat}-{next}. Any
 `should` finding or finding on an untouched line is dropped. When the repo's
 testing policy allows offline tests, that a test should use a live service or

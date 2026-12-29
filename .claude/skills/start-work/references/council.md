@@ -134,6 +134,18 @@ in the same fix where possible. Give evidence for disputes and route real
 product choices through the stuck rule. Preserve the ledger, fix cap and
 review mode, including confirm-only review where applicable.
 
+In normal-risk rounds 2 and 3 answering fixes or disputes, confirm only
+open findings against the previous reviewed head, even for a dispute
+without a new commit. If a seat missed a verdict, include every fix since
+its last verdict. Use the earliest of the answering seats’ last reviewed
+heads as `--since`. New findings must be
+cited blockers on changed lines. A seat retry uses the same scope.
+High-risk fixes keep broader review and the required reviewer families.
+After two rounds focus on resolving findings and actual blockers, including
+regressions, security, privacy, data integrity and missing required proof.
+Route optional work to a separate issue. Preserve the checks for a new
+change after a pass, a rebase or a required full restart.
+
 For `fixed` or `disputed` findings, push and run
 `council round --since <previous round's head> --ledger <file>`. A council has
 three rounds. After round 3 the same command picks what comes next:
