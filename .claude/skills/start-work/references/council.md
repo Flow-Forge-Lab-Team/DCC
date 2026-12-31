@@ -123,7 +123,11 @@ confirmed should goes to the judge, which is told that a script proved it, and
 stays actionable in binding mode. Otherwise it is answered as usual. Any other result, or a machine that cannot confine it (only a Mac can), leaves the finding to the
 judge as if it had no script. A record too long for one PR comment is published
 with its scripts compressed (zlib, base64), and as SHA-256 alone if that is
-still too long; `state.json` keeps the text.
+still too long. If the issue text still makes it too long, the record keeps
+that text's SHA-256, its criterion ids and `Risk: high` instead of the text.
+`state.json` keeps both in full. In another checkout such a council needs
+`--issue <file>` with that same text for its next round, and judges only where
+the round ran.
 
 Check each kept finding against the code (`council` drops findings without a
 valid citation or severity before judging). Put every actionable (`fix`, `ask`,
@@ -291,7 +295,8 @@ form is a contract: change it only together with them.
   reviewed the round, and each finding with its outcome.
 - Then, in a `json` code block, one line starting `{"council_record":1,`:
   JSON with `branch`, `council` (`n`), and `record` (`<`, `>`, `&`, backticks,
-  and `@` escaped with `\u`).
+  and `@` escaped with `\u`). In a record too long for one comment, `intent`
+  ends `Issue text sha256: <64 hex digits>` instead of holding the issue text.
 - The `council` status links the comment as its `target_url`, and its
   description ends ` record sha256:<16 hex digits>`: the start of the
   SHA-256 of that line's UTF-8 bytes, without the line break.
