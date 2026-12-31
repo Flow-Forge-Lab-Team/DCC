@@ -2108,6 +2108,9 @@ class Work:
             missing = [entry for entry in missing if entry['kind'] in ('fix', 'confirm')
                        and not entry.get('set_aside')]
         self.state['councils'] = [council for council, _, _ in remote]
+        for n, mine in enumerate(local[:len(remote)]):
+            if mine.get('intent') and remote[n][0].get('intent') == fingerprinted(mine['intent']):
+                self.state['councils'][n] = dict(remote[n][0], intent=mine['intent'])
         self.state['published'] = {str(n): {'pr': pr, 'comment': comment['id'],
                                             'url': comment.get('html_url', ''), 'digest': digest(line)}
                                    for n, (_, line, comment) in enumerate(remote, 1)}
@@ -2337,6 +2340,8 @@ class Work:
                              'the proof type an issue would declare')
             plan['intent'] = args.intent.strip()
             plan['proof'] = {'type': args.proof, 'from': 'builder', 'size': None} if args.proof else None
+        elif FINGERPRINT.search((council or passed or {}).get('intent') or ''):
+            raise Refuse('the record on the PR keeps only the SHA-256 of this issue text: give --issue FILE')
         elif (council or passed or {}).get('intent'):
             plan['intent'], plan['proof'] = (council or passed)['intent'], (council or passed).get('proof')
             plan['bundle'] = (council or passed).get('bundle')
@@ -2344,6 +2349,11 @@ class Work:
             raise Refuse('give --issue FILE or --intent TEXT')
         if args.intent and going and going['rounds']:
             plan['bundle'] = going.get('bundle')
+        if going and going['rounds'] and FINGERPRINT.search(going.get('intent') or ''):
+            if not args.issue or going['intent'] != fingerprinted(plan['intent']):
+                raise Refuse('the record on the PR keeps only the SHA-256 of the issue text this council read, and '
+                             'the text given is not it: give --issue FILE with that text')
+            going['intent'] = plan['intent']
         fix_candidates = plan.pop('_fix_candidates', None)
         if fix_candidates is not None and going and going['rounds']:
             latest_r = going['rounds'][-1]
@@ -2731,17 +2741,32 @@ def hashed(repro):
     return {key: part for key, part in repro.items() if key != 'script_zlib'}
 
 
+FINGERPRINT = re.compile(r'(?:\A|\n)Issue text sha256: [0-9a-f]{64}\Z')
+
+
+def fingerprinted(intent):
+    if not intent or FINGERPRINT.search(intent):
+        return intent
+    kept = ['Risk: high'] if RISK_LINE.search(intent) else []
+    kept += ['- %s: text not kept' % key for key in sorted(criterion_ids(intent), key=lambda key: int(key[2:]))]
+    return '\n'.join([*kept, 'Issue text sha256: ' + hashlib.sha256(intent.encode('utf-8')).hexdigest()])
+
+
 def record_line(branch, number, council):
     """The script-readable record: one line of JSON, ASCII only."""
     def said(record):
         text = json.dumps({'council_record': 1, 'branch': branch, 'council': number,
                            'record': record}, separators=(',', ':'))
         return ''.join(UNSAFE.get(char, char) for char in text)
-    line, most = said(council), COMMENT_LIMIT * 3 // 4
-    if len(line) > most:
-        council = scripts_as(compressed, council)
-        line = said(council)
-    return line if len(line) <= most else said(scripts_as(hashed, council))
+    intent, most = council.get('intent'), COMMENT_LIMIT * 3 // 4
+    for version in [council, dict(council, intent=fingerprinted(intent))] if intent else [council]:
+        packed = scripts_as(compressed, version)
+        lines = [said(form) for form in (version, packed, scripts_as(hashed, packed))]
+        line = next((text for text in lines if len(text) <= most), lines[-1])
+        fitting = intent and next((text for text in [line, *lines] if comment_body(branch, number, council, text)), None)
+        if fitting:
+            return fitting
+    return line
 
 
 def digest(line):
@@ -3816,6 +3841,9 @@ def cmd_judge(args):
         return 0
     if git('status', '--porcelain'):
         raise Refuse('uncommitted or untracked files: judge the commit the round reviewed')
+    if FINGERPRINT.search(council.get('intent') or ''):
+        raise Refuse('the record on the PR keeps only the SHA-256 of this issue text: judge in the checkout '
+                     'that held the round')
     run_judge(work, council, entry, timeout=args.timeout)
     post_judge_next(council, work, entry)
     return 0
